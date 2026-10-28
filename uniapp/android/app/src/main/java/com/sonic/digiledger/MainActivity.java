@@ -1,6 +1,7 @@
 package com.sonic.digiledger;
 
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 
@@ -15,6 +16,13 @@ public class MainActivity extends BridgeActivity {
                 dispatchBackToWeb();
             }
         });
+    }
+
+    @Override
+    public void onStop() {
+        // Persist the HttpOnly session cookie when the app goes to the background.
+        CookieManager.getInstance().flush();
+        super.onStop();
     }
 
     @Override

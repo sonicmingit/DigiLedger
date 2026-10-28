@@ -1,7 +1,7 @@
 {
   "name": "digiledger-uniapp",
   "private": true,
-  "version": "1.0.12",
+  "version": "1.0.13",
   "scripts": {
     "dev:h5": "uni",
     "dev:app-android": "uni -p app-android",

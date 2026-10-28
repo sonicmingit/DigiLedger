@@ -18,6 +18,22 @@ export class ApiError extends Error {
 }
 
 export type LoginStatus = { configured: boolean; authenticated: boolean; csrfToken: string };
+function responseErrorMessage(body: unknown, status: number) {
+  if (typeof body === 'object' && body !== null && 'msg' in body) {
+    const message = (body as { msg?: string }).msg;
+    if (message) {
+      if (status === 403 && message.includes('登录校验')) {
+        return `${message}；若反复出现，请检查服务器的 APK 跨站 Cookie 配置`;
+      }
+      return message;
+    }
+  }
+  if (status === 403 && String(body).includes('Invalid CORS request')) {
+    return '服务器拒绝了跨域请求，请检查反向代理及 APK 来源 https://localhost 的放行配置';
+  }
+  if (status === 502 || status === 504) return `代理无法连接后端或等待超时 (${status})`;
+  return `请求失败 (${status})`;
+}
 const csrfTokens = new Map<string, string>();
 let openingLogin = false;
 function requireLogin() {
@@ -57,18 +73,18 @@ function requestOnce<T>(
         }
         if (res.statusCode >= 500)
           return reject(
-            new ApiError(`服务器异常 (${res.statusCode})`, res.statusCode),
+            new ApiError(responseErrorMessage(body, res.statusCode), res.statusCode),
           );
         if (res.statusCode >= 400)
           return reject(
             new ApiError(
-              body?.msg || `请求失败 (${res.statusCode})`,
+              responseErrorMessage(body, res.statusCode),
               res.statusCode,
             ),
           );
         if (!body || body.code !== 200)
           return reject(
-            new ApiError(body?.msg || "业务处理失败", res.statusCode, true),
+            new ApiError(body?.msg || "服务器未返回有效 API 响应，请检查服务器地址", res.statusCode, true),
           );
         resolve(body.data);
       },

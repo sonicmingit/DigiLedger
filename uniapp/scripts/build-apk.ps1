@@ -20,6 +20,7 @@ $ErrorActionPreference = 'Stop'
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $packageJson = Join-Path $projectRoot 'package.json'
+$packageLock = Join-Path $projectRoot 'package-lock.json'
 $manifestJson = Join-Path $projectRoot 'src\manifest.json'
 $gradleFile = Join-Path $projectRoot 'android\app\build.gradle'
 $changelogFile = Join-Path $projectRoot 'CHANGELOG.md'
@@ -44,10 +45,11 @@ function Set-Utf8File([string]$Path, [string]$Content) {
 
 function Replace-Required([string]$Path, [string]$Pattern, [string]$Replacement) {
   $content = Get-Content -Raw -Encoding UTF8 -LiteralPath $Path
-  $updated = [regex]::Replace($content, $Pattern, $Replacement, 1)
-  if ($updated -eq $content) {
+  $versionPattern = [regex]::new($Pattern)
+  if (-not $versionPattern.IsMatch($content)) {
     throw "Could not update the version setting in: $Path"
   }
+  $updated = $versionPattern.Replace($content, $Replacement, 1)
   Set-Utf8File -Path $Path -Content $updated
 }
 
@@ -68,12 +70,15 @@ function Add-ReleaseNotes([string]$ReleaseVersion, [string]$ReleaseNotes) {
       $line = $_.Trim()
       if ($line.StartsWith('- ')) { $line } else { "- $line" }
     }
-  $entry = "$heading - $(Get-Date -Format 'yyyy-MM-dd')`n`n$($items -join "`n")`n`n"
+  $entry = "$heading - $(Get-Date -Format 'yyyy-MM-dd')`n`n$($items -join "`n")`n"
   Set-Utf8File -Path $changelogFile -Content ($existing.TrimEnd() + "`n`n" + $entry)
 }
 
 Replace-Required -Path $packageJson -Pattern '(?m)^  "version": "[^"]+",' -Replacement "  `"version`": `"$Version`","
 Replace-Required -Path $manifestJson -Pattern '(?m)^  "versionName": "[^"]+",' -Replacement "  `"versionName`": `"$Version`","
+Replace-Required -Path $manifestJson -Pattern '(?m)^  "versionCode": "[^"]+",' -Replacement "  `"versionCode`": `"$versionCode`","
+Replace-Required -Path $packageLock -Pattern '(?m)^  "version": "[^"]+",' -Replacement "  `"version`": `"$Version`","
+Replace-Required -Path $packageLock -Pattern '(?m)^      "version": "[^"]+",' -Replacement "      `"version`": `"$Version`","
 Replace-Required -Path $gradleFile -Pattern '(?m)^\s*versionCode\s+\d+' -Replacement "        versionCode $versionCode"
 Replace-Required -Path $gradleFile -Pattern '(?m)^\s*versionName\s+"[^"]+"' -Replacement "        versionName `"$Version`""
 

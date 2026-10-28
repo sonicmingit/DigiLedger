@@ -17,23 +17,28 @@
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
+import { Capacitor } from '@capacitor/core';
 import { onLoad } from '@dcloudio/uni-app';
 import { apiRequest, type LoginStatus } from '@/services/http';
 import { getServerProfile, nodeUrl, saveServerProfile } from '@/services/server-profile';
 const profile = getServerProfile();
 const server = ref(nodeUrl(profile, profile.preferred)), password = ref(''), message = ref(''), busy = ref(false);
 onLoad(async () => {
+  if (Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())) return;
   busy.value = true;
   try {
     const status = await apiRequest<LoginStatus>('/auth/status', { allowFailover: false });
     if (status.authenticated) uni.reLaunch({ url: '/pages/assets/home' });
     else if (!status.configured) message.value = '请先在服务器配置 DL_AUTH_PASSWORD 后重启服务';
-  } catch (_) { /* The server address remains editable when the node is unavailable. */ }
+  } catch (error) { message.value = (error as Error).message; }
   finally { busy.value = false; }
 });
 async function submit() {
   if (busy.value) return;
   if (!server.value.trim() || !password.value) { message.value = '请填写服务器地址和密码'; return; }
+  if (Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())) {
+    message.value = 'APK 请填写完整服务器地址，例如 https://ledger.example.com/api'; return;
+  }
   busy.value = true; message.value = '';
   try {
     const updated = getServerProfile();
