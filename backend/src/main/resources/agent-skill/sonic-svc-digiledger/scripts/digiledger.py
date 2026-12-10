@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Portable DigiLedger client. Python standard library only; credentials stay in env."""
+"""可移植的 DigiLedger 客户端，仅依赖 Python 标准库，凭据通过环境变量传入。"""
 import argparse
 import json
 import os
@@ -13,7 +13,7 @@ from pathlib import Path
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # Never forward a credential to another host or downgrade HTTPS.
+        # 禁止通过重定向向其他主机转发凭据或将 HTTPS 降级为 HTTP。
         return None
 
 
@@ -170,7 +170,7 @@ def main():
         print(json.dumps(call(args), ensure_ascii=False, indent=2))
         return 0
     except urllib.error.HTTPError as error:
-        # Do not dump arbitrary proxy response bodies or request headers.
+        # 避免输出代理响应正文或请求头。
         hints = {401: "访问 Token 无效或缺失", 403: "开放 API 未启用或 Token 仅有只读权限"}
         print("HTTP {}：{}".format(error.code, hints.get(error.code, "调用失败；写请求请查询结果后再决定是否重试")), file=sys.stderr)
     except urllib.error.URLError:

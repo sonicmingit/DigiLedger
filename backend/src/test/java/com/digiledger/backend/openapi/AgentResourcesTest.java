@@ -19,11 +19,11 @@ class AgentResourcesTest {
                 files.add(entry.getName());
                 byte[] resource = zip.readAllBytes();
                 String content = new String(resource, StandardCharsets.UTF_8);
-                if (entry.getName().equals("digiledger/references/intake.md")) {
+                if (entry.getName().equals("sonic-svc-digiledger/references/intake.md")) {
                     assertArrayEquals(resources.intake().getBody(), resource);
                 }
                 if (entry.getName().endsWith("SKILL.md")) {
-                    assertEquals(java.util.List.of("---", "name: digiledger"), content.lines().limit(2).toList());
+                    assertEquals(java.util.List.of("---", "name: sonic-svc-数码账本"), content.lines().limit(2).toList());
                 }
                 if (entry.getName().endsWith("openapi.json")) {
                     var spec = new ObjectMapper().readTree(content);
@@ -36,8 +36,9 @@ class AgentResourcesTest {
                 }
             }
         }
-        assertEquals(java.util.Set.of("digiledger/SKILL.md", "digiledger/scripts/digiledger.py",
-                "digiledger/references/api.md", "digiledger/references/mcp.md", "digiledger/references/openapi.json",
-                "digiledger/references/intake.md"), files);
+        assertEquals(java.util.Set.of("sonic-svc-digiledger/SKILL.md", "sonic-svc-digiledger/scripts/digiledger.py",
+                "sonic-svc-digiledger/references/api.md", "sonic-svc-digiledger/references/mcp.md", "sonic-svc-digiledger/references/openapi.json",
+                "sonic-svc-digiledger/references/intake.md", "sonic-svc-digiledger/CHANGELOG.md",
+                "sonic-svc-digiledger/agents/openai.yaml"), files);
     }
 }

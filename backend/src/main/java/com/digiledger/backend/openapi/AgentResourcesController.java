@@ -12,10 +12,11 @@ import java.util.zip.ZipOutputStream;
 @RestController
 @RequestMapping("/api/agent-resources")
 public class AgentResourcesController {
-    private static final String ROOT = "agent-skill/digiledger/";
+    private static final String SKILL_DIRECTORY = "sonic-svc-digiledger/";
+    private static final String ROOT = "agent-skill/" + SKILL_DIRECTORY;
     private static final String[] FILES = {
-            "SKILL.md", "scripts/digiledger.py", "references/api.md", "references/mcp.md",
-            "references/openapi.json", "references/intake.md"
+            "SKILL.md", "CHANGELOG.md", "agents/openai.yaml", "scripts/digiledger.py",
+            "references/api.md", "references/mcp.md", "references/openapi.json", "references/intake.md"
     };
 
     @GetMapping("/api.md") public ResponseEntity<byte[]> documentation() throws IOException {
@@ -37,7 +38,7 @@ public class AgentResourcesController {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
             for (String file : FILES) {
-                zip.putNextEntry(new ZipEntry("digiledger/" + file));
+                zip.putNextEntry(new ZipEntry(SKILL_DIRECTORY + file));
                 zip.write(read(file)); zip.closeEntry();
             }
         }

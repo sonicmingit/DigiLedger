@@ -7,10 +7,10 @@
 
 1. PC 系统设置 → 开放 API / Skill / MCP，生成 Token。完整 Token 只在生成时显示，数据库只保存 SHA-256 摘要；重新生成后旧 Token 立即失效。
 2. 启用开放 API 并保存。查询和预览可使用默认的只读权限，新增、编辑、删除、上传和导入需要读写权限。
-3. 下载 `/api/agent-resources/digiledger-skill.zip`，解压得到 `digiledger` 文件夹，安装到 Agent 已配置的技能目录。确保 `digiledger` 目录内直接包含 `SKILL.md`，再重新加载技能或重启 Agent。
+3. 下载 `/api/agent-resources/digiledger-skill.zip`，解压得到 `sonic-svc-digiledger` 文件夹，将它放入 Agent 已配置的技能目录。目录内应直接包含 `SKILL.md`。如果此前安装过 `digiledger`，把旧目录移出技能目录，再重新加载技能或重启 Agent。
 4. 在 Agent 运行环境设置 `DIGILEDGER_API_URL` 与 `DIGILEDGER_API_TOKEN`，并安装 Python 3.9+。脚本无需第三方依赖。
 
-在解压后的 `digiledger` 目录运行以下命令。Agent 如需继承这些环境变量，从设置变量的会话启动。
+在解压后的 `sonic-svc-digiledger` 目录运行以下命令。Agent 如需继承这些环境变量，从设置变量的会话启动。
 
 ```powershell
 $env:DIGILEDGER_API_URL = 'https://你的系统地址/api/open/v1'
@@ -97,7 +97,7 @@ python3 scripts/digiledger.py list --keyword 相机
 }
 ```
 
-没有价格或购买日期时可以只创建主档，不要伪造购买记录。
+开放 API 支持仅创建主档。使用 Skill 办理商品入库时，先确认主购实付金额和购买日期，再与主档一起保存。
 
 ### 局部编辑
 
@@ -148,6 +148,8 @@ python3 scripts/digiledger.py list --keyword 相机
 
 缩略图路径相对于开放 API 基地址，预览时携带 Bearer Token。`mtphotos-thumbnail` 写入指定本地路径，使用新文件名可避免覆盖冲突。导入保存选中缩略图。上传和导入都返回 `{objectKey,url}`，用 `objectKey` 填到物品创建或编辑请求的 `coverImageUrl`。返回的 `url` 供已登录的 DigiLedger 页面显示。
 
+编辑页的「其他图片与附件」读取主购记录的 `attachments`。包装、铭牌和实物细节等图片传入该字段，交易凭证沿用对应购买或出售记录的 `attachments`。厂商官网等网页使用 `relatedLinks`。迁移已上传的图片时，可直接复用它的存储 key。
+
 ## 响应与错误
 
 统一响应 `{code,data,msg}`。成功 `code=200`；无数据响应会省略 `data`。
@@ -163,4 +165,4 @@ python3 scripts/digiledger.py list --keyword 相机
 公网接入应使用 HTTPS；通过网关把现有 PC 管理页面和内部 `/api/**` 路由保留在可信网络或已有认证之后，向 Agent 开放 `/api/open/v1/**` 和 `/api/open/mcp`。下载资源 `/api/agent-resources/**` 可公开。
 Agent 使用 Token 不能变更 Token 设置或启用权限；这些由 PC 系统设置管理。
 
-机器可读文档：`/api/agent-resources/openapi.json`。本指南在 `backend/src/main/resources/agent-skill/digiledger/references/api.md` 维护，同时随技能包发布。
+机器可读文档：`/api/agent-resources/openapi.json`。本指南在 `backend/src/main/resources/agent-skill/sonic-svc-digiledger/references/api.md` 维护，同时随技能包发布。

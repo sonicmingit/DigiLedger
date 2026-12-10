@@ -17,7 +17,7 @@ import urllib.parse
 import zipfile
 
 sys.dont_write_bytecode = True
-SKILL = Path(__file__).resolve().parents[2] / 'main/resources/agent-skill/digiledger'
+SKILL = Path(__file__).resolve().parents[2] / 'main/resources/agent-skill/sonic-svc-digiledger'
 spec = importlib.util.spec_from_file_location('digiledger', SKILL / 'scripts/digiledger.py')
 client = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(client)
@@ -48,7 +48,7 @@ class Fixture(BaseHTTPRequestHandler):
                 with zipfile.ZipFile(output, 'w') as bundle:
                     for file in SKILL.rglob('*'):
                         if file.is_file() and '__pycache__' not in file.parts:
-                            bundle.write(file, 'digiledger/' + file.relative_to(SKILL).as_posix())
+                            bundle.write(file, f'{SKILL.name}/{file.relative_to(SKILL).as_posix()}')
                 raw, mime = output.getvalue(), 'application/zip'
             elif name in ('api.md', 'openapi.json'):
                 raw = (SKILL / 'references' / name).read_bytes()

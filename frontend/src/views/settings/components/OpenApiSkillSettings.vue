@@ -16,16 +16,16 @@
           </el-form>
         </section>
         <section class="access-card install-card">
-          <h3>安装 DigiLedger Skill</h3><p class="hint">支持读取 SKILL.md 的 Agent；调用脚本需要 Python 3.9+，无需额外依赖。</p>
+          <h3>安装 sonic-svc-数码账本</h3><p class="hint">支持读取 SKILL.md 的 Agent；调用脚本需要 Python 3.9+，无需额外依赖。</p>
           <ol class="steps">
             <li>
               <strong>下载或更新 Skill</strong>
-              <p>解压后，将 <code>digiledger</code> 文件夹放入 Agent 的技能目录。已有旧版时，更新同名目录。</p>
+              <p>解压后，将 <code>sonic-svc-digiledger</code> 文件夹放入 Agent 的技能目录。如果安装过旧版 <code>digiledger</code>，请把旧目录移出技能目录。</p>
               <a class="download-link" :href="resourceUrl('digiledger-skill.zip')" download="digiledger-skill.zip">下载最新版 Skill ZIP</a>
             </li>
             <li>
               <strong>重新加载技能</strong>
-              <p>确认 <code>digiledger</code> 文件夹内直接包含 <code>SKILL.md</code>，然后重新加载技能或重启 Agent。</p>
+              <p>确认 <code>sonic-svc-digiledger</code> 文件夹内直接包含 <code>SKILL.md</code>，然后重新加载技能或重启 Agent。</p>
             </li>
             <li><strong>配置连接</strong><p>在 Agent 运行环境设置以下变量；从该环境启动 Agent 后生效。</p><el-radio-group v-model="shell" size="small"><el-radio-button value="powershell" label="powershell">PowerShell</el-radio-button><el-radio-button value="bash" label="bash">macOS / Linux</el-radio-button></el-radio-group><div class="code-block"><pre>{{ envExample }}</pre><el-button size="small" @click="copy(envExample)">复制示例</el-button></div><p>将占位符换成本机 Token，凭据不需要写进技能文件。</p></li>
             <li>
@@ -49,15 +49,15 @@
         <ol class="intake-steps">
           <li>
             <strong>识图并匹配商品</strong>
-            <p class="hint">核对型号、版本和订单，查询是否已有同一件物品。单件商品缺参数、介绍或质保资料时，可查公开来源。</p>
+            <p class="hint">核对型号、版本和订单，查询是否已有同一件物品。按准确型号查找官网产品页，补齐可核实的参数和质保信息。</p>
           </li>
           <li>
             <strong>核对概述并确认</strong>
-            <p class="hint">逐件列出可填信息和缺项，逐张说明是封面、购买凭证、出售凭证、其他附件或仅供识别。</p>
+            <p class="hint">逐件列出可填信息和缺项，并说明每张图的用途。缺主购日期或实付金额时补问，质保查不到时按 12 个月登记。</p>
           </li>
           <li>
             <strong>上传照片并写入账本</strong>
-            <p class="hint">收到确认后才上传和写入。资料同时含购买与出售时，先录购买并核验，再录出售数据和照片。</p>
+            <p class="hint">确认后上传封面和对应附件，封面优先采用商品居中的 1:1 图片。有出售资料时，先核验购买记录，再录入出售及照片。</p>
           </li>
         </ol>
       </section>

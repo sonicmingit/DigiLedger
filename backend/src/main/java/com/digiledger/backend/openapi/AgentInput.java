@@ -21,7 +21,7 @@ public class AgentInput {
 
     public AgentInput(ObjectMapper json) throws IOException {
         this.json = json;
-        try (var input = new ClassPathResource("agent-skill/digiledger/references/openapi.json").getInputStream()) {
+        try (var input = new ClassPathResource("agent-skill/sonic-svc-digiledger/references/openapi.json").getInputStream()) {
             this.spec = json.readTree(input);
         }
     }
