@@ -1,6 +1,6 @@
 # DigiLedger 远程 MCP
 
-MCP 提供与 DigiLedger Skill 对应的九个工具，直接调用相同的物品与字典服务。
+MCP 与 DigiLedger Skill 共用账本、统计和图库服务。
 传输采用 [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)：
 无状态、单个 JSON-RPC 请求通过 HTTP POST 发送，返回 `application/json`。
 无需安装 Python、Skill 或本地桥接进程。不提供旧版 HTTP+SSE 长连接。
@@ -33,24 +33,32 @@ MCP 提供与 DigiLedger Skill 对应的九个工具，直接调用相同的物�
 
 ## 工具
 
-| 工具 | 参数 | 权限 |
+| 用途 | 查询工具 | 写入工具 |
 | --- | --- | --- |
-| `list_assets` | 可选 `keyword`、`status`、`category_id`、`brand_id`、`platform_id`、`tag_ids`（整数数组）、`page`、`page_size` | 只读 |
-| `get_asset` | `id` | 只读 |
-| `list_categories` | 无 | 只读 |
-| `list_brands` | 无 | 只读 |
-| `list_platforms` | 无 | 只读 |
-| `list_tags` | 无 | 只读 |
-| `create_asset` | 与开放 API 新增物品的 JSON 字段相同，必填 `name`、`categoryId`、`status`，可含 `purchases` | 读写 |
-| `update_asset` | `id`、`patch`，只修改 patch 中的主档字段 | 读写 |
-| `delete_asset` | `id`，仅在用户明确要求删除时调用 | 读写 |
+| 物品和字典 | `list_assets`、`get_asset`、`list_predecessor_options`、`list_categories`、`list_brands`、`list_platforms`、`list_tags` | `create_asset`、`update_asset`、`delete_asset` |
+| 购买与出售 | 用 `get_asset` 查明细和记录 ID | `create_purchase`、`update_purchase`、`delete_purchase`、`create_sale`、`update_sale`、`delete_sale` |
+| 心愿与关注价 | `list_wishlist`、`get_wishlist_item`、`get_wishlist_price_history` | `create_wishlist_item`、`update_wishlist_item`、`record_wishlist_price` |
+| 统计与升级路线 | `get_dashboard_summary`、`get_spending`、`list_upgrade_routes`、`get_upgrade_route_graph` | |
+| 图片 | `search_mtphotos`、`get_mtphotos_thumbnail` | `upload_image`、`import_mtphotos_image` |
 
-只读模式的 `tools/list` 返回六个查询工具；读写模式返回全部九个工具。
-即使客户端缓存了工具，服务器仍逐次检查写权限。权限切换后请刷新客户端工具列表。
-工具参数和字段约束通过 `tools/list` 的 JSON Schema 提供；业务规则详见同目录 [api.md](api.md)。
-工具执行结果为 `content` 中的 JSON 文本；业务、校验或权限失败时 `isError: true`。
-新增返回 `{"id":42}`；编辑和删除成功返回 `{"success":true}`。
-写入没有幂等保证，超时后先查询实际状态，避免直接重试造成重复物品。
+当前版本的只读模式提供 16 个工具，读写模式提供 30 个工具。服务器逐次检查写权限。权限或后端版本变更后刷新客户端工具列表。
+以当前连接的 `tools/list` 为准。工具参数见其 JSON Schema，业务字段见 [API 指南](api.md)。
+成功结果通常在 `content` 中返回 JSON 文本，`get_mtphotos_thumbnail` 返回 MCP 图片内容。失败时 `isError: true`。
+新增物品、购买记录和心愿返回 `{"id":42}`。新增和编辑出售返回出售明细。图片上传或导入返回 `objectKey` 和 `url`。
+
+常用调用参数示例：
+
+| 工具 | arguments |
+| --- | --- |
+| `list_assets` | `{"keyword":"相机","sort_by":"totalInvest","sort_order":"desc","page_size":20}` |
+| `update_purchase` | `{"id":42,"purchase_id":7,"patch":{"notes":"已补录订单号"}}` |
+| `record_wishlist_price` | `{"id":8,"price":{"currentPrice":2999}}` |
+| `search_mtphotos` | `{"query":"索尼 A7C II","mode":"CLIP","page":1}` |
+| `get_mtphotos_thumbnail` 或 `import_mtphotos_image` | `{"id":123}`（搜索结果中的照片 ID） |
+| `upload_image` | `{"content_base64":"<文件的 Base64 内容>"}`，最多 4 MiB，格式为 PNG、JPEG、WebP 或 GIF |
+| `update_asset` | `{"id":42,"patch":{"coverImageUrl":"<上传或导入返回的 objectKey>"}}` |
+
+写请求超时后，先查询实际状态再决定是否重试。MT Photos 搜索和导入使用系统设置中已启用的图库。查到的照片 ID 用于预览或导入选中缩略图。仅上传时返回 `objectKey`，设封面才再次调用物品编辑工具。
 
 ## 协议与部署
 

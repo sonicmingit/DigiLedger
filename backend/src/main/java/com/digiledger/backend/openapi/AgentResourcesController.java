@@ -13,7 +13,10 @@ import java.util.zip.ZipOutputStream;
 @RequestMapping("/api/agent-resources")
 public class AgentResourcesController {
     private static final String ROOT = "agent-skill/digiledger/";
-    private static final String[] FILES = {"SKILL.md", "scripts/digiledger.py", "references/api.md", "references/mcp.md", "references/openapi.json"};
+    private static final String[] FILES = {
+            "SKILL.md", "scripts/digiledger.py", "references/api.md", "references/mcp.md",
+            "references/openapi.json", "references/intake.md"
+    };
 
     @GetMapping("/api.md") public ResponseEntity<byte[]> documentation() throws IOException {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("text/plain;charset=UTF-8"))
@@ -26,6 +29,10 @@ public class AgentResourcesController {
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("text/plain;charset=UTF-8"))
                 .body(read("references/mcp.md"));
     }
+    @GetMapping("/intake.md") public ResponseEntity<byte[]> intake() throws IOException {
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("text/plain;charset=UTF-8"))
+                .body(read("references/intake.md"));
+    }
     @GetMapping("/digiledger-skill.zip") public ResponseEntity<byte[]> skill() throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
@@ -35,6 +42,7 @@ public class AgentResourcesController {
             }
         }
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/zip"))
+                .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=digiledger-skill.zip").body(bytes.toByteArray());
     }
     private byte[] read(String file) throws IOException {

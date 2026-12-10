@@ -327,7 +327,7 @@ public class AssetServiceImpl implements AssetService {
     @Override
     @Transactional
     public SaleDTO sellAsset(Long id, AssetSellRequest request) {
-        DeviceAsset asset = Optional.ofNullable(assetMapper.findById(id))
+        DeviceAsset asset = Optional.ofNullable(assetMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
         SaleScope saleScope = Optional.ofNullable(request.getSaleScope()).orElse(SaleScope.ASSET);
         LocalDate purchaseDate = Optional.ofNullable(asset.getPurchaseDate()).orElse(request.getSaleDate());
@@ -364,7 +364,7 @@ public class AssetServiceImpl implements AssetService {
     @Override
     @Transactional
     public SaleDTO updateSale(Long assetId, Long saleId, AssetSellRequest request) {
-        DeviceAsset asset = Optional.ofNullable(assetMapper.findById(assetId))
+        DeviceAsset asset = Optional.ofNullable(assetMapper.findByIdForUpdate(assetId))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
         Sale existing = Optional.ofNullable(saleMapper.findById(saleId))
                 .orElseThrow(() -> new BizException(ErrorCode.SALE_NOT_FOUND));
@@ -394,7 +394,7 @@ public class AssetServiceImpl implements AssetService {
     @Override
     @Transactional
     public void deleteSale(Long assetId, Long saleId) {
-        DeviceAsset asset = Optional.ofNullable(assetMapper.findById(assetId))
+        DeviceAsset asset = Optional.ofNullable(assetMapper.findByIdForUpdate(assetId))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
         Sale existing = Optional.ofNullable(saleMapper.findById(saleId))
                 .orElseThrow(() -> new BizException(ErrorCode.SALE_NOT_FOUND));

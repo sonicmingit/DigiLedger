@@ -15,6 +15,7 @@ public enum ErrorCode {
     UPGRADE_NODE_NOT_FOUND(404, "升级节点不存在"),
     UPGRADE_LINK_NOT_FOUND(404, "升级关系不存在"),
     ASSET_DELETE_CONFLICT(409, "存在关联记录，资产无法删除"),
+    PURCHASE_SALE_CONFLICT(409, "购买记录已关联配件出售"),
     SALE_STATUS_CONFLICT(409, "当前状态无法进行售卖"),
     DATE_RANGE_CONFLICT(409, "日期范围冲突"),
     RATE_LIMIT_EXCEEDED(429, "操作频率过高，请稍后再试"),

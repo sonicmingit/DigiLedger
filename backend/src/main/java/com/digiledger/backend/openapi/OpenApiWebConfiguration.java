@@ -20,6 +20,8 @@ public class OpenApiWebConfiguration implements WebMvcConfigurer {
     @Override public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new HandlerInterceptor() {
             @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+                response.setHeader("Cache-Control", "no-store");
+                response.setHeader("X-Content-Type-Options", "nosniff");
                 if ("OPTIONS".equals(request.getMethod())) return true;
                 boolean mcp = (request.getContextPath() + McpController.PATH).equals(request.getRequestURI());
                 boolean write = !mcp && !Set.of("GET", "HEAD").contains(request.getMethod());
@@ -27,7 +29,6 @@ public class OpenApiWebConfiguration implements WebMvcConfigurer {
                 if (status == 0) return true;
                 response.setStatus(status);
                 response.setContentType("application/json;charset=UTF-8");
-                response.setHeader("Cache-Control", "no-store");
                 if (status == 401) response.setHeader("WWW-Authenticate", "Bearer");
                 String message = status == 401 ? "访问 Token 无效或缺失" : "开放 API 未启用或 Token 仅有只读权限";
                 if (mcp) {

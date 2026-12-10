@@ -42,6 +42,10 @@
         SELECT * FROM wishlist WHERE id = #{id}
     </select>
 
+    <select id="findByIdForUpdate" resultMap="wishlistResultMap" useCache="false" flushCache="true">
+        SELECT * FROM wishlist WHERE id = #{id} FOR UPDATE
+    </select>
+
     <insert id="insert" parameterType="com.digiledger.backend.model.entity.WishlistItem" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO wishlist (
             name, category_id, brand_id, model, expected_price, current_price, last_price_at,

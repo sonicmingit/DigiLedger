@@ -30,11 +30,12 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class MtPhotosServiceImpl implements MtPhotosService {
     private static final int PAGE_SIZE = 10;
+    private static final int MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
     private static final int AUTH_CODE_TTL_SECONDS = 23 * 60 * 60 + 30 * 60;
 
     private final ExternalApiConfigServiceImpl configService;
     private final ObjectMapper objectMapper;
-    private final Map<Long, FileInfo> fileInfoCache = new ConcurrentHashMap<>();
+    private final Map<FileInfoKey, FileInfo> fileInfoCache = new ConcurrentHashMap<>();
     private final Object authLock = new Object();
     private volatile AuthCodeCache authCodeCache;
 
@@ -86,25 +87,27 @@ public class MtPhotosServiceImpl implements MtPhotosService {
             connection = openConnection(config, "GET", path);
             connection.setRequestProperty("Accept", "image/*");
             int status = connection.getResponseCode();
-            try (InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream()) {
-                if (status < 200 || status >= 300) {
-                    String error = stream == null ? "" : new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-                    throw new BizException(ErrorCode.VALIDATION_ERROR, "读取 MT Photos 缩略图失败（HTTP " + status + "）：" + abbreviate(error));
-                }
+            if (status < 200 || status >= 300) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "读取 MT Photos 缩略图失败（HTTP " + status + "）");
+            }
+            try (InputStream stream = connection.getInputStream()) {
                 String contentType = connection.getContentType();
-                return new MtPhotosThumbnail(stream.readAllBytes(), StringUtils.hasText(contentType) ? contentType : "image/jpeg");
+                byte[] bytes = stream.readNBytes(MAX_THUMBNAIL_BYTES + 1);
+                if (bytes.length > MAX_THUMBNAIL_BYTES) throw new BizException(ErrorCode.FILE_TOO_LARGE, "MT Photos 缩略图超过 5 MiB");
+                return new MtPhotosThumbnail(bytes, StringUtils.hasText(contentType) ? contentType : "image/jpeg");
             }
         } catch (BizException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new BizException(ErrorCode.INTERNAL_ERROR, "获取 MT Photos 缩略图失败：" + ex.getMessage());
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "获取 MT Photos 缩略图失败，请检查连接或配置");
         } finally {
             if (connection != null) connection.disconnect();
         }
     }
 
     private FileInfo getFileInfo(ExternalApiConfig config, Long fileId) {
-        FileInfo cached = fileInfoCache.get(fileId);
+        var key = new FileInfoKey(config.getBaseUrl(), config.getCredentialSecret(), fileId);
+        FileInfo cached = fileInfoCache.get(key);
         if (cached != null) return cached;
         JsonNode node = requestJson(config, "GET", "/gateway/fileInfoById/" + fileId, null);
         String md5 = readText(node, "MD5", "md5");
@@ -112,20 +115,21 @@ public class MtPhotosServiceImpl implements MtPhotosService {
         FileInfo info = new FileInfo(md5, readText(node, "fileName", "name"), readText(node, "tokenAt", "createTime", "date"), readText(node, "fileType"));
         // 搜索页只会预热当前 10 条；加上上限避免长时间运行时缓存无限增长。
         if (fileInfoCache.size() >= 500) fileInfoCache.clear();
-        fileInfoCache.put(fileId, info);
+        fileInfoCache.put(key, info);
         return info;
     }
 
     private String getAuthCode(ExternalApiConfig config) {
         AuthCodeCache cached = authCodeCache;
-        if (cached != null && cached.apiKey().equals(config.getCredentialSecret()) && Instant.now().isBefore(cached.expiresAt())) return cached.value();
+        if (cached != null && cached.matches(config)) return cached.value();
         synchronized (authLock) {
             cached = authCodeCache;
-            if (cached != null && cached.apiKey().equals(config.getCredentialSecret()) && Instant.now().isBefore(cached.expiresAt())) return cached.value();
+            if (cached != null && cached.matches(config)) return cached.value();
             JsonNode response = requestJson(config, "POST", "/auth/auth_code", Map.of("api_key", config.getCredentialSecret()));
             String authCode = readText(response, "auth_code", "authCode");
             if (!StringUtils.hasText(authCode)) throw new BizException(ErrorCode.VALIDATION_ERROR, "MT Photos 未返回 auth_code");
-            authCodeCache = new AuthCodeCache(config.getCredentialSecret(), authCode, Instant.now().plusSeconds(AUTH_CODE_TTL_SECONDS));
+            authCodeCache = new AuthCodeCache(config.getBaseUrl(), config.getCredentialSecret(), authCode,
+                    Instant.now().plusSeconds(AUTH_CODE_TTL_SECONDS));
             return authCode;
         }
     }
@@ -143,17 +147,16 @@ public class MtPhotosServiceImpl implements MtPhotosService {
                 }
             }
             int status = connection.getResponseCode();
-            try (InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream()) {
-                String content = stream == null ? "" : new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-                if (status < 200 || status >= 300) {
-                    throw new BizException(ErrorCode.VALIDATION_ERROR, "MT Photos 请求失败（HTTP " + status + "）：" + abbreviate(content));
-                }
-                return objectMapper.readTree(content);
+            if (status < 200 || status >= 300) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "MT Photos 请求失败（HTTP " + status + "）");
+            }
+            try (InputStream stream = connection.getInputStream()) {
+                return objectMapper.readTree(stream);
             }
         } catch (BizException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new BizException(ErrorCode.INTERNAL_ERROR, "无法连接 MT Photos：" + ex.getMessage());
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "无法读取 MT Photos 响应，请检查连接或配置");
         } finally {
             if (connection != null) connection.disconnect();
         }
@@ -161,6 +164,7 @@ public class MtPhotosServiceImpl implements MtPhotosService {
 
     private HttpURLConnection openConnection(ExternalApiConfig config, String method, String path) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) URI.create(config.getBaseUrl() + path).toURL().openConnection();
+        connection.setInstanceFollowRedirects(false);
         connection.setRequestMethod(method);
         connection.setConnectTimeout(config.getTimeoutMs());
         connection.setReadTimeout(config.getTimeoutMs());
@@ -228,11 +232,12 @@ public class MtPhotosServiceImpl implements MtPhotosService {
 
     private static String encodePath(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20"); }
     private static String encodeQuery(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
-    private static String abbreviate(String content) {
-        String normalized = StringUtils.hasText(content) ? content.replaceAll("\\s+", " ") : "服务未返回错误详情";
-        return normalized.length() > 180 ? normalized.substring(0, 180) + "…" : normalized;
-    }
-
     private record FileInfo(String md5, String fileName, String capturedAt, String fileType) { }
-    private record AuthCodeCache(String apiKey, String value, Instant expiresAt) { }
+    private record FileInfoKey(String baseUrl, String apiKey, Long fileId) { }
+    private record AuthCodeCache(String baseUrl, String apiKey, String value, Instant expiresAt) {
+        boolean matches(ExternalApiConfig config) {
+            return baseUrl.equals(config.getBaseUrl()) && apiKey.equals(config.getCredentialSecret())
+                    && Instant.now().isBefore(expiresAt);
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package com.digiledger.backend.openapi;
 
 import com.digiledger.backend.common.BizException;
+import com.digiledger.backend.integration.mtphotos.MtPhotosThumbnail;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,9 +67,9 @@ public class McpController {
                     }
                     String wanted = params.path("protocolVersion").asText();
                     yield reply(200, result(id, Map.of("protocolVersion", VERSIONS.contains(wanted) ? wanted : VERSION,
-                            "serverInfo", Map.of("name", "digiledger", "version", "1.0.0"),
+                            "serverInfo", Map.of("name", "digiledger", "version", "1.1.0"),
                             "capabilities", Map.of("tools", Map.of()),
-                            "instructions", "管理 DigiLedger 共享账本。录入前查询真实字典 ID；不编造购买信息；删除须用户明确要求。写入超时后先查询核验，避免重复操作。")));
+                            "instructions", "管理 DigiLedger 共享账本。根据商品资料录入前，先查询字典 ID，汇总待填信息、缺项和每张图片的去向，收到确认后再上传和写入。删除须用户明确要求。写入超时后先查询核验，避免重复操作。")));
                 }
                 case "ping" -> reply(200, result(id, Map.of()));
                 case "tools/list" -> {
@@ -94,7 +96,13 @@ public class McpController {
         }
         try {
             ObjectNode args = params.has("arguments") ? (ObjectNode) params.get("arguments") : json.createObjectNode();
-            return reply(200, result(id, toolResult(json.writeValueAsString(tools.call(name, args)), false)));
+            Object output = tools.call(name, args);
+            if (output instanceof MtPhotosThumbnail thumbnail) {
+                return reply(200, result(id, Map.of("content", List.of(Map.of(
+                        "type", "image", "mimeType", thumbnail.contentType(),
+                        "data", Base64.getEncoder().encodeToString(thumbnail.content()))), "isError", false)));
+            }
+            return reply(200, result(id, toolResult(json.writeValueAsString(output), false)));
         } catch (BizException | ConstraintViolationException | IllegalArgumentException ex) {
             return reply(200, result(id, toolResult(ex.getMessage(), true)));
         } catch (Exception ex) {

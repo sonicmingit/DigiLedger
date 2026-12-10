@@ -2,176 +2,188 @@ package com.digiledger.backend.openapi;
 
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.service.DashboardService;
 import com.digiledger.backend.service.DictService;
+import com.digiledger.backend.service.EquipUpgradeService;
+import com.digiledger.backend.service.WishlistService;
+import com.digiledger.backend.service.impl.DashboardSpendingService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
-import java.io.IOException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
-/** MCP and the portable Skill share the same service layer and API schemas. */
+/** MCP tool declarations use the same request schemas and services as the public API. */
 @Service
 public class McpToolService {
-    private final AssetService assets;
-    private final DictService dictionaries;
-    private final OpenAssetService edits;
     private final ObjectMapper json;
-    private final Validator validator;
-    private final Map<String, ObjectNode> tools = new LinkedHashMap<>();
+    private final AgentInput input;
+    private final Map<String, Tool> tools = new LinkedHashMap<>();
 
     public McpToolService(AssetService assets, DictService dictionaries, OpenAssetService edits,
-                          ObjectMapper json, Validator validator) throws IOException {
-        this.assets = assets; this.dictionaries = dictionaries; this.edits = edits;
-        this.json = json; this.validator = validator;
-        JsonNode spec;
-        try (var input = new ClassPathResource("agent-skill/digiledger/references/openapi.json").getInputStream()) {
-            spec = json.readTree(input);
-        }
-        ObjectNode filters = objectSchema();
-        for (JsonNode parameter : spec.at("/paths/~1assets/get/parameters")) {
-            filters.withObject("/properties").set(parameter.path("name").asText(), resolve(parameter.path("schema"), spec));
-        }
-        filters.withObject("/properties").set("tag_ids", json.readTree("{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":1}}"));
-        add("list_assets", "分页查询物品。支持关键词、状态、分类、品牌、平台和标签筛选；按 total 继续分页。", filters, false);
-        ObjectNode id = objectSchema();
-        id.withObject("/properties").set("id", json.readTree("{\"type\":\"integer\",\"minimum\":1,\"format\":\"int64\"}"));
-        id.putArray("required").add("id");
-        add("get_asset", "查询物品详情，包含购买、出售、标签和成本。", id, false);
-        ObjectNode create = (ObjectNode) resolve(spec.at("/components/schemas/AssetCreate"), spec);
-        add("create_asset", "新增物品，可同时录入 purchases 购买记录。先查询真实分类 ID；不要编造价格或日期。写入超时后先查询，勿盲目重试。", create, true);
-        ObjectNode patch = (ObjectNode) resolve(spec.at("/components/schemas/AssetPatch"), spec);
-        ObjectNode update = id.deepCopy();
-        update.withObject("/properties").set("patch", patch);
-        update.withArray("required").add("patch");
-        add("update_asset", "局部编辑物品，只修改 patch 中提交的字段，保留购买记录。null 清空可空字段，[] 清空集合；已丢弃状态会清理出售记录。编辑后查询核验。", update, true);
-        add("delete_asset", "仅在用户明确要求删除时调用。沿用系统关联记录限制，删除后无法恢复。", id, true);
-        add("list_categories", "查询分类树，录入物品前用它取得真实分类 ID。", objectSchema(), false);
-        add("list_brands", "查询品牌字典。", objectSchema(), false);
-        add("list_platforms", "查询购买和出售平台字典。", objectSchema(), false);
-        add("list_tags", "查询标签树。", objectSchema(), false);
-    }
+                          OpenRecordService records, DashboardService dashboard, DashboardSpendingService spending,
+                          WishlistService wishlist, EquipUpgradeService routes, OpenImageService images,
+                          ObjectMapper json, AgentInput input, Validator validator) {
+        this.json = json;
+        this.input = input;
 
-    private ObjectNode objectSchema() {
-        ObjectNode schema = json.createObjectNode().put("type", "object").put("additionalProperties", false);
-        schema.putObject("properties");
-        return schema;
-    }
-
-    /** Inline local OpenAPI references and translate nullable to JSON Schema unions. */
-    private JsonNode resolve(JsonNode source, JsonNode spec) {
-        if (source.has("$ref")) return resolve(spec.at(source.path("$ref").asText().substring(1)), spec);
-        if (source.isArray()) {
-            var result = json.createArrayNode(); source.forEach(item -> result.add(resolve(item, spec))); return result;
-        }
-        if (!source.isObject()) return source.deepCopy();
-        ObjectNode result = json.createObjectNode();
-        source.fields().forEachRemaining(entry -> {
-            if (!"nullable".equals(entry.getKey())) result.set(entry.getKey(), resolve(entry.getValue(), spec));
+        ObjectNode filters = input.parameters("/assets", "get");
+        filters.withObject("/properties").set("tag_ids", json.createObjectNode().put("type", "array")
+                .set("items", json.createObjectNode().put("type", "integer").put("minimum", 1)));
+        read("list_assets", "分页查询物品，可筛选和排序。按 total 继续分页。", filters,
+                args -> assets.pageAssets(string(args, "status"), string(args, "keyword"),
+                        optionalId(args, "category_id"), optionalId(args, "brand_id"), optionalId(args, "platform_id"),
+                        ids(args.get("tag_ids")), page(args), pageSize(args),
+                        args.path("sort_by").asText("purchaseDate"), args.path("sort_order").asText("desc")));
+        var id = input.parameters("/assets/{id}", "get");
+        read("get_asset", "查询物品详情，包含购买、出售、标签和成本。", id,
+                args -> assets.getAssetDetail(number(args, "id")));
+        write("create_asset", "新增物品，可在 purchases 中录入购买记录。先查真实分类 ID。", input.schema("AssetCreate"), args -> {
+            AssetCreateRequest request = json.convertValue(args, AssetCreateRequest.class);
+            var violations = validator.validate(request);
+            if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
+            return Map.of("id", assets.createAsset(request));
         });
-        if (source.path("nullable").asBoolean()) result.putArray("type").add(source.path("type").asText()).add("null");
-        if ("object".equals(source.path("type").asText())) result.put("additionalProperties", false);
-        return result;
+        write("update_asset", "局部编辑主档。null 清空可空字段，[] 清空集合。已丢弃状态会清理出售记录。",
+                withBody("/assets/{id}", "patch", "patch", "AssetPatch"),
+                args -> done(() -> edits.patch(number(args, "id"), body(args, "patch"))));
+        write("delete_asset", "仅在用户明确要求删除时调用。沿用关联记录限制。", id,
+                args -> done(() -> assets.deleteAsset(number(args, "id"))));
+        read("list_categories", "查询分类树。", input.objectSchema(), args -> dictionaries.getCategoryTree());
+        read("list_brands", "查询品牌字典。", input.objectSchema(), args -> dictionaries.listBrands());
+        read("list_platforms", "查询购买和出售平台字典。", input.objectSchema(), args -> dictionaries.listPlatforms());
+        read("list_tags", "查询标签树。", input.objectSchema(), args -> dictionaries.getTagTree());
+
+        read("list_predecessor_options", "按同分类和关键词查询可关联的上代物品。",
+                input.parameters("/assets/predecessor-options", "get"),
+                args -> assets.predecessorOptions(optionalId(args, "category_id"), string(args, "keyword"), optionalId(args, "exclude_id")));
+        read("get_dashboard_summary", "查询资产总览、状态分布和价值趋势。", input.objectSchema(), args -> dashboard.getSummary());
+        read("get_spending", "查询购买支出和趋势。聚合覆盖全部命中记录，records.items 按页返回。",
+                input.parameters("/dashboard/spending", "get"),
+                args -> spending.getSpending(date(args, "date_from"), date(args, "date_to"), optionalId(args, "category_id"),
+                        string(args, "type"), optionalId(args, "platform_id"), string(args, "keyword"), page(args), pageSize(args)));
+
+        String buy = "/assets/{id}/purchases";
+        String sale = "/assets/{id}/sales";
+        write("create_purchase", "给已有物品新增主购、配件或服务记录。使用真实购买日期和金额。",
+                withBody(buy, "post", "purchase", "PurchaseRecordCreate"),
+                args -> Map.of("id", records.createPurchase(number(args, "id"), body(args, "purchase"))));
+        write("update_purchase", "局部修改购买记录。先用 get_asset 确认物品和购买记录 ID。",
+                withBody(buy + "/{purchase_id}", "patch", "patch", "PurchaseRecordPatch"),
+                args -> done(() -> records.patchPurchase(number(args, "id"), number(args, "purchase_id"), body(args, "patch"))));
+        write("delete_purchase", "删除用户指定的购买记录。关联了配件出售的购买记录不能直接删除。",
+                input.parameters(buy + "/{purchase_id}", "delete"),
+                args -> done(() -> records.deletePurchase(number(args, "id"), number(args, "purchase_id"))));
+        write("create_sale", "记录整机或配件出售。配件出售填写关联的 purchaseId，整机出售同步物品状态。",
+                withBody(sale, "post", "sale", "SaleRecordCreate"),
+                args -> records.createSale(number(args, "id"), body(args, "sale")));
+        write("update_sale", "局部修改一条出售记录，并重新计算出售净收入和物品状态。",
+                withBody(sale + "/{sale_id}", "patch", "patch", "SaleRecordPatch"),
+                args -> records.patchSale(number(args, "id"), number(args, "sale_id"), body(args, "patch")));
+        write("delete_sale", "删除用户指定的出售记录，并重新计算物品状态。",
+                input.parameters(sale + "/{sale_id}", "delete"),
+                args -> done(() -> assets.deleteSale(number(args, "id"), number(args, "sale_id"))));
+
+        read("list_wishlist", "查询心愿单，可按未购买或已购买筛选。",
+                input.parameters("/wishlist", "get"), args -> wishlist.listAll(string(args, "status")));
+        read("get_wishlist_item", "查询心愿详情、当前价和已关联物品。", id,
+                args -> wishlist.getById(number(args, "id")));
+        read("get_wishlist_price_history", "查询指定心愿的历史关注价。", id,
+                args -> wishlist.getPriceHistory(number(args, "id")));
+        write("create_wishlist_item", "新增心愿，可同时记录首次关注价。", input.schema("WishlistCreate"),
+                args -> Map.of("id", records.createWishlist(args)));
+        write("update_wishlist_item", "局部编辑心愿信息。关注价变更使用 record_wishlist_price。",
+                withBody("/wishlist/{id}", "patch", "patch", "WishlistPatch"),
+                args -> done(() -> records.patchWishlist(number(args, "id"), body(args, "patch"))));
+        write("record_wishlist_price", "记录一笔关注价并写入价格历史。超时后先检查价格历史。",
+                withBody("/wishlist/{id}/price", "patch", "price", "WishlistPrice"),
+                args -> done(() -> records.updateWishlistPrice(number(args, "id"), body(args, "price"))));
+
+        read("list_upgrade_routes", "查询升级路线与预算、回收等摘要。", input.objectSchema(), args -> routes.listRoutes());
+        read("get_upgrade_route_graph", "查询指定升级路线的节点、连线和实际、计划统计。", id,
+                args -> routes.getRouteGraph(number(args, "id")));
+
+        read("search_mtphotos", "搜索已配置的 MT Photos 私有图库。支持关键词 KEYWORD 和语义 CLIP。",
+                input.parameters("/images/mtphotos/search", "get"), args -> images.search(string(args, "query"),
+                        args.path("mode").asText("KEYWORD"), page(args)));
+        read("get_mtphotos_thumbnail", "预览 MT Photos 搜索结果。传入结果中的文件 ID，返回图片。",
+                id, args -> images.thumbnail(number(args, "id")));
+        write("import_mtphotos_image", "将选定的 MT Photos 缩略图保存到 DigiLedger，返回 objectKey，可作为 coverImageUrl。",
+                id, args -> images.importPhoto(number(args, "id")));
+        var upload = input.objectSchema();
+        upload.withObject("/properties").set("content_base64", json.createObjectNode().put("type", "string")
+                .put("minLength", 1).put("maxLength", 5592408)
+                .put("description", "PNG、JPEG、WebP 或 GIF 文件的 Base64 内容，最多 4 MiB，不含 data URL 前缀"));
+        upload.putArray("required").add("content_base64");
+        write("upload_image", "上传图片到 DigiLedger，返回 objectKey。上传后可用 update_asset 设置封面。",
+                upload, args -> images.uploadBase64(string(args, "content_base64")));
     }
 
-    private void add(String name, String description, ObjectNode schema, boolean write) {
-        ObjectNode tool = json.createObjectNode().put("name", name).put("description", description);
-        tool.set("inputSchema", schema);
-        tool.putObject("annotations").put("readOnlyHint", !write).put("destructiveHint", write)
-                .put("idempotentHint", !write).put("openWorldHint", false);
-        tools.put(name, tool);
+    private ObjectNode withBody(String path, String method, String key, String schema) {
+        var arguments = input.parameters(path, method);
+        arguments.withObject("/properties").set(key, input.schema(schema));
+        arguments.withArray("required").add(key);
+        return arguments;
+    }
+
+    private void read(String name, String description, ObjectNode schema, Function<ObjectNode, Object> execute) {
+        add(name, description, schema, false, execute);
+    }
+
+    private void write(String name, String description, ObjectNode schema, Function<ObjectNode, Object> execute) {
+        add(name, description, schema, true, execute);
+    }
+
+    private void add(String name, String description, ObjectNode schema, boolean write, Function<ObjectNode, Object> execute) {
+        var definition = json.createObjectNode().put("name", name).put("description", description);
+        definition.set("inputSchema", schema);
+        definition.putObject("annotations").put("readOnlyHint", !write).put("destructiveHint", write)
+                .put("idempotentHint", !write).put("openWorldHint", name.contains("mtphotos"));
+        tools.put(name, new Tool(definition, write, execute));
     }
 
     public List<ObjectNode> list(boolean allowWrite) {
-        return tools.values().stream().filter(tool -> allowWrite || !isWrite(tool.path("name").asText()))
-                .map(ObjectNode::deepCopy).toList();
+        return tools.values().stream().filter(tool -> allowWrite || !tool.write())
+                .map(tool -> tool.definition().deepCopy()).toList();
     }
 
     public boolean contains(String name) { return tools.containsKey(name); }
-    public boolean isWrite(String name) { return List.of("create_asset", "update_asset", "delete_asset").contains(name); }
+
+    public boolean isWrite(String name) { return tools.get(name).write(); }
 
     public Object call(String name, ObjectNode arguments) {
-        validate(arguments, tools.get(name).path("inputSchema"), "arguments");
-        return switch (name) {
-            case "list_assets" -> assets.pageAssets(string(arguments, "status"), string(arguments, "keyword"),
-                    optionalId(arguments, "category_id"), optionalId(arguments, "brand_id"), optionalId(arguments, "platform_id"),
-                    ids(arguments.get("tag_ids")), arguments.path("page").asInt(1), arguments.path("page_size").asInt(20), "purchaseDate", "desc");
-            case "get_asset" -> assets.getAssetDetail(arguments.path("id").longValue());
-            case "create_asset" -> {
-                AssetCreateRequest request = json.convertValue(arguments, AssetCreateRequest.class);
-                var violations = validator.validate(request);
-                if (!violations.isEmpty()) throw new IllegalArgumentException(violations.iterator().next().getMessage());
-                yield Map.of("id", assets.createAsset(request));
-            }
-            case "update_asset" -> {
-                edits.patch(arguments.path("id").longValue(), (ObjectNode) arguments.get("patch"));
-                yield Map.of("success", true);
-            }
-            case "delete_asset" -> { assets.deleteAsset(arguments.path("id").longValue()); yield Map.of("success", true); }
-            case "list_categories" -> dictionaries.getCategoryTree();
-            case "list_brands" -> dictionaries.listBrands();
-            case "list_platforms" -> dictionaries.listPlatforms();
-            case "list_tags" -> dictionaries.getTagTree();
-            default -> throw new IllegalArgumentException("未知工具");
-        };
+        var tool = tools.get(name);
+        input.validate(arguments, tool.definition().path("inputSchema"), "arguments");
+        return tool.execute().apply(arguments);
     }
 
-    private String string(ObjectNode args, String key) { return args.has(key) ? args.get(key).textValue() : null; }
-    private Long optionalId(ObjectNode args, String key) { return args.has(key) ? args.get(key).longValue() : null; }
-    private List<Long> ids(JsonNode node) {
+    private static ObjectNode body(ObjectNode args, String key) { return (ObjectNode) args.get(key); }
+    private static String string(ObjectNode args, String key) { return args.path(key).textValue(); }
+    private static long number(ObjectNode args, String key) { return args.path(key).longValue(); }
+    private static Long optionalId(ObjectNode args, String key) { return args.has(key) ? number(args, key) : null; }
+    private static LocalDate date(ObjectNode args, String key) { return args.has(key) ? LocalDate.parse(string(args, key)) : null; }
+    private static int page(ObjectNode args) { return args.path("page").asInt(1); }
+    private static int pageSize(ObjectNode args) { return args.path("page_size").asInt(20); }
+
+    private static List<Long> ids(JsonNode node) {
         if (node == null) return null;
-        List<Long> result = new ArrayList<>(); node.forEach(id -> result.add(id.longValue())); return result;
+        List<Long> result = new ArrayList<>();
+        node.forEach(id -> result.add(id.longValue()));
+        return result;
     }
 
-    /** Validate advertised types before Jackson can coerce strings, booleans or overflowing numbers. */
-    private void validate(JsonNode value, JsonNode schema, String path) {
-        JsonNode type = schema.path("type");
-        List<String> types = new ArrayList<>();
-        if (type.isArray()) type.forEach(t -> types.add(t.asText())); else types.add(type.asText());
-        boolean valid = types.stream().anyMatch(t -> switch (t) {
-            case "null" -> value.isNull();
-            case "object" -> value.isObject();
-            case "array" -> value.isArray();
-            case "string" -> value.isTextual();
-            case "integer" -> value.isIntegralNumber() && value.canConvertToLong()
-                    && (!"int32".equals(schema.path("format").asText()) || value.canConvertToInt());
-            case "number" -> value.isNumber();
-            case "boolean" -> value.isBoolean();
-            default -> false;
-        });
-        if (!valid) throw new IllegalArgumentException(path + " 类型无效");
-        if (value.isNull()) return;
-        if (schema.has("enum")) {
-            boolean allowed = false;
-            for (JsonNode option : schema.get("enum")) if (option.equals(value)) allowed = true;
-            if (!allowed) throw new IllegalArgumentException(path + " 值不在允许范围内");
-        }
-        if (value.isObject()) {
-            for (JsonNode key : schema.path("required")) if (!value.has(key.asText())) throw new IllegalArgumentException(path + "." + key.asText() + " 必填");
-            if (value.size() < schema.path("minProperties").asInt(0)) throw new IllegalArgumentException(path + " 不能为空");
-            value.fields().forEachRemaining(entry -> {
-                JsonNode property = schema.path("properties").get(entry.getKey());
-                if (property == null) throw new IllegalArgumentException(path + " 不支持字段：" + entry.getKey());
-                validate(entry.getValue(), property, path + "." + entry.getKey());
-            });
-        }
-        if (value.isArray()) {
-            if (value.size() > schema.path("maxItems").asInt(Integer.MAX_VALUE)) throw new IllegalArgumentException(path + " 项数过多");
-            value.forEach(item -> validate(item, schema.path("items"), path + "[]"));
-        }
-        if (value.isNumber() && ((schema.has("minimum") && value.decimalValue().compareTo(schema.get("minimum").decimalValue()) < 0)
-                || (schema.has("maximum") && value.decimalValue().compareTo(schema.get("maximum").decimalValue()) > 0))) {
-            throw new IllegalArgumentException(path + " 超出允许范围");
-        }
-        if (value.isTextual() && (value.textValue().length() < schema.path("minLength").asInt(0)
-                || value.textValue().length() > schema.path("maxLength").asInt(Integer.MAX_VALUE))) {
-            throw new IllegalArgumentException(path + " 长度无效");
-        }
+    private static Map<String, Boolean> done(Runnable action) {
+        action.run();
+        return Map.of("success", true);
     }
+
+    private record Tool(ObjectNode definition, boolean write, Function<ObjectNode, Object> execute) {}
 }

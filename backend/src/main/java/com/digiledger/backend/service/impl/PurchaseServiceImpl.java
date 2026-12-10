@@ -44,7 +44,7 @@ public class PurchaseServiceImpl implements PurchaseService {
     @Override
     @Transactional
     public Long createPurchase(PurchaseUpsertRequest request) {
-        DeviceAsset asset = Optional.ofNullable(assetMapper.findById(request.getAssetId()))
+        DeviceAsset asset = Optional.ofNullable(assetMapper.findByIdForUpdate(request.getAssetId()))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
         Purchase purchase = buildPurchase(request.getAssetId(), request, new HashMap<>());
         purchaseMapper.insert(purchase);
@@ -55,6 +55,7 @@ public class PurchaseServiceImpl implements PurchaseService {
     @Override
     @Transactional
     public void updatePurchase(Long id, PurchaseUpsertRequest request) {
+        lockAsset(request.getAssetId());
         Purchase existing = Optional.ofNullable(purchaseMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.PURCHASE_NOT_FOUND));
         if (!Objects.equals(existing.getAssetId(), request.getAssetId())) {
@@ -62,6 +63,8 @@ public class PurchaseServiceImpl implements PurchaseService {
         }
         Purchase purchase = buildPurchase(existing.getAssetId(), request, new HashMap<>());
         purchase.setId(id);
+        purchase.setCurrency(existing.getCurrency());
+        purchase.setInvoiceNo(existing.getInvoiceNo());
         purchaseMapper.update(purchase);
         refreshPrimaryPurchase(existing.getAssetId());
     }
@@ -71,8 +74,13 @@ public class PurchaseServiceImpl implements PurchaseService {
     public void deletePurchase(Long id) {
         Purchase existing = Optional.ofNullable(purchaseMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.PURCHASE_NOT_FOUND));
+        lockAsset(existing.getAssetId());
         purchaseMapper.delete(existing.getId());
         refreshPrimaryPurchase(existing.getAssetId());
+    }
+
+    private void lockAsset(Long assetId) {
+        if (assetMapper.findByIdForUpdate(assetId) == null) throw new BizException(ErrorCode.ASSET_NOT_FOUND);
     }
 
     private Purchase buildPurchase(Long assetId, PurchaseRequest request, Map<Long, DictPlatform> platformCache) {

@@ -1,5 +1,6 @@
 """Test the distributed CLI against an isolated HTTP fixture, never a real ledger."""
 import contextlib
+import base64
 import importlib.util
 import io
 import json
@@ -20,6 +21,7 @@ SKILL = Path(__file__).resolve().parents[2] / 'main/resources/agent-skill/digile
 spec = importlib.util.spec_from_file_location('digiledger', SKILL / 'scripts/digiledger.py')
 client = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(client)
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aId0AAAAASUVORK5CYII=")
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -68,13 +70,25 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
         elif self.mode == 'forbidden' and self.path.startswith('/api/open/'):
             self.respond(None, status=403, code=403)
+        elif self.path == '/api/open/v1/images/mtphotos/thumbnail/7':
+            self.send_response(200)
+            self.send_header('Content-Type', 'image/png')
+            self.end_headers()
+            self.wfile.write(PNG)
+        elif self.path.startswith('/api/open/v1/images/mtphotos/search?'):
+            self.respond({'items': [{'id': 7, 'thumbnailUrl': '/images/mtphotos/thumbnail/7'}]})
         elif self.path.startswith('/api/open/v1/assets'):
             self.respond({'records': [{'id': 42, 'name': '相机'}], 'total': 1, 'page': 1, 'pageSize': 20})
         else:
             self.respond([])
 
     def write(self):
-        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or '{}')
+        raw = self.rfile.read(int(self.headers.get('Content-Length', '0')))
+        if self.path == '/api/open/v1/images/upload':
+            self.calls.append((self.command, self.path, self.headers.get('Authorization'), raw))
+            self.respond({'objectKey': 'uploads/cover.png'})
+            return
+        body = json.loads(raw or '{}')
         self.calls.append((self.command, self.path, self.headers.get('Authorization'), body))
         if self.path == '/api/settings/open-api/token':
             self.state.update(tokenConfigured=True, tokenPrefix='dl_demo')
@@ -114,6 +128,38 @@ class SkillClientTest(unittest.TestCase):
         self.assertEqual(method, 'GET')
         self.assertEqual(token, 'Bearer dl_test_secret')
         self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)['keyword'], ['相机 & 镜头'])
+
+    def test_mtphotos_search_preview_import_and_local_upload(self):
+        result = self.call('mtphotos-search', '--query', '索尼 相机', '--mode', 'CLIP', '--page', '2')
+        self.assertEqual(result['items'][0]['id'], 7)
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(Fixture.calls[-1][1]).query)
+        self.assertEqual(query, {'query': ['索尼 相机'], 'mode': ['CLIP'], 'page': ['2']})
+        with tempfile.TemporaryDirectory() as directory:
+            preview = Path(directory) / 'preview.png'
+            response = self.call('mtphotos-thumbnail', '7', '--output', str(preview))
+            self.assertEqual(response['mimeType'], 'image/png')
+            self.assertEqual(preview.read_bytes(), PNG)
+            with self.assertRaises(FileExistsError):
+                self.call('mtphotos-thumbnail', '7', '--output', str(preview))
+            self.assertEqual(self.call('upload-image', '--file', str(preview))['objectKey'], 'uploads/cover.png')
+            method, path, token, body = Fixture.calls[-1]
+            self.assertEqual((method, path, token), ('POST', '/api/open/v1/images/upload', 'Bearer dl_test_secret'))
+            self.assertIn(b'name="file"', body)
+            self.assertIn(PNG, body)
+        self.call('mtphotos-import', '7')
+        self.assertEqual(Fixture.calls[-1][:2], ('POST', '/api/open/v1/images/mtphotos/import/7'))
+
+    def test_purchase_and_wishlist_commands_use_record_ids_and_explicit_patch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            payload = Path(directory) / 'patch.json'
+            payload.write_text('{"notes":null}', encoding='utf-8')
+            self.call('purchase-patch', '42', '7', '--json-file', str(payload))
+            self.assertEqual(Fixture.calls[-1][:2], ('PATCH', '/api/open/v1/assets/42/purchases/7'))
+            self.assertEqual(Fixture.calls[-1][-1], {'notes': None})
+            payload.write_text('{"currentPrice":2999}', encoding='utf-8')
+            self.call('wishlist-price', '8', '--json-file', str(payload))
+            self.assertEqual(Fixture.calls[-1][:2], ('PATCH', '/api/open/v1/wishlist/8/price'))
+            self.assertEqual(Fixture.calls[-1][-1], {'currentPrice': 2999})
 
     def test_create_and_patch_send_only_supplied_utf8_body(self):
         with tempfile.TemporaryDirectory() as directory:

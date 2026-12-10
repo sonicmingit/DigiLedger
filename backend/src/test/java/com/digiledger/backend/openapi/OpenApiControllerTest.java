@@ -1,26 +1,53 @@
 package com.digiledger.backend.openapi;
 
 import com.digiledger.backend.model.dto.asset.AssetPageDTO;
+import com.digiledger.backend.config.UploadProperties;
+import com.digiledger.backend.integration.mtphotos.MtPhotosSearchItem;
+import com.digiledger.backend.integration.mtphotos.MtPhotosSearchRequest;
+import com.digiledger.backend.integration.mtphotos.MtPhotosSearchResponse;
+import com.digiledger.backend.integration.mtphotos.MtPhotosService;
+import com.digiledger.backend.integration.mtphotos.MtPhotosThumbnail;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.service.DashboardService;
 import com.digiledger.backend.service.DictService;
+import com.digiledger.backend.service.EquipUpgradeService;
+import com.digiledger.backend.service.FileService;
+import com.digiledger.backend.service.WishlistService;
+import com.digiledger.backend.service.impl.DashboardSpendingService;
+import com.digiledger.backend.util.StoragePathHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import java.util.List;
+import java.util.Base64;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(value = {OpenApiController.class, AgentResourcesController.class, OpenApiSettingsController.class}, properties = "app.auth.password=test-password-12345")
+@WebMvcTest(value = {OpenApiController.class, AgentResourcesController.class, OpenApiSettingsController.class,
+        OpenImageController.class, OpenLedgerController.class}, properties = "app.auth.password=test-password-12345")
+@Import({OpenImageService.class, UploadProperties.class})
 class OpenApiControllerTest {
     @Autowired private MockMvc mvc;
     @MockBean private AssetService assets;
     @MockBean private DictService dictionaries;
     @MockBean private OpenAssetService edits;
     @MockBean private OpenApiAccessService access;
+    @MockBean private FileService files;
+    @MockBean private MtPhotosService photos;
+    @MockBean private StoragePathHelper storage;
+    @MockBean private OpenRecordService records;
+    @MockBean private DashboardService dashboard;
+    @MockBean private DashboardSpendingService spending;
+    @MockBean private WishlistService wishlist;
+    @MockBean private EquipUpgradeService routes;
+    private static final byte[] PNG = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aId0AAAAASUVORK5CYII=");
     @BeforeEach void configured() {
         when(access.authorize(null, false)).thenReturn(401);
         when(access.authorize("Bearer valid", false)).thenReturn(0);
@@ -85,7 +112,61 @@ class OpenApiControllerTest {
     @Test void publicResourcesAreAccessibleWithoutToken() throws Exception {
         mvc.perform(get("/api/agent-resources/api.md")).andExpect(status().isOk()).andExpect(content().contentType("text/plain;charset=UTF-8"));
         mvc.perform(get("/api/agent-resources/mcp.md")).andExpect(status().isOk()).andExpect(content().contentType("text/plain;charset=UTF-8"));
+        mvc.perform(get("/api/agent-resources/intake.md")).andExpect(status().isOk()).andExpect(content().contentType("text/plain;charset=UTF-8"));
         mvc.perform(get("/api/agent-resources/openapi.json")).andExpect(status().isOk()).andExpect(jsonPath("$.servers[0].url").value("/api/open/v1"));
-        mvc.perform(get("/api/agent-resources/digiledger-skill.zip")).andExpect(status().isOk()).andExpect(content().contentType("application/zip"));
+        mvc.perform(get("/api/agent-resources/digiledger-skill.zip")).andExpect(status().isOk())
+                .andExpect(content().contentType("application/zip"))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=digiledger-skill.zip"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+    }
+
+    @Test void readOnlyCanSearchAndPreviewPrivatePhotosWithBearerToken() throws Exception {
+        when(photos.testSearch(new MtPhotosSearchRequest("相机", "CLIP", 2))).thenReturn(
+                new MtPhotosSearchResponse("CLIP", 15, 2, 10, 2,
+                        List.of(new MtPhotosSearchItem(7L, "camera.png", null, "image", "/internal/thumbnail"))));
+        when(photos.getThumbnail(7L)).thenReturn(new MtPhotosThumbnail(PNG, "application/octet-stream"));
+        mvc.perform(get("/api/open/v1/images/mtphotos/search").header("Authorization", "Bearer valid")
+                        .param("query", "相机").param("mode", "CLIP").param("page", "2"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.items[0].thumbnailUrl").value("/images/mtphotos/thumbnail/7"));
+        mvc.perform(get("/api/open/v1/images/mtphotos/thumbnail/7").header("Authorization", "Bearer valid"))
+                .andExpect(content().contentType("image/png")).andExpect(content().bytes(PNG));
+        mvc.perform(get("/api/open/v1/images/mtphotos/thumbnail/7")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/open/v1/images/mtphotos/import/7").header("Authorization", "Bearer valid"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(files);
+    }
+
+    @Test void uploadStoresRasterImagesOnlyAfterWriteAuthorization() throws Exception {
+        var validFile = new MockMultipartFile("file", "相机.png", "application/octet-stream", PNG);
+        mvc.perform(multipart("/api/open/v1/images/upload").file(validFile).header("Authorization", "Bearer valid"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(files);
+        when(access.authorize("Bearer valid", true)).thenReturn(0);
+        var invalidFile = new MockMultipartFile("file", "fake.png", "image/png", "<svg/>".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        mvc.perform(multipart("/api/open/v1/images/upload").file(invalidFile).header("Authorization", "Bearer valid"))
+                .andExpect(jsonPath("$.code").value(415));
+        verifyNoInteractions(files);
+        when(files.upload(any())).thenReturn("uploads/camera.png");
+        when(storage.toBrowserUrl("uploads/camera.png")).thenReturn("/oss/bucket/uploads/camera.png");
+        mvc.perform(multipart("/api/open/v1/images/upload").file(validFile).header("Authorization", "Bearer valid"))
+                .andExpect(jsonPath("$.data.objectKey").value("uploads/camera.png"));
+        when(photos.getThumbnail(7L)).thenReturn(new MtPhotosThumbnail(PNG, "image/png"));
+        mvc.perform(post("/api/open/v1/images/mtphotos/import/7").header("Authorization", "Bearer valid"))
+                .andExpect(jsonPath("$.data.objectKey").value("uploads/camera.png"));
+        verify(files, times(2)).upload(argThat(file -> "image/png".equals(file.getContentType()) && file.getSize() == PNG.length));
+    }
+
+    @Test void expandedLedgerRoutesKeepReadAndWriteAuthorizationSeparate() throws Exception {
+        mvc.perform(get("/api/open/v1/wishlist").header("Authorization", "Bearer valid").param("status", "未购买"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200));
+        verify(wishlist).listAll("未购买");
+        var patchRequest = patch("/api/open/v1/assets/42/purchases/7").header("Authorization", "Bearer valid")
+                .contentType("application/json").content("{\"notes\":null}");
+        mvc.perform(patchRequest).andExpect(status().isForbidden());
+        verifyNoInteractions(records);
+        when(access.authorize("Bearer valid", true)).thenReturn(0);
+        mvc.perform(patchRequest).andExpect(jsonPath("$.code").value(200));
+        verify(records).patchPurchase(eq(42L), eq(7L), argThat(patch -> patch.size() == 1 && patch.get("notes").isNull()));
     }
 }

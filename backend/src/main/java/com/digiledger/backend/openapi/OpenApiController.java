@@ -34,8 +34,11 @@ public class OpenApiController {
             @RequestParam(name="platform_id", required=false) Long platformId,
             @RequestParam(name="tag_ids", required=false) List<Long> tagIds,
             @RequestParam(name="page", defaultValue="1") @Min(1) @Max(1000000) int page,
-            @RequestParam(name="page_size", defaultValue="20") @Min(1) @Max(100) int pageSize) {
-        return ApiResponse.success(assets.pageAssets(status, keyword, categoryId, brandId, platformId, tagIds, page, pageSize, "purchaseDate", "desc"));
+            @RequestParam(name="page_size", defaultValue="20") @Min(1) @Max(100) int pageSize,
+            @RequestParam(name="sort_by", defaultValue="purchaseDate")
+            @Pattern(regexp="purchaseDate|name|status|useDays|avgCostPerDay|totalInvest") String sortBy,
+            @RequestParam(name="sort_order", defaultValue="desc") @Pattern(regexp="asc|desc") String sortOrder) {
+        return ApiResponse.success(assets.pageAssets(status, keyword, categoryId, brandId, platformId, tagIds, page, pageSize, sortBy, sortOrder));
     }
     @GetMapping("/assets/{id}") public ApiResponse<AssetDetailDTO> detail(@PathVariable("id") @Min(1) Long id) {
         return ApiResponse.success(assets.getAssetDetail(id));

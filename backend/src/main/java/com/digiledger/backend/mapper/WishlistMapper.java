@@ -19,6 +19,8 @@ public interface WishlistMapper {
 
     WishlistItem findById(@Param("id") Long id);
 
+    WishlistItem findByIdForUpdate(@Param("id") Long id);
+
     int insert(WishlistItem item);
 
     int update(WishlistItem item);

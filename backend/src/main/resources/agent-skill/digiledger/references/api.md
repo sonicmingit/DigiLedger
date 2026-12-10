@@ -1,39 +1,39 @@
 # DigiLedger 对外 API v1
 
-用于 Agent 和第三方客户端查询、创建、编辑物品。基地址：`https://你的系统地址/api/open/v1`。
+用于 Agent 和第三方客户端查询和维护账本、上传图片以及使用 MT Photos 图库。基地址：`https://你的系统地址/api/open/v1`。
 所有请求携带 `Authorization: Bearer <Token>`；JSON 请求使用 `Content-Type: application/json`。
 
 ## 开通与安装
 
-1. PC 系统设置 → 开放 API / Agent Skill，生成 Token。完整 Token 只在生成时显示，数据库只保存 SHA-256 摘要；重新生成后旧 Token 立即失效。
-2. 默认只读；需要新增、编辑、删除时选择读写权限，启用开放 API 并保存。
-3. 下载 `/api/agent-resources/digiledger-skill.zip`，解压得到 `digiledger` 文件夹，安装到支持 SKILL.md 的 Agent 技能目录。Codex 的用户技能目录为 `~/.agents/skills/digiledger/`（Windows 为 `%USERPROFILE%\.agents\skills\digiledger\`）。确保该目录内直接包含 `SKILL.md`，重新加载技能或重启 Agent。
+1. PC 系统设置 → 开放 API / Skill / MCP，生成 Token。完整 Token 只在生成时显示，数据库只保存 SHA-256 摘要；重新生成后旧 Token 立即失效。
+2. 启用开放 API 并保存。查询和预览可使用默认的只读权限，新增、编辑、删除、上传和导入需要读写权限。
+3. 下载 `/api/agent-resources/digiledger-skill.zip`，解压得到 `digiledger` 文件夹，安装到 Agent 已配置的技能目录。确保 `digiledger` 目录内直接包含 `SKILL.md`，再重新加载技能或重启 Agent。
 4. 在 Agent 运行环境设置 `DIGILEDGER_API_URL` 与 `DIGILEDGER_API_TOKEN`，并安装 Python 3.9+。脚本无需第三方依赖。
 
-PowerShell 当前会话示例（从此会话启动 Agent 才能继承环境变量）：
+在解压后的 `digiledger` 目录运行以下命令。Agent 如需继承这些环境变量，从设置变量的会话启动。
 
 ```powershell
 $env:DIGILEDGER_API_URL = 'https://你的系统地址/api/open/v1'
 $env:DIGILEDGER_API_TOKEN = '<在本机填入 Token>'
-python "$env:USERPROFILE/.agents/skills/digiledger/scripts/digiledger.py" list --keyword 相机
+python scripts/digiledger.py list --keyword 相机
 ```
-
-macOS / Linux 当前会话示例：
 
 ```bash
 export DIGILEDGER_API_URL='https://你的系统地址/api/open/v1'
 export DIGILEDGER_API_TOKEN='<在本机填入 Token>'
-python3 ~/.agents/skills/digiledger/scripts/digiledger.py list --keyword 相机
+python3 scripts/digiledger.py list --keyword 相机
 ```
 
-Codex 安装目录依据 [官方技能说明](https://learn.chatgpt.com/docs/build-skills)。如果使用自定义技能搜索目录，请以宿主 Agent 的配置为准。
-
 技能本身不携带凭据。下载文档和技能包无需 Token。
+
+脚本的子命令支持 `--help`。写入参数通过 `--json-file` 读取 UTF-8 JSON 文件，或用 `--json-file -` 从标准输入读取。脚本成功时输出信封中的 `data`，失败时以非零状态退出。
+
+根据照片或交易凭证入库时，使用 [商品识图与录入说明](intake.md)。用户确认拟填信息和每张图的去向后再上传和写入。
 
 也可通过远程 MCP 连接，默认地址 `/api/open/mcp`，使用相同 Token 和读写权限，功能与本 Skill 对应。
 采用基础 Streamable HTTP（JSON 响应），无需安装 Python 或 Skill。接入配置与工具清单见 [mcp.md](mcp.md)，部署后可访问 `/api/agent-resources/mcp.md`。
 
-## 接口清单
+## 物品与字典
 
 以下路径均相对于基地址。
 
@@ -54,7 +54,7 @@ Codex 安装目录依据 [官方技能说明](https://learn.chatgpt.com/docs/bui
 `GET /assets?keyword=相机&page=1&page_size=20`
 
 支持 `keyword`、`status`、`category_id`、`brand_id`、`platform_id`、`tag_ids`（逗号分隔，如 `1,2`）。
-`page` 默认 1，范围 1–1000000；`page_size` 默认 20，范围 1–100。按购买日期倒序。
+`page` 默认 1，范围 1–1000000；`page_size` 默认 20，范围 1–100。默认按购买日期倒序。可用 `sort_by` 指定 `purchaseDate`、`name`、`status`、`useDays`、`avgCostPerDay`、`totalInvest`，用 `sort_order=asc|desc` 指定顺序。
 
 成功返回 `{"code":200,"data":{"records":[],"total":0,"page":1,"pageSize":20},"msg":"OK"}`。
 `records` 为摘要，查询详情取得完整字段。完整清单需按 `total` 继续分页。
@@ -112,6 +112,42 @@ Codex 安装目录依据 [官方技能说明](https://learn.chatgpt.com/docs/bui
 
 `DELETE /assets/42`。仅当用户明确要求删除时执行。存在出售记录或非唯一主购记录时返回 409；唯一主购记录会与物品一同删除。
 
+## 其他账本操作
+
+| 方法 | 路径 | Skill 脚本命令 |
+| --- | --- | --- |
+| GET | `/assets/predecessor-options` | `predecessor-options --category-id 3 --exclude-id 42` |
+| GET | `/dashboard/summary` | `dashboard-summary` |
+| GET | `/dashboard/spending` | `spending --date-from 2026-01-01 --date-to 2026-12-31` |
+| POST | `/assets/{id}/purchases` | `purchase-create 42 --json-file purchase.json` |
+| PATCH / DELETE | `/assets/{id}/purchases/{purchase_id}` | `purchase-patch 42 7 --json-file changes.json` / `purchase-delete 42 7` |
+| POST | `/assets/{id}/sales` | `sale-create 42 --json-file sale.json` |
+| PATCH / DELETE | `/assets/{id}/sales/{sale_id}` | `sale-patch 42 9 --json-file changes.json` / `sale-delete 42 9` |
+| GET / POST | `/wishlist` | `wishlist-list --status 未购买` / `wishlist-create --json-file wish.json` |
+| GET / PATCH | `/wishlist/{id}` | `wishlist-get 8` / `wishlist-patch 8 --json-file changes.json` |
+| GET | `/wishlist/{id}/price-history` | `wishlist-price-history 8` |
+| PATCH | `/wishlist/{id}/price` | `wishlist-price 8 --json-file price.json` |
+| GET | `/upgrade-routes` | `routes` |
+| GET | `/upgrade-routes/{id}/graph` | `route-graph 6` |
+
+- 支出 API 支持 `date_from`、`date_to`、`category_id`、`type`、`platform_id`、`keyword`、`page`、`page_size`。总额、趋势和分类汇总覆盖全部命中记录，`records.items` 是分页明细，`records.total` 是明细总条数。
+- 用物品详情取得购买、出售记录 ID。购买新增使用前文的购买字段，例如 `{"type":"ACCESSORY","name":"充电器","price":99,"purchaseDate":"2026-10-09"}`。配件已关联出售记录时，必须先处理该出售记录才能删除购买记录或更改其类型。
+- 出售新增必填 `salePrice` 和 `saleDate`，可填 `platformId`、`buyer`、`fee`、`shippingCost`、`otherCost`、`attachments`、`notes`。`saleScope` 默认 `ASSET`（整机），`ACCESSORY`（配件）时需填写同一物品的 `purchaseId`。
+- 购买、出售、心愿的 PATCH 只提交需改的字段。心愿创建必填 `name`，可填 `categoryId`、`brandId`、`model`、`imageUrl`、`link`、`source`、`notes`、`priority`（1–5）、`tagIds`、`expectedPrice` 和首次 `currentPrice`。后续更新关注价使用价格接口，提交 `{"currentPrice":2999}`，可附带 ISO 8601 含时区的 `capturedAt`。
+
+## 图片上传与 MT Photos
+
+| 方法 | 路径 | Skill 脚本命令 |
+| --- | --- | --- |
+| POST | `/images/upload` | `upload-image --file cover.png` |
+| GET | `/images/mtphotos/search?query=索尼相机&mode=CLIP&page=1` | `mtphotos-search --query 索尼相机 --mode CLIP` |
+| GET | `/images/mtphotos/thumbnail/{id}` | `mtphotos-thumbnail 123 --output preview.jpg` |
+| POST | `/images/mtphotos/import/{id}` | `mtphotos-import 123` |
+
+上传使用 `multipart/form-data` 的 `file` 字段，支持 PNG、JPEG、WebP、GIF。默认上限为 5 MiB。搜索和导入使用 DigiLedger 系统设置中已启用的 MT Photos 连接。查文件名等文本信息时用默认的 `KEYWORD`。按画面描述搜索时用 `CLIP`，需要图库已启用语义索引。翻页依据响应的 `page` 和 `totalPages`，文件 ID 来自 `items[].id`。
+
+缩略图路径相对于开放 API 基地址，预览时携带 Bearer Token。`mtphotos-thumbnail` 写入指定本地路径，使用新文件名可避免覆盖冲突。导入保存选中缩略图。上传和导入都返回 `{objectKey,url}`，用 `objectKey` 填到物品创建或编辑请求的 `coverImageUrl`。返回的 `url` 供已登录的 DigiLedger 页面显示。
+
 ## 响应与错误
 
 统一响应 `{code,data,msg}`。成功 `code=200`；无数据响应会省略 `data`。
@@ -123,8 +159,8 @@ Codex 安装目录依据 [官方技能说明](https://learn.chatgpt.com/docs/bui
 ## 部署边界
 
 本 Token 仅保护 `/api/open/**`，不会自动给现有管理页面和 `/api/settings/**` 等内部接口增加登录。
-实例目前是共享账本，Token 可查询该实例的全部物品；读写权限可修改全部物品，不提供多用户隔离。
-公网接入应使用 HTTPS；通过网关把现有 PC 管理页面和内部 `/api/**` 路由保留在可信网络或已有认证之后，仅向 Agent 开放 `/api/open/v1/**`。下载资源 `/api/agent-resources/**` 可公开。
+实例目前是共享账本，Token 可查询共享账本和已配置的 MT Photos 图库；读写权限可执行上述写入操作，不提供多用户隔离。
+公网接入应使用 HTTPS；通过网关把现有 PC 管理页面和内部 `/api/**` 路由保留在可信网络或已有认证之后，向 Agent 开放 `/api/open/v1/**` 和 `/api/open/mcp`。下载资源 `/api/agent-resources/**` 可公开。
 Agent 使用 Token 不能变更 Token 设置或启用权限；这些由 PC 系统设置管理。
 
 机器可读文档：`/api/agent-resources/openapi.json`。本指南在 `backend/src/main/resources/agent-skill/digiledger/references/api.md` 维护，同时随技能包发布。

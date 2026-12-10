@@ -26,7 +26,7 @@ class PurchaseWarrantyServiceTest {
 
     @Test void accessoryWarrantyIsClearedOnCreateAndUpdate() {
         DeviceAsset asset = new DeviceAsset(); asset.setId(4L);
-        when(assets.findById(4L)).thenReturn(asset);
+        when(assets.findByIdForUpdate(4L)).thenReturn(asset);
         when(purchases.findByAssetId(4L)).thenReturn(List.of());
         var request = request("ACCESSORY");
         service.createPurchase(request);
@@ -46,7 +46,7 @@ class PurchaseWarrantyServiceTest {
 
     @Test void primaryWarrantyRemainsAvailable() {
         DeviceAsset asset = new DeviceAsset(); asset.setId(4L);
-        when(assets.findById(4L)).thenReturn(asset);
+        when(assets.findByIdForUpdate(4L)).thenReturn(asset);
         when(purchases.findByAssetId(4L)).thenReturn(List.of());
         service.createPurchase(request("PRIMARY"));
         ArgumentCaptor<Purchase> inserted = ArgumentCaptor.forClass(Purchase.class);

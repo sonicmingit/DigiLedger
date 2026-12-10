@@ -2,14 +2,14 @@
   <section class="open-api-settings" v-loading="loading">
     <div v-if="loadError" class="error-line" role="alert">{{ loadError }} <el-button text @click="load">重试</el-button></div>
     <template v-else>
-      <header class="intro"><div><span class="eyebrow">DIGILEDGER · AGENT ACCESS</span><h2>让 Agent 帮你管理物品</h2><p>查询库存、整理设备信息，或把一句话中的购买信息直接录入账本。</p></div><span class="state-badge" :class="{ enabled: savedEnabled }">{{ savedEnabled ? '开放 API 已启用' : '开放 API 未启用' }}</span></header>
+      <header class="intro"><div><span class="eyebrow">DIGILEDGER · AGENT ACCESS</span><h2>让 Agent 帮你管理物品</h2><p>查询物品、支出和心愿，也可以把照片和交易凭证整理成待确认的录入概述。</p></div><span class="state-badge" :class="{ enabled: savedEnabled }">{{ savedEnabled ? '开放 API 已启用' : '开放 API 未启用' }}</span></header>
       <div class="access-grid">
         <section class="access-card">
           <h3>访问配置</h3><p class="hint">Skill 与 MCP 共用 Bearer Token、启用状态和访问权限。先生成 Token，再启用访问。</p>
           <el-form label-position="top" @submit.prevent>
             <el-form-item label="Skill / 开放 API 地址"><el-input v-model="connectionUrl" type="url" /><span class="hint">填写 Agent 能访问的系统地址，保留 /api/open/v1 后缀。连接地址保存在当前浏览器。</span></el-form-item>
-            <el-form-item label="访问权限"><el-radio-group v-model="settings.allowWrite" :disabled="saving"><el-radio :value="false" :label="false">只读 · 查询物品</el-radio><el-radio :value="true" :label="true">读写 · 新增、编辑、删除</el-radio></el-radio-group></el-form-item>
-            <div class="toggle-row"><div><strong>启用开放 API / MCP</strong><p class="hint">关闭后，Skill 与 MCP 的物品请求都会被拒绝。</p></div><el-switch v-model="settings.enabled" :disabled="!settings.tokenConfigured || saving" /></div>
+            <el-form-item label="访问权限"><el-radio-group v-model="settings.allowWrite" :disabled="saving"><el-radio :value="false" :label="false">只读 · 查询账本和图库</el-radio><el-radio :value="true" :label="true">读写 · 维护账本和上传图片</el-radio></el-radio-group></el-form-item>
+            <div class="toggle-row"><div><strong>启用开放 API / MCP</strong><p class="hint">关闭后，Skill 与 MCP 的请求都会被拒绝。</p></div><el-switch v-model="settings.enabled" :disabled="!settings.tokenConfigured || saving" /></div>
             <div class="token-status"><span>{{ settings.tokenConfigured ? `已配置 Token：${settings.tokenPrefix || ''}…` : '尚未生成 Token' }}</span><el-button :loading="rotating" :disabled="saving || loading" @click="rotate">{{ settings.tokenConfigured ? '重新生成 Token' : '生成 Token' }}</el-button></div>
             <div v-if="token" class="token-box"><strong>请保存此 Token，离开页面后无法再次查看</strong><el-input :model-value="token" type="password" show-password readonly autocomplete="off" /><div><el-button size="small" @click="copy(token)">复制 Token</el-button><el-button size="small" text @click="token=''">已保存，隐藏</el-button></div></div>
             <div class="save-row"><span class="hint">{{ settings.allowWrite ? '读写权限可修改当前账本的所有物品。' : '只读权限适合日常查询。' }}</span><el-button type="primary" :loading="saving" :disabled="loading || rotating" @click="save">保存配置</el-button></div>
@@ -18,22 +18,69 @@
         <section class="access-card install-card">
           <h3>安装 DigiLedger Skill</h3><p class="hint">支持读取 SKILL.md 的 Agent；调用脚本需要 Python 3.9+，无需额外依赖。</p>
           <ol class="steps">
-            <li><strong>下载并解压</strong><p>解压技能包，得到 <code>digiledger</code> 文件夹。</p><a class="download-link" :href="resourceUrl('digiledger-skill.zip')" download>下载 Skill 技能包 ↗</a></li>
-            <li><strong>放入 Agent 的技能目录</strong><p>Codex：<code>~/.agents/skills/digiledger/</code></p><p>Windows：<code>%USERPROFILE%\.agents\skills\digiledger\</code></p><p>该目录内应直接包含 <code>SKILL.md</code>。重新加载技能或重启 Agent；其他 Agent 使用其对应的技能目录。</p></li>
+            <li>
+              <strong>下载或更新 Skill</strong>
+              <p>解压后，将 <code>digiledger</code> 文件夹放入 Agent 的技能目录。已有旧版时，更新同名目录。</p>
+              <a class="download-link" :href="resourceUrl('digiledger-skill.zip')" download="digiledger-skill.zip">下载最新版 Skill ZIP</a>
+            </li>
+            <li>
+              <strong>重新加载技能</strong>
+              <p>确认 <code>digiledger</code> 文件夹内直接包含 <code>SKILL.md</code>，然后重新加载技能或重启 Agent。</p>
+            </li>
             <li><strong>配置连接</strong><p>在 Agent 运行环境设置以下变量；从该环境启动 Agent 后生效。</p><el-radio-group v-model="shell" size="small"><el-radio-button value="powershell" label="powershell">PowerShell</el-radio-button><el-radio-button value="bash" label="bash">macOS / Linux</el-radio-button></el-radio-group><div class="code-block"><pre>{{ envExample }}</pre><el-button size="small" @click="copy(envExample)">复制示例</el-button></div><p>将占位符换成本机 Token，凭据不需要写进技能文件。</p></li>
-            <li><strong>开始使用</strong><p class="example">“查一下我的相机有哪些。”</p><p class="example">“帮我录入一台索尼 A7C II，12999 元，10 月 9 日买的。”</p><p>Agent 会查询真实分类并按提供的信息录入。新增、编辑需启用读写权限。</p></li>
+            <li>
+              <strong>开始使用</strong>
+              <p class="example">“根据这些相机照片和订单截图整理资料，先列出缺项给我确认。”</p>
+              <p>查询和预览可用只读权限，确认后上传和写入需要读写权限。</p>
+            </li>
           </ol>
         </section>
       </div>
+      <section class="access-card intake-guide" aria-label="商品录入流程">
+        <div class="reference-heading">
+          <div>
+            <h3>从照片到商品入库</h3>
+            <p class="hint">提供商品照片、铭牌、订单或出售截图，Agent 会帮你整理成待确认的录入概述。</p>
+          </div>
+          <div class="doc-links">
+            <a :href="resourceUrl('intake.md')" target="_blank" rel="noopener">查看完整录入说明 ↗</a>
+          </div>
+        </div>
+        <ol class="intake-steps">
+          <li>
+            <strong>识图并匹配商品</strong>
+            <p class="hint">核对型号、版本和订单，查询是否已有同一件物品。单件商品缺参数、介绍或质保资料时，可查公开来源。</p>
+          </li>
+          <li>
+            <strong>核对概述并确认</strong>
+            <p class="hint">逐件列出可填信息和缺项，逐张说明是封面、购买凭证、出售凭证、其他附件或仅供识别。</p>
+          </li>
+          <li>
+            <strong>上传照片并写入账本</strong>
+            <p class="hint">收到确认后才上传和写入。资料同时含购买与出售时，先录购买并核验，再录出售数据和照片。</p>
+          </li>
+        </ol>
+      </section>
       <section class="access-card mcp-card">
         <div class="reference-heading"><div><span class="eyebrow">REMOTE MCP</span><h3>通过 MCP 连接账本</h3><p class="hint">使用 Streamable HTTP（JSON 响应），直接远程连接，无需安装 Skill 或启动本地进程。</p></div><a :href="resourceUrl('mcp.md')" target="_blank" rel="noopener">MCP 接入说明 ↗</a></div>
         <div class="mcp-grid">
-          <div class="mcp-connection"><label for="digiledger-mcp-url">MCP 服务地址</label><el-input id="digiledger-mcp-url" v-model="mcpUrl" type="url" placeholder="https://你的系统地址/api/open/mcp" /><p class="hint">可填写域名、IP、端口或反向代理地址，默认路径为 /api/open/mcp。修改后点击“保存配置”，地址保存在当前浏览器；自定义路径需由网关转发至默认路径。</p><dl class="connection-facts"><div><dt>传输方式</dt><dd>Streamable HTTP</dd></div><div><dt>身份验证</dt><dd>Authorization: Bearer &lt;同一个 Token&gt;</dd></div><div><dt>可用操作</dt><dd>物品查询、详情、分类、品牌、平台、标签；读写权限另可新增、编辑、删除。</dd></div></dl></div>
+          <div class="mcp-connection"><label for="digiledger-mcp-url">MCP 服务地址</label><el-input id="digiledger-mcp-url" v-model="mcpUrl" type="url" placeholder="https://你的系统地址/api/open/mcp" /><p class="hint">可填写域名、IP、端口或反向代理地址，默认路径为 /api/open/mcp。修改后点击“保存配置”，地址保存在当前浏览器；自定义路径需由网关转发至默认路径。</p><dl class="connection-facts"><div><dt>传输方式</dt><dd>Streamable HTTP</dd></div><div><dt>身份验证</dt><dd>Authorization: Bearer &lt;同一个 Token&gt;</dd></div><div><dt>可用操作</dt><dd>查询账本和 MT Photos 图库。读写权限可管理购买和出售记录、上传或导入图片。使用 Skill 可按录入概述确认后再写入。</dd></div></dl></div>
           <div><strong class="config-label">客户端配置示例</strong><div class="code-block"><pre>{{ mcpExample }}</pre><el-button size="small" @click="copyMcp">复制 MCP 配置</el-button></div><p class="hint">将 &lt;你的 Token&gt; 替换为访问配置中生成的 Token。客户端选择 HTTP / Streamable HTTP；字段名称以客户端要求为准。仅支持旧版 SSE 的客户端需升级。</p></div>
         </div>
       </section>
       <section class="access-card api-reference"><div class="reference-heading"><div><h3>对外 API 文档</h3><p class="hint">基地址 /api/open/v1 · JSON 响应 {code,data,msg}</p></div><div class="doc-links"><a :href="resourceUrl('api.md')" target="_blank" rel="noopener">完整接口说明 ↗</a><a :href="resourceUrl('openapi.json')" target="_blank" rel="noopener">OpenAPI JSON ↗</a></div></div>
-        <div class="table-scroll"><table><thead><tr><th>方法</th><th>路径</th><th>说明</th><th>权限</th></tr></thead><tbody><tr v-for="endpoint in endpoints" :key="endpoint.method+endpoint.path"><td><code class="method">{{ endpoint.method }}</code></td><td><code>{{ endpoint.path }}</code></td><td>{{ endpoint.description }}</td><td>{{ endpoint.write ? '读写' : '只读' }}</td></tr></tbody></table></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">业务范围</th><th scope="col">只读权限</th><th scope="col">读写权限新增</th></tr></thead>
+            <tbody>
+              <tr v-for="entry in apiCapabilities" :key="entry.area">
+                <th scope="row">{{ entry.area }}</th>
+                <td>{{ entry.read }}</td>
+                <td>{{ entry.write }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <p class="boundary-note">Token 仅保护开放接口，当前账本内的物品共享访问。公网接入请使用 HTTPS，并将现有管理页面及内部 API 放在可信网络或网关认证之后。</p>
       </section>
     </template>
@@ -67,16 +114,12 @@ const savedEnabled = ref(false), shell = ref('powershell')
 const envExample = computed(() => shell.value === 'powershell'
   ? `$env:DIGILEDGER_API_URL = '${connectionUrl.value.replace(/'/g, "''")}'\n$env:DIGILEDGER_API_TOKEN = '<你的 Token>'`
   : `export DIGILEDGER_API_URL='${connectionUrl.value.replace(/'/g, "'\"'\"'")}'\nexport DIGILEDGER_API_TOKEN='<你的 Token>'`)
-const endpoints = [
-  { method: 'GET', path: '/assets', description: '分页查询，支持关键词、状态与字典筛选', write: false },
-  { method: 'GET', path: '/assets/{id}', description: '详情、购买记录与投入成本', write: false },
-  { method: 'POST', path: '/assets', description: '新增物品，可同时录入购买记录', write: true },
-  { method: 'PATCH', path: '/assets/{id}', description: '只修改提交字段，保留其他信息', write: true },
-  { method: 'DELETE', path: '/assets/{id}', description: '删除物品，检查关联记录', write: true },
-  { method: 'GET', path: '/dict/categories/tree', description: '查询分类树', write: false },
-  { method: 'GET', path: '/dict/brands', description: '查询品牌', write: false },
-  { method: 'GET', path: '/dict/platforms', description: '查询平台', write: false },
-  { method: 'GET', path: '/dict/tags/tree', description: '查询标签树', write: false }
+const apiCapabilities = [
+  { area: '物品和字典', read: '筛选物品、详情、上代候选、分类和标签', write: '新增、局部编辑和删除物品' },
+  { area: '购买和出售', read: '查询购买、出售明细及成本', write: '录入、修改和删除对应记录' },
+  { area: '心愿单', read: '查询心愿、关注价和价格历史', write: '新增或编辑心愿、记录关注价' },
+  { area: '统计和升级路线', read: '查询资产总览、支出与路线图', write: '—' },
+  { area: '图片和 MT Photos', read: '搜索图库、预览缩略图', write: '上传图片或导入图库缩略图' }
 ]
 async function request<T>(method: 'GET' | 'POST' | 'PUT', data?: unknown): Promise<T> {
   const response = await apiClient.request<{ code: number; data: T; msg: string }>({ method, url: `/settings/open-api${method==='POST' ? '/token' : ''}`, data })
@@ -137,5 +180,28 @@ onMounted(load)
 
 <style scoped>
 .mcp-card .eyebrow{display:block;margin-bottom:8px}.mcp-card a{color:inherit;font-size:12px;text-underline-offset:4px}.mcp-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:30px;margin-top:24px}.mcp-connection label,.config-label{display:block;font-size:12px;font-weight:600;margin-bottom:10px}.connection-facts{font-size:12px;margin:22px 0 0}.connection-facts div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;padding:10px 0;border-top:1px solid var(--el-border-color-lighter)}.connection-facts dt{color:var(--dl-text-secondary,var(--el-text-color-secondary))}.connection-facts dd{margin:0;line-height:1.7;overflow-wrap:anywhere}@media(max-width:1100px){.mcp-grid{grid-template-columns:1fr}}
-.open-api-settings{color:var(--dl-text,var(--el-text-color-primary));display:grid;gap:22px}.intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding:8px 0 6px}.eyebrow{font-size:10px;letter-spacing:1.6px;color:var(--dl-text-secondary,var(--el-text-color-secondary));font-weight:700}.intro h2{font-size:25px;margin:10px 0}.intro p,.hint{font-size:12px;line-height:1.7;color:var(--dl-text-secondary,var(--el-text-color-secondary));margin:5px 0}.state-badge{font-size:11px;white-space:nowrap;border:1px solid var(--el-border-color-light);padding:8px 12px;border-radius:20px}.state-badge.enabled{background:var(--dl-accent-soft,#eaf7de);border-color:var(--el-color-success-light-5)}.access-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:22px}.access-card{border:1px solid var(--el-border-color-light);border-radius:18px;padding:24px;background:var(--dl-surface,var(--el-bg-color))}.access-card h3{font-size:16px;margin:0 0 8px}.access-card .el-form{margin-top:22px}.toggle-row,.token-status,.save-row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:22px}.toggle-row strong{font-size:13px}.token-status{font-size:12px;flex-wrap:wrap;border-top:1px solid var(--el-border-color-lighter);padding-top:20px}.token-box{display:grid;gap:12px;padding:16px;margin-top:16px;border-radius:12px;background:var(--dl-accent-soft,var(--el-fill-color-light));font-size:12px}.save-row{margin-top:26px}.steps{padding-left:22px;font-size:13px;margin:22px 0 0}.steps li{padding-left:8px;margin-bottom:24px}.steps li:last-child{margin-bottom:0}.steps p{color:var(--dl-text-secondary,var(--el-text-color-secondary));font-size:12px;line-height:1.7;margin:7px 0;overflow-wrap:anywhere}code,pre{font-family:Consolas,'SFMono-Regular',monospace;font-size:12px}.download-link,.doc-links a{color:var(--dl-text,var(--el-color-primary));font-size:12px;text-decoration:underline;text-underline-offset:4px}.download-link{display:inline-block;margin-top:7px;font-weight:600}.code-block{padding:12px 14px;background:var(--dl-bg-alt,var(--el-fill-color-light));border-radius:10px}.code-block pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 10px;line-height:1.7}.steps .example{color:var(--dl-text,var(--el-text-color-primary));border-left:2px solid var(--dl-lime,var(--el-color-primary));padding-left:10px}.reference-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}.doc-links{display:flex;gap:20px;flex-wrap:wrap}.table-scroll{overflow:auto;margin-top:20px}table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}th{color:var(--dl-text-secondary,var(--el-text-color-secondary));font-size:11px;font-weight:500}th,td{padding:12px;border-bottom:1px solid var(--el-border-color-lighter)}td:first-child,td:nth-child(2){white-space:nowrap}.method{font-weight:700}.boundary-note{font-size:11px;line-height:1.8;color:var(--dl-text-secondary,var(--el-text-color-secondary));margin:18px 0 0}.error-line{color:var(--el-color-danger);padding:20px}@media(max-width:1100px){.access-grid{grid-template-columns:1fr}.reference-heading{align-items:flex-start;flex-direction:column}.intro h2{font-size:22px}}
+.open-api-settings{color:var(--dl-text,var(--el-text-color-primary));display:grid;gap:22px}.intro{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding:8px 0 6px}.eyebrow{font-size:10px;letter-spacing:1.6px;color:var(--dl-text-secondary,var(--el-text-color-secondary));font-weight:700}.intro h2{font-size:25px;margin:10px 0}.intro p,.hint{font-size:12px;line-height:1.7;color:var(--dl-text-secondary,var(--el-text-color-secondary));margin:5px 0}.state-badge{font-size:11px;white-space:nowrap;border:1px solid var(--el-border-color-light);padding:8px 12px;border-radius:20px}.state-badge.enabled{background:var(--dl-accent-soft,#eaf7de);border-color:var(--el-color-success-light-5)}.access-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:22px}.access-card{border:1px solid var(--el-border-color-light);border-radius:18px;padding:24px;background:var(--dl-surface,var(--el-bg-color))}.access-card h3{font-size:16px;margin:0 0 8px}.access-card .el-form{margin-top:22px}.toggle-row,.token-status,.save-row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:22px}.toggle-row strong{font-size:13px}.token-status{font-size:12px;flex-wrap:wrap;border-top:1px solid var(--el-border-color-lighter);padding-top:20px}.token-box{display:grid;gap:12px;padding:16px;margin-top:16px;border-radius:12px;background:var(--dl-accent-soft,var(--el-fill-color-light));font-size:12px}.save-row{margin-top:26px}.steps{padding-left:22px;font-size:13px;margin:22px 0 0}.steps li{padding-left:8px;margin-bottom:24px}.steps li:last-child{margin-bottom:0}.steps p{color:var(--dl-text-secondary,var(--el-text-color-secondary));font-size:12px;line-height:1.7;margin:7px 0;overflow-wrap:anywhere}code,pre{font-family:Consolas,'SFMono-Regular',monospace;font-size:12px}.download-link,.doc-links a{color:var(--dl-text,var(--el-color-primary));font-size:12px;text-decoration:underline;text-underline-offset:4px}.download-link{display:inline-block;margin-top:7px;font-weight:600}.code-block{padding:12px 14px;background:var(--dl-bg-alt,var(--el-fill-color-light));border-radius:10px}.code-block pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 10px;line-height:1.7}.steps .example{color:var(--dl-text,var(--el-text-color-primary));border-left:2px solid var(--dl-lime,var(--el-color-primary));padding-left:10px}.reference-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}.doc-links{display:flex;gap:20px;flex-wrap:wrap}.table-scroll{overflow:auto;margin-top:20px}table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}th{color:var(--dl-text-secondary,var(--el-text-color-secondary));font-size:11px;font-weight:500}th,td{padding:12px;text-align:left;border-bottom:1px solid var(--el-border-color-lighter)}th[scope=row]{white-space:nowrap}.boundary-note{font-size:11px;line-height:1.8;color:var(--dl-text-secondary,var(--el-text-color-secondary));margin:18px 0 0}.error-line{color:var(--el-color-danger);padding:20px}@media(max-width:1100px){.access-grid{grid-template-columns:1fr}.reference-heading{align-items:flex-start;flex-direction:column}.intro h2{font-size:22px}}
+
+.intake-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 30px;
+  margin: 20px 0 0;
+  padding-inline-start: 22px;
+}
+.intake-steps li {
+  padding-inline-start: 3px;
+}
+.intake-steps li::marker {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+.api-reference tbody th {
+  font-weight: 500;
+}
+@media (max-width: 800px) {
+  .intake-steps {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

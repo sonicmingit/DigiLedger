@@ -156,7 +156,7 @@ public class WishlistServiceImpl implements WishlistService {
     @Override
     @Transactional
     public void update(Long id, WishlistRequest request) {
-        WishlistItem exist = Optional.ofNullable(wishlistMapper.findById(id))
+        WishlistItem exist = Optional.ofNullable(wishlistMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.WISHLIST_NOT_FOUND));
         validateReferences(request);
         List<Long> tagIds = validateTagIds(request.getTagIds());
@@ -179,7 +179,7 @@ public class WishlistServiceImpl implements WishlistService {
     @Override
     @Transactional
     public Long convertToAsset(Long id, AssetCreateRequest request) {
-        WishlistItem item = Optional.ofNullable(wishlistMapper.findById(id))
+        WishlistItem item = Optional.ofNullable(wishlistMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.WISHLIST_NOT_FOUND));
         if (item.getConvertedAssetId() != null) {
             return item.getConvertedAssetId();

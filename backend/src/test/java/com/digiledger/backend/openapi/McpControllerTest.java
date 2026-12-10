@@ -2,10 +2,15 @@ package com.digiledger.backend.openapi;
 
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.common.ErrorCode;
+import com.digiledger.backend.integration.mtphotos.MtPhotosThumbnail;
 import com.digiledger.backend.mapper.OpenApiAccessMapper;
 import com.digiledger.backend.model.dto.asset.AssetPageDTO;
 import com.digiledger.backend.service.AssetService;
 import com.digiledger.backend.service.DictService;
+import com.digiledger.backend.service.DashboardService;
+import com.digiledger.backend.service.EquipUpgradeService;
+import com.digiledger.backend.service.WishlistService;
+import com.digiledger.backend.service.impl.DashboardSpendingService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,7 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(McpController.class)
-@Import({McpToolService.class, OpenApiAccessService.class})
+@Import({McpToolService.class, OpenApiAccessService.class, AgentInput.class})
 class McpControllerTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
@@ -35,6 +40,12 @@ class McpControllerTest {
     @MockBean AssetService assets;
     @MockBean DictService dictionaries;
     @MockBean OpenAssetService edits;
+    @MockBean OpenRecordService records;
+    @MockBean OpenImageService images;
+    @MockBean DashboardService dashboard;
+    @MockBean DashboardSpendingService spending;
+    @MockBean WishlistService wishlist;
+    @MockBean EquipUpgradeService routes;
     private OpenApiAccess settings;
 
     @BeforeEach void configure() {
@@ -75,7 +86,7 @@ class McpControllerTest {
 
     @Test void readOnlyCanDiscoverAndQueryButCannotExecuteHiddenWrites() throws Exception {
         rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
-                .andExpect(jsonPath("$.result.tools.length()").value(6))
+                .andExpect(jsonPath("$.result.tools.length()").value(16))
                 .andExpect(jsonPath("$.result.tools[0].annotations.readOnlyHint").value(true));
         when(assets.pageAssets(null, "camera", 3L, null, null, List.of(2L), 2, 10, "purchaseDate", "desc"))
                 .thenReturn(new AssetPageDTO(List.of(), 15, 2, 10));
@@ -83,15 +94,18 @@ class McpControllerTest {
                 .andExpect(jsonPath("$.result.isError").value(false)).andReturn().getResponse().getContentAsString();
         JsonNode data = json.readTree(json.readTree(response).at("/result/content/0/text").asText());
         assertEquals(15, data.path("total").asInt());
-        for (String name : List.of("create_asset", "update_asset", "delete_asset")) {
+        for (String name : List.of("create_asset", "update_asset", "delete_asset", "create_purchase", "update_purchase",
+                "delete_purchase", "create_sale", "update_sale", "delete_sale", "create_wishlist_item",
+                "update_wishlist_item", "record_wishlist_price", "upload_image", "import_mtphotos_image")) {
             call(name, "{}").andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(true));
         }
         verify(assets, never()).createAsset(any()); verify(assets, never()).deleteAsset(any()); verifyNoInteractions(edits);
+        verifyNoInteractions(records, images);
     }
 
     @Test void writeToolsReuseServicesAndPatchPreservesSubmittedFields() throws Exception {
         settings.setAllowWrite(true);
-        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(9));
+        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(30));
         when(assets.createAsset(any())).thenReturn(42L);
         call("create_asset", "{\"name\":\"camera\",\"categoryId\":3,\"status\":\"使用中\",\"purchases\":[{\"type\":\"PRIMARY\",\"price\":100,\"purchaseDate\":\"2026-10-09\"}]}")
                 .andExpect(jsonPath("$.result.isError").value(false));
@@ -101,6 +115,33 @@ class McpControllerTest {
         verify(edits).patch(eq(42L), argThat(patch -> patch.size() == 2 && patch.get("notes").isNull() && patch.get("tagIds").isEmpty()));
         call("delete_asset", "{\"id\":42}").andExpect(jsonPath("$.result.isError").value(false));
         verify(assets).deleteAsset(42L);
+    }
+
+    @Test void imageToolsReturnNativePreviewAndDispatchOnlyAuthorizedUploads() throws Exception {
+        when(images.thumbnail(10L)).thenReturn(new MtPhotosThumbnail(new byte[]{1, 2, 3}, "image/png"));
+        call("get_mtphotos_thumbnail", "{\"id\":10}")
+                .andExpect(jsonPath("$.result.content[0].type").value("image"))
+                .andExpect(jsonPath("$.result.content[0].mimeType").value("image/png"))
+                .andExpect(jsonPath("$.result.content[0].data").value("AQID"));
+        call("upload_image", "{\"content_base64\":\"AQID\"}")
+                .andExpect(jsonPath("$.result.isError").value(true));
+        verify(images, never()).uploadBase64(any());
+        settings.setAllowWrite(true);
+        when(images.uploadBase64("AQID")).thenReturn(new OpenImageService.StoredImage("uploads/cover.png", "/oss/bucket/uploads/cover.png"));
+        call("upload_image", "{\"content_base64\":\"AQID\"}")
+                .andExpect(jsonPath("$.result.isError").value(false));
+        verify(images).uploadBase64("AQID");
+    }
+
+    @Test void newToolsValidateDatesAndRecordIdsAndPassPatchVerbatim() throws Exception {
+        settings.setAllowWrite(true);
+        call("get_spending", "{\"date_from\":\"2026-02-30\"}").andExpect(jsonPath("$.result.isError").value(true));
+        call("update_purchase", "{\"id\":42,\"purchase_id\":0,\"patch\":{\"notes\":null}}")
+                .andExpect(jsonPath("$.result.isError").value(true));
+        verifyNoInteractions(spending, records);
+        call("update_purchase", "{\"id\":42,\"purchase_id\":7,\"patch\":{\"notes\":null}}")
+                .andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).patchPurchase(eq(42L), eq(7L), argThat(patch -> patch.size() == 1 && patch.get("notes").isNull()));
     }
 
     @Test void validatesArgumentsBeforeAnyServiceCall() throws Exception {

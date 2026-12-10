@@ -10,14 +10,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AgentResourcesTest {
     @Test void downloadableBundleContainsUsableSkillClientAndDocumentedContract() throws Exception {
-        byte[] body = new AgentResourcesController().skill().getBody();
+        var resources = new AgentResourcesController();
+        byte[] body = resources.skill().getBody();
         assertNotNull(body);
         var files = new HashSet<String>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(body))) {
             for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 files.add(entry.getName());
-                String content = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
-                if (entry.getName().endsWith("SKILL.md")) assertTrue(content.startsWith("---\nname: digiledger"));
+                byte[] resource = zip.readAllBytes();
+                String content = new String(resource, StandardCharsets.UTF_8);
+                if (entry.getName().equals("digiledger/references/intake.md")) {
+                    assertArrayEquals(resources.intake().getBody(), resource);
+                }
+                if (entry.getName().endsWith("SKILL.md")) {
+                    assertEquals(java.util.List.of("---", "name: digiledger"), content.lines().limit(2).toList());
+                }
                 if (entry.getName().endsWith("openapi.json")) {
                     var spec = new ObjectMapper().readTree(content);
                     assertEquals("bearer", spec.at("/components/securitySchemes/bearerAuth/scheme").asText());
@@ -29,6 +36,8 @@ class AgentResourcesTest {
                 }
             }
         }
-        assertEquals(java.util.Set.of("digiledger/SKILL.md", "digiledger/scripts/digiledger.py", "digiledger/references/api.md", "digiledger/references/mcp.md", "digiledger/references/openapi.json"), files);
+        assertEquals(java.util.Set.of("digiledger/SKILL.md", "digiledger/scripts/digiledger.py",
+                "digiledger/references/api.md", "digiledger/references/mcp.md", "digiledger/references/openapi.json",
+                "digiledger/references/intake.md"), files);
     }
 }
