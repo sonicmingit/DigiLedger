@@ -3,7 +3,9 @@ package com.digiledger.backend.service;
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.mapper.*;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
+import com.digiledger.backend.model.dto.asset.AssetSellRequest;
 import com.digiledger.backend.model.dto.asset.PurchaseRequest;
+import com.digiledger.backend.model.entity.Sale;
 import com.digiledger.backend.model.entity.DeviceAsset;
 import com.digiledger.backend.model.entity.DictCategory;
 import com.digiledger.backend.model.entity.Purchase;
@@ -21,6 +23,39 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class AssetServiceImplTest {
+
+    @Test
+    void backfillsMissingWholeSaleOnceEvenIfAnAccessoryWasSold() {
+        var assets = mock(AssetMapper.class);
+        var sales = mock(SaleMapper.class);
+        var service = service(assets, mock(PurchaseMapper.class), sales);
+        var asset = new DeviceAsset();
+        asset.setId(42L);
+        asset.setStatus("已出售");
+        asset.setPurchaseDate(LocalDate.of(2022, 5, 1));
+        when(assets.findByIdForUpdate(42L)).thenReturn(asset);
+        when(assets.findById(42L)).thenReturn(asset);
+        var accessory = new Sale();
+        accessory.setSaleScope("ACCESSORY");
+        var history = new java.util.ArrayList<Sale>();
+        history.add(accessory);
+        when(sales.findByAssetId(42L)).thenReturn(history);
+        when(sales.insert(any())).thenAnswer(invocation -> {
+            Sale sale = invocation.getArgument(0);
+            sale.setId(7L);
+            history.add(sale);
+            return 1;
+        });
+        when(sales.findById(7L)).thenAnswer(invocation -> history.get(1));
+        var request = new AssetSellRequest();
+        request.setSalePrice(new BigDecimal("888"));
+        request.setFee(new BigDecimal("8"));
+        request.setSaleDate(LocalDate.of(2023, 5, 1));
+        assertEquals(new BigDecimal("880"), service.sellAsset(42L, request).netIncome());
+        verify(assets).updateStatusAndRetiredDate(42L, "已出售", request.getSaleDate());
+        assertThrows(BizException.class, () -> service.sellAsset(42L, request));
+        verify(sales).insert(any());
+    }
 
     @Test
     void deletesAssetAndItsOnlyPrimaryPurchase() {

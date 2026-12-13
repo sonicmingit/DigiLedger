@@ -21,6 +21,13 @@ public interface AssetMapper {
                               @Param("tagIds") List<Long> tagIds,
                               @Param("tagCount") Integer tagCount);
 
+    List<IntakeRow> inspectAssets(@Param("keyword") String keyword, @Param("afterId") long afterId,
+                                  @Param("limit") int limit);
+
+    record IntakeRow(long id, String name, String model, String status, String relatedLinks,
+                     boolean missingCover, boolean missingSpecs, int primaryCount,
+                     boolean missingWarranty, boolean hasAssetSale, boolean pendingNote) {}
+
     DeviceAsset findById(@Param("id") Long id);
 
     List<DeviceAsset> findPredecessorOptions(@Param("categoryId") Long categoryId,

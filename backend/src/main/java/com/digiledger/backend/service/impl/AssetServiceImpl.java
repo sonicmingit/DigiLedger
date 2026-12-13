@@ -334,9 +334,15 @@ public class AssetServiceImpl implements AssetService {
         if (request.getSaleDate().isBefore(purchaseDate)) {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "售出日期不能早于购买日期");
         }
-        if (saleScope == SaleScope.ASSET
-                && !List.of("待出售", "已闲置", "使用中").contains(asset.getStatus())) {
-            throw new BizException(ErrorCode.SALE_STATUS_CONFLICT, "资产状态不允许售出");
+        if (saleScope == SaleScope.ASSET) {
+            if (!List.of("待出售", "已闲置", "使用中", "已出售").contains(asset.getStatus())) {
+                throw new BizException(ErrorCode.SALE_STATUS_CONFLICT, "资产状态不允许售出");
+            }
+            // Older assets may have been marked sold without a transaction.
+            // Check under the asset lock so a retry cannot create a second sale.
+            if (saleMapper.findByAssetId(id).stream().anyMatch(sale -> parseSaleScope(sale) == SaleScope.ASSET)) {
+                throw new BizException(ErrorCode.SALE_STATUS_CONFLICT, "已有整机出售记录，请核对后修改原记录");
+            }
         }
         Map<Long, DictPlatform> platformCache = new HashMap<>();
         Sale sale = new Sale();

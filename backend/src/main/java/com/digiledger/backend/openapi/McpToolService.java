@@ -6,6 +6,7 @@ import com.digiledger.backend.service.DashboardService;
 import com.digiledger.backend.service.DictService;
 import com.digiledger.backend.service.EquipUpgradeService;
 import com.digiledger.backend.service.WishlistService;
+import com.digiledger.backend.service.impl.CoverSuggestionService;
 import com.digiledger.backend.service.impl.DashboardSpendingService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +32,7 @@ public class McpToolService {
     public McpToolService(AssetService assets, DictService dictionaries, OpenAssetService edits,
                           OpenRecordService records, DashboardService dashboard, DashboardSpendingService spending,
                           WishlistService wishlist, EquipUpgradeService routes, OpenImageService images,
+                          IntakeReviewService reviews, CoverSuggestionService suggestions, CoverPreviewService covers,
                           ObjectMapper json, AgentInput input, Validator validator) {
         this.json = json;
         this.input = input;
@@ -43,10 +45,17 @@ public class McpToolService {
                         optionalId(args, "category_id"), optionalId(args, "brand_id"), optionalId(args, "platform_id"),
                         ids(args.get("tag_ids")), page(args), pageSize(args),
                         args.path("sort_by").asText("purchaseDate"), args.path("sort_order").asText("desc")));
+        read("inspect_assets", "批量查重、检查缺主购、出售、质保、封面、规格和链接。可传名称、型号或完整序列号。按 nextAfterId 续查，修改前读取详情。",
+                input.parameters("/assets/inspect", "get"), args -> reviews.inspect(string(args, "keyword"),
+                        args.path("after_id").asLong(0), args.path("page_size").asInt(50)));
         var id = input.parameters("/assets/{id}", "get");
         read("get_asset", "查询物品详情，包含购买、出售、标签和成本。", id,
                 args -> assets.getAssetDetail(number(args, "id")));
-        write("create_asset", "新增物品，可在 purchases 中录入购买记录。先查真实分类 ID。", input.schema("AssetCreate"), args -> {
+        read("get_asset_image", "读取已关联的账本封面或交易原图。购买、出售须给 record_id，附件 index 从 0 开始。",
+                input.parameters("/assets/{id}/image", "get"),
+                args -> images.assetImage(assets.getAssetDetail(number(args, "id")), args.path("kind").asText("cover"),
+                        optionalId(args, "record_id"), args.path("index").asInt(0)));
+        write("create_asset", "确认后新增物品。先查重、核对分类，在 purchases 里携带一条 PRIMARY 主购及真实日期和实付金额。", input.schema("AssetCreate"), args -> {
             AssetCreateRequest request = json.convertValue(args, AssetCreateRequest.class);
             var violations = validator.validate(request);
             if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
@@ -82,7 +91,7 @@ public class McpToolService {
         write("delete_purchase", "删除用户指定的购买记录。关联了配件出售的购买记录不能直接删除。",
                 input.parameters(buy + "/{purchase_id}", "delete"),
                 args -> done(() -> records.deletePurchase(number(args, "id"), number(args, "purchase_id"))));
-        write("create_sale", "记录整机或配件出售。配件出售填写关联的 purchaseId，整机出售同步物品状态。",
+        write("create_sale", "记录成交并同步状态。已出售但缺整机明细时可补录一次，已有明细用 update_sale。配件出售填写 purchaseId。",
                 withBody(sale, "post", "sale", "SaleRecordCreate"),
                 args -> records.createSale(number(args, "id"), body(args, "sale")));
         write("update_sale", "局部修改一条出售记录，并重新计算出售净收入和物品状态。",
@@ -111,6 +120,18 @@ public class McpToolService {
         read("get_upgrade_route_graph", "查询指定升级路线的节点、连线和实际、计划统计。", id,
                 args -> routes.getRouteGraph(number(args, "id")));
 
+        read("search_cover_images", "按公开品牌、型号和颜色查已启用的搜图服务。仅传公开关键词，候选图需预览核对。",
+                input.parameters("/images/cover-search", "get"), args -> suggestions.searchByKeyword(string(args, "query")));
+        var preview = input.parameters("/images/cover-preview", "get");
+        read("preview_cover", "预览 1:1 封面并返回 sha256。file_id 或公开图片 url 二选一。subject 为 0–1000 的左,上,右,下，省略时完整留白。",
+                preview, args -> covers.preview(optionalId(args, "file_id"), string(args, "url"), string(args, "subject")));
+        var save = preview.deepCopy();
+        save.withObject("/properties").set("sha256", json.createObjectNode().put("type", "string")
+                .put("minLength", 64).put("maxLength", 64));
+        save.putArray("required").add("sha256");
+        write("save_cover", "用户确认后传相同预览参数和 sha256 保存方图，返回 objectKey。另用 create_asset 或 update_asset 关联。",
+                save, args -> covers.save(optionalId(args, "file_id"), string(args, "url"),
+                        string(args, "subject"), string(args, "sha256")));
         read("search_mtphotos", "搜索已配置的 MT Photos 私有图库。支持关键词 KEYWORD 和语义 CLIP。",
                 input.parameters("/images/mtphotos/search", "get"), args -> images.search(string(args, "query"),
                         args.path("mode").asText("KEYWORD"), page(args)));
@@ -146,7 +167,7 @@ public class McpToolService {
         var definition = json.createObjectNode().put("name", name).put("description", description);
         definition.set("inputSchema", schema);
         definition.putObject("annotations").put("readOnlyHint", !write).put("destructiveHint", write)
-                .put("idempotentHint", !write).put("openWorldHint", name.contains("mtphotos"));
+                .put("idempotentHint", !write).put("openWorldHint", name.contains("mtphotos") || name.contains("cover"));
         tools.put(name, new Tool(definition, write, execute));
     }
 

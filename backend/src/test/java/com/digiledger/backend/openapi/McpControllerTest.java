@@ -6,6 +6,7 @@ import com.digiledger.backend.integration.mtphotos.MtPhotosThumbnail;
 import com.digiledger.backend.mapper.OpenApiAccessMapper;
 import com.digiledger.backend.model.dto.asset.AssetPageDTO;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.service.impl.CoverSuggestionService;
 import com.digiledger.backend.service.DictService;
 import com.digiledger.backend.service.DashboardService;
 import com.digiledger.backend.service.EquipUpgradeService;
@@ -33,6 +34,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(McpController.class)
 @Import({McpToolService.class, OpenApiAccessService.class, AgentInput.class})
 class McpControllerTest {
+    @MockBean IntakeReviewService reviews;
+    @MockBean CoverSuggestionService suggestions;
+    @MockBean CoverPreviewService covers;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired OpenApiAccessService access;
@@ -84,9 +88,28 @@ class McpControllerTest {
         verifyNoInteractions(assets, dictionaries, edits);
     }
 
+    @Test void reviewAndCoverToolsSeparatePreviewsFromWrites() throws Exception {
+        when(reviews.inspect("camera", 0L, 50)).thenReturn(new IntakeReviewService.Page(List.of(), null));
+        call("inspect_assets", "{\"keyword\":\"camera\"}").andExpect(jsonPath("$.result.isError").value(false));
+        verify(reviews).inspect("camera", 0L, 50);
+        call("inspect_assets", "{\"page_size\":101}").andExpect(jsonPath("$.result.isError").value(true));
+        call("search_cover_images", "{\"query\":\"camera\"}").andExpect(jsonPath("$.result.isError").value(false));
+        verify(suggestions).searchByKeyword("camera");
+        String hash = "a".repeat(64);
+        when(covers.preview(7L, null, null)).thenReturn(new CoverPreviewService.Preview(new byte[]{1, 2}, hash));
+        call("preview_cover", "{\"file_id\":7}").andExpect(jsonPath("$.result.content[0].type").value("image"))
+                .andExpect(jsonPath("$.result.content[1].text").value("sha256=" + hash));
+        String args = "{\"file_id\":7,\"sha256\":\"" + hash + "\"}";
+        call("save_cover", args).andExpect(jsonPath("$.result.isError").value(true));
+        verify(covers, never()).save(any(), any(), any(), any());
+        settings.setAllowWrite(true);
+        call("save_cover", args).andExpect(jsonPath("$.result.isError").value(false));
+        verify(covers).save(7L, null, null, hash);
+    }
+
     @Test void readOnlyCanDiscoverAndQueryButCannotExecuteHiddenWrites() throws Exception {
         rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
-                .andExpect(jsonPath("$.result.tools.length()").value(16))
+                .andExpect(jsonPath("$.result.tools.length()").value(20))
                 .andExpect(jsonPath("$.result.tools[0].annotations.readOnlyHint").value(true));
         when(assets.pageAssets(null, "camera", 3L, null, null, List.of(2L), 2, 10, "purchaseDate", "desc"))
                 .thenReturn(new AssetPageDTO(List.of(), 15, 2, 10));
@@ -96,7 +119,7 @@ class McpControllerTest {
         assertEquals(15, data.path("total").asInt());
         for (String name : List.of("create_asset", "update_asset", "delete_asset", "create_purchase", "update_purchase",
                 "delete_purchase", "create_sale", "update_sale", "delete_sale", "create_wishlist_item",
-                "update_wishlist_item", "record_wishlist_price", "upload_image", "import_mtphotos_image")) {
+                "update_wishlist_item", "record_wishlist_price", "upload_image", "import_mtphotos_image", "save_cover")) {
             call(name, "{}").andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(true));
         }
         verify(assets, never()).createAsset(any()); verify(assets, never()).deleteAsset(any()); verifyNoInteractions(edits);
@@ -105,7 +128,7 @@ class McpControllerTest {
 
     @Test void writeToolsReuseServicesAndPatchPreservesSubmittedFields() throws Exception {
         settings.setAllowWrite(true);
-        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(30));
+        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(35));
         when(assets.createAsset(any())).thenReturn(42L);
         call("create_asset", "{\"name\":\"camera\",\"categoryId\":3,\"status\":\"使用中\",\"purchases\":[{\"type\":\"PRIMARY\",\"price\":100,\"purchaseDate\":\"2026-10-09\"}]}")
                 .andExpect(jsonPath("$.result.isError").value(false));

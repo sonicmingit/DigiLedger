@@ -70,7 +70,9 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
         elif self.mode == 'forbidden' and self.path.startswith('/api/open/'):
             self.respond(None, status=403, code=403)
-        elif self.path == '/api/open/v1/images/mtphotos/thumbnail/7':
+        elif self.path.startswith('/api/open/v1/images/cover-preview?'):
+            self.respond({'unavailable': True})
+        elif self.path.startswith(('/api/open/v1/images/mtphotos/thumbnail/7', '/api/open/v1/assets/42/image?')):
             self.send_response(200)
             self.send_header('Content-Type', 'image/png')
             self.end_headers()
@@ -120,6 +122,43 @@ class SkillClientTest(unittest.TestCase):
 
     def call(self, *args):
         return client.call(client.build_parser().parse_args(args))
+
+    def test_inspect_and_image_commands(self):
+        self.call('inspect', '--keyword', 'ABC', '--after-id', '9')
+        self.assertEqual(Fixture.calls[-1][1], '/api/open/v1/assets/inspect?keyword=ABC&after_id=9&page_size=50')
+        self.call('cover-search', '--query', 'camera')
+        self.assertEqual(Fixture.calls[-1][1], '/api/open/v1/images/cover-search?query=camera')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'preview.jpg'
+            with self.assertRaises(ValueError):
+                self.call('cover-preview', '--file-id', '7', '--output', str(path))
+            self.assertFalse(path.exists())
+            self.call('asset-image', '42', '--kind', 'sale', '--record-id', '8', '--output', str(path))
+            self.assertEqual(Fixture.calls[-1][1], '/api/open/v1/assets/42/image?kind=sale&record_id=8&index=0')
+            self.assertEqual(path.read_bytes(), PNG)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow 为可选依赖")
+    def test_offline_cover_preserves_source_and_centers_subject(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'photo.png'
+            target = Path(directory) / 'cover.jpg'
+            image = Image.new("RGB", (300, 120), "white")
+            image.paste("red", (210, 30, 270, 90))
+            image.save(source)
+            original = source.read_bytes()
+            args = ['cover-preview', '--file', str(source), '--output', str(target)]
+            with patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(ValueError):
+                    self.call(*args, '--subject', '900,200,100,500')
+                self.call(*args, '--subject', '700,250,900,750')
+                with self.assertRaises(FileExistsError):
+                    self.call(*args)
+            with Image.open(target) as preview:
+                self.assertEqual(preview.width, preview.height)
+                self.assertLess(preview.getpixel((preview.width // 2, preview.height // 2))[1], 20)
+            self.assertEqual(source.read_bytes(), original)
+            self.assertEqual(Fixture.calls, [])
 
     def test_keyword_query_is_encoded_and_result_is_unwrapped(self):
         result = self.call('list', '--keyword', '相机 & 镜头', '--tag-ids', '1,2', '--page', '2')

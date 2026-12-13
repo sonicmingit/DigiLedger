@@ -8,6 +8,9 @@ import com.digiledger.backend.service.AssetService;
 import com.digiledger.backend.service.DictService;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.constraints.*;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -22,7 +25,9 @@ public class OpenApiController {
     private final AssetService assets;
     private final DictService dictionaries;
     private final OpenAssetService edits;
-    public OpenApiController(AssetService assets, DictService dictionaries, OpenAssetService edits) {
+    private final OpenImageService images;
+    public OpenApiController(AssetService assets, DictService dictionaries, OpenAssetService edits, OpenImageService images) {
+        this.images = images;
         this.assets = assets; this.dictionaries = dictionaries; this.edits = edits;
     }
 
@@ -43,6 +48,16 @@ public class OpenApiController {
     @GetMapping("/assets/{id}") public ApiResponse<AssetDetailDTO> detail(@PathVariable("id") @Min(1) Long id) {
         return ApiResponse.success(assets.getAssetDetail(id));
     }
+    @GetMapping("/assets/{id}/image")
+    public ResponseEntity<byte[]> image(@PathVariable("id") @Min(1) long id,
+            @RequestParam(name = "kind", defaultValue = "cover") @Pattern(regexp = "cover|purchase|sale") String kind,
+            @RequestParam(name = "record_id", required = false) @Min(1) Long recordId,
+            @RequestParam(name = "index", defaultValue = "0") @Min(0) int index) {
+        var image = images.assetImage(assets.getAssetDetail(id), kind, recordId, index);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(image.contentType())).body(image.content());
+    }
+
     @PostMapping("/assets") public ApiResponse<Long> create(@RequestBody @Valid AssetCreateRequest request) {
         return ApiResponse.success(assets.createAsset(request));
     }

@@ -8,6 +8,7 @@ import com.digiledger.backend.integration.mtphotos.MtPhotosSearchRequest;
 import com.digiledger.backend.integration.mtphotos.MtPhotosSearchResponse;
 import com.digiledger.backend.integration.mtphotos.MtPhotosService;
 import com.digiledger.backend.integration.mtphotos.MtPhotosThumbnail;
+import com.digiledger.backend.model.dto.asset.AssetDetailDTO;
 import com.digiledger.backend.service.FileService;
 import com.digiledger.backend.util.InMemoryMultipartFile;
 import com.digiledger.backend.util.StoragePathHelper;
@@ -54,6 +55,30 @@ public class OpenImageService {
         return new MtPhotosThumbnail(bytes, imageType(bytes));
     }
 
+    public MtPhotosThumbnail assetImage(AssetDetailDTO asset, String kind, Long recordId, int index) {
+        if (index < 0 || ("cover".equals(kind) && (recordId != null || index != 0))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "封面只需物品 ID，附件索引从 0 开始");
+        }
+        String reference = switch (kind) {
+            case "cover" -> asset.coverImageUrl();
+            case "purchase" -> asset.purchases().stream().filter(p -> p.id().equals(recordId))
+                    .flatMap(p -> p.attachments().stream()).skip(index).findFirst().orElse(null);
+            case "sale" -> asset.sales().stream().filter(s -> s.id().equals(recordId))
+                    .flatMap(s -> s.attachments().stream()).skip(index).findFirst().orElse(null);
+            default -> null;
+        };
+        if (reference == null || !reference.startsWith("/oss/")) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "未找到对应的账本图片，请核对记录 ID、类型和附件索引");
+        }
+        String key = storage.toObjectKey(reference);
+        if (key == null || !reference.equals(storage.toBrowserUrl(key))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "图片引用无效");
+        }
+        byte[] bytes = files.download(key);
+        checkSize(bytes.length, upload.getMaxSizeMb() * 1024 * 1024);
+        return new MtPhotosThumbnail(bytes, imageType(bytes));
+    }
+
     public StoredImage importPhoto(long fileId) {
         return store(thumbnail(fileId).content());
     }
@@ -72,7 +97,7 @@ public class OpenImageService {
         return store(bytes);
     }
 
-    private StoredImage store(byte[] content) {
+    StoredImage store(byte[] content) {
         checkSize(content.length, upload.getMaxSizeMb() * 1024 * 1024);
         String type = imageType(content);
         String extension = type.substring("image/".length());

@@ -67,9 +67,9 @@ public class McpController {
                     }
                     String wanted = params.path("protocolVersion").asText();
                     yield reply(200, result(id, Map.of("protocolVersion", VERSIONS.contains(wanted) ? wanted : VERSION,
-                            "serverInfo", Map.of("name", "digiledger", "version", "1.1.0"),
+                            "serverInfo", Map.of("name", "digiledger", "version", "1.2.0"),
                             "capabilities", Map.of("tools", Map.of()),
-                            "instructions", "管理 DigiLedger 共享账本。根据商品资料录入前，先查询字典 ID，汇总待填信息、缺项和每张图片的去向，收到确认后再上传和写入。删除须用户明确要求。写入超时后先查询核验，避免重复操作。")));
+                            "instructions", "管理 DigiLedger 共享账本。用 inspect_assets 查重并核实字典 ID。每件商品核对主购日期与实付。缺封面可找图并预览，照片归相应交易附件，官网归相关链接。汇总待填信息、缺项和每张图片的去向，收到确认后再上传和写入。删除须用户明确要求。写入超时后先查询核验，避免重复操作。")));
                 }
                 case "ping" -> reply(200, result(id, Map.of()));
                 case "tools/list" -> {
@@ -97,6 +97,12 @@ public class McpController {
         try {
             ObjectNode args = params.has("arguments") ? (ObjectNode) params.get("arguments") : json.createObjectNode();
             Object output = tools.call(name, args);
+            if (output instanceof CoverPreviewService.Preview preview) {
+                return reply(200, result(id, Map.of("content", List.of(
+                        Map.of("type", "image", "mimeType", "image/jpeg",
+                                "data", Base64.getEncoder().encodeToString(preview.bytes())),
+                        Map.of("type", "text", "text", "sha256=" + preview.sha256())), "isError", false)));
+            }
             if (output instanceof MtPhotosThumbnail thumbnail) {
                 return reply(200, result(id, Map.of("content", List.of(Map.of(
                         "type", "image", "mimeType", thumbnail.contentType(),

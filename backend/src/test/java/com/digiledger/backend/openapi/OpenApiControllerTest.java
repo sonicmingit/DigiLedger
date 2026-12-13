@@ -8,6 +8,7 @@ import com.digiledger.backend.integration.mtphotos.MtPhotosSearchResponse;
 import com.digiledger.backend.integration.mtphotos.MtPhotosService;
 import com.digiledger.backend.integration.mtphotos.MtPhotosThumbnail;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.service.impl.CoverSuggestionService;
 import com.digiledger.backend.service.DashboardService;
 import com.digiledger.backend.service.DictService;
 import com.digiledger.backend.service.EquipUpgradeService;
@@ -30,9 +31,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(value = {OpenApiController.class, AgentResourcesController.class, OpenApiSettingsController.class,
-        OpenImageController.class, OpenLedgerController.class}, properties = "app.auth.password=test-password-12345")
+        OpenImageController.class, OpenLedgerController.class, OpenIntakeController.class}, properties = "app.auth.password=test-password-12345")
 @Import({OpenImageService.class, UploadProperties.class})
 class OpenApiControllerTest {
+    @MockBean IntakeReviewService reviews;
+    @MockBean CoverSuggestionService suggestions;
+    @MockBean CoverPreviewService covers;
     @Autowired private MockMvc mvc;
     @MockBean private AssetService assets;
     @MockBean private DictService dictionaries;
@@ -53,6 +57,18 @@ class OpenApiControllerTest {
         when(access.authorize("Bearer valid", false)).thenReturn(0);
         when(access.authorize("Bearer valid", true)).thenReturn(403);
     }
+    @Test void intakeReadsAreAvailableWithReadOnlyToken() throws Exception {
+        when(reviews.inspect(null, 10L, 50)).thenReturn(new IntakeReviewService.Page(List.of(), 60L));
+        mvc.perform(get("/api/open/v1/assets/inspect?after_id=10").header("Authorization", "Bearer valid"))
+                .andExpect(jsonPath("$.data.nextAfterId").value(60));
+        mvc.perform(get("/api/open/v1/images/cover-search?query=camera").header("Authorization", "Bearer valid"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(suggestions).searchByKeyword("camera");
+        when(covers.preview(7L, null, null)).thenReturn(new CoverPreviewService.Preview(PNG, "hash"));
+        mvc.perform(get("/api/open/v1/images/cover-preview?file_id=7").header("Authorization", "Bearer valid"))
+                .andExpect(header().string("X-Cover-SHA256", "hash")).andExpect(content().bytes(PNG));
+    }
+
     @Test void missingTokenIsRejectedBeforeServiceCall() throws Exception {
         mvc.perform(get("/api/open/v1/assets")).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(401));
         verifyNoInteractions(assets);

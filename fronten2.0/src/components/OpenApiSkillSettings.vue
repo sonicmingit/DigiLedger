@@ -16,7 +16,7 @@
           </el-form>
         </section>
         <section class="access-card install-card">
-          <h3>安装 sonic-svc-数码账本</h3><p class="hint">支持读取 SKILL.md 的 Agent；调用脚本需要 Python 3.9+，无需额外依赖。</p>
+          <h3>安装 sonic-svc-数码账本</h3><p class="hint">支持读取 SKILL.md 的 Agent；调用脚本需要 Python 3.9+，本机制作封面另需 Pillow。</p>
           <ol class="steps">
             <li>
               <strong>下载或更新 Skill</strong>
@@ -49,7 +49,7 @@
         <ol class="intake-steps">
           <li>
             <strong>识图并匹配商品</strong>
-            <p class="hint">核对型号、版本和订单，查询是否已有同一件物品。按准确型号查找官网产品页，补齐可核实的参数和质保信息。</p>
+            <p class="hint">按型号和订单查重，核对已有凭证，从官网补齐规格和质保。缺封面时，从实拍、图库或公开商品图中挑选候选。</p>
           </li>
           <li>
             <strong>核对概述并确认</strong>
@@ -57,7 +57,7 @@
           </li>
           <li>
             <strong>上传照片并写入账本</strong>
-            <p class="hint">确认后上传封面和对应附件，封面优先采用商品居中的 1:1 图片。有出售资料时，先核验购买记录，再录入出售及照片。</p>
+            <p class="hint">先预览商品居中的 1:1 封面，确认后保存封面和对应附件。有出售资料时，先核验购买记录，再录入出售及照片。</p>
           </li>
         </ol>
       </section>
@@ -119,7 +119,7 @@ const apiCapabilities = [
   { area: '购买和出售', read: '查询购买、出售明细及成本', write: '录入、修改和删除对应记录' },
   { area: '心愿单', read: '查询心愿、关注价和价格历史', write: '新增或编辑心愿、记录关注价' },
   { area: '统计和升级路线', read: '查询资产总览、支出与路线图', write: '—' },
-  { area: '图片和 MT Photos', read: '搜索图库、预览缩略图', write: '上传图片或导入图库缩略图' }
+  { area: '图片和 MT Photos', read: '查找封面、预览方图、查看凭证和图库', write: '保存方图、上传图片或导入图库缩略图' }
 ]
 async function request<T>(method: 'GET' | 'POST' | 'PUT', data?: unknown): Promise<T> {
   const response = await apiClient.request<{ code: number; data: T; msg: string }>({ method, url: `/settings/open-api${method==='POST' ? '/token' : ''}`, data })

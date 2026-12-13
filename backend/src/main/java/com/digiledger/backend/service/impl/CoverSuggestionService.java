@@ -71,10 +71,22 @@ public class CoverSuggestionService {
         // 购买链接解析得到的主图最高优先级
         resolveFromPurchase(purchases).ifPresent(candidate -> addCandidate(candidates, unique, candidate));
 
-        String keyword = buildKeyword(asset, manualQuery);
+        return search(buildKeyword(asset, manualQuery), providerName, candidates, unique);
+    }
+
+    /** Search before an asset exists, without sending private ledger fields to providers. */
+    public List<CoverSuggestionDTO> searchByKeyword(String query) {
+        if (!StringUtils.hasText(query) || query.length() > 200) {
+            throw new IllegalArgumentException("请提供 1–200 字的商品关键词");
+        }
+        return search(query.trim(), null, new ArrayList<>(), new LinkedHashSet<>()).stream()
+                .map(CoverSuggestionDTO::fromCandidate).toList();
+    }
+
+    private List<CoverCandidate> search(String keyword, String providerName,
+                                        List<CoverCandidate> candidates, Set<String> unique) {
         List<ImageSearchProvider> providersToUse = resolveProviders(providerName);
         if (StringUtils.hasText(keyword) && !CollectionUtils.isEmpty(providersToUse)) {
-            // Google 图片搜索为主要来源，Bing 等其他实现作为备用，按照 @Order 顺序依次查询
             for (ImageSearchProvider provider : providersToUse) {
                 try {
                     List<CoverCandidate> results = provider.search(keyword, MAX_RESULTS);

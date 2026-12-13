@@ -33,6 +33,26 @@
         cover_image_url, related_links, manual_use_months, notes, created_at, updated_at
     </sql>
 
+    <!-- Keyset pagination keeps an inventory check to one query without loading full transaction histories. -->
+    <select id="inspectAssets" resultType="com.digiledger.backend.mapper.AssetMapper$IntakeRow">
+        SELECT a.id, a.name, a.model, a.status, a.related_links AS relatedLinks,
+               COALESCE(TRIM(a.cover_image_url), '') = '' AS missingCover,
+               COALESCE(TRIM(a.specifications), '') = '' AS missingSpecs,
+               (SELECT COUNT(*) FROM purchase p WHERE p.asset_id = a.id AND p.type = 'PRIMARY') AS primaryCount,
+               EXISTS (SELECT 1 FROM purchase p WHERE p.asset_id = a.id AND p.type = 'PRIMARY'
+                       AND p.warranty_months IS NULL AND p.warranty_expire_date IS NULL) AS missingWarranty,
+               EXISTS (SELECT 1 FROM sale s WHERE s.asset_id = a.id
+                       AND COALESCE(NULLIF(s.sale_scope, ''), 'ASSET') = 'ASSET') AS hasAssetSale,
+               COALESCE(a.notes, '') LIKE '%待补%' AS pendingNote
+        FROM device_asset a
+        WHERE a.id &gt; #{afterId}
+        <if test="keyword != null and keyword != ''">
+            AND (LOCATE(#{keyword}, a.name) > 0 OR LOCATE(#{keyword}, a.brand) > 0
+                OR LOCATE(#{keyword}, a.model) > 0 OR a.serial_no = #{keyword})
+        </if>
+        ORDER BY a.id LIMIT #{limit}
+    </select>
+
     <select id="findAll" resultMap="assetResultMap">
         SELECT <include refid="baseColumns"/>
         FROM device_asset da
