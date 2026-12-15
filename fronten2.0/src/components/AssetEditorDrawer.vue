@@ -295,15 +295,15 @@
           <button type="button" class="mini-pill-action" @click="addPurchase">＋ 添加记录</button>
         </div>
 
-        <div v-for="({ purchase, index }, displayIndex) in extraPurchases" :key="index" class="purchase-row">
-          <div class="purchase-row-heading">
+        <div v-for="({ purchase, index }, displayIndex) in extraPurchases" :key="index" class="extra-purchase-card">
+          <div class="extra-purchase-heading">
             <div class="record-title">
               <span class="record-kind" :class="purchase.type.toLowerCase()">{{ purchaseTypeLabel(purchase.type) }}</span>
               <strong>记录 {{ displayIndex + 1 }}</strong>
             </div>
             <div class="record-summary">
-              <span>¥ {{ safeAmount(purchase.price) }}</span>
-              <span>{{ purchase.purchaseDate || '未填写日期' }}</span>
+              <span class="record-price">¥ {{ safeAmount(purchase.price) }}</span>
+              <span class="record-date">{{ purchase.purchaseDate || '未填写日期' }}</span>
               <button type="button" class="text-button danger" @click="form.purchases.splice(index, 1)">删除</button>
             </div>
           </div>
@@ -366,10 +366,12 @@
             <el-form-item label="附件">
               <div class="purchase-attachment">
                 <AttachmentDropzone compact label="添加附件" hint="拖拽、点击或直接粘贴截图" @files="files => uploadPurchaseAttachments(files, purchase)" />
-                <span v-for="(attachment, attachmentIndex) in purchase.attachments || []" :key="`${attachment}-${attachmentIndex}`" class="attachment-chip">
-                  附件 {{ attachmentIndex + 1 }}
-                  <button type="button" @click="removePurchaseAttachment(purchase, attachment)">×</button>
-                </span>
+                <div v-if="purchase.attachments?.length" class="attachment-chip-row">
+                  <span v-for="(attachment, attachmentIndex) in purchase.attachments" :key="`${attachment}-${attachmentIndex}`" class="attachment-chip">
+                    附件 {{ attachmentIndex + 1 }}
+                    <button type="button" @click="removePurchaseAttachment(purchase, attachment)">×</button>
+                  </span>
+                </div>
               </div>
             </el-form-item>
           </div>
@@ -1268,52 +1270,61 @@ const submit = async () => {
 }
 
 /* Extra Purchases */
-.purchase-row {
-  padding: 14px 16px 16px;
+.extra-purchase-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 16px 18px 18px;
   border: 1px solid #e4e8df;
   border-radius: 16px;
   background: #f8f9f6;
 }
-.purchase-row-heading {
+.extra-purchase-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   padding-bottom: 12px;
   margin-bottom: 14px;
   border-bottom: 1px solid #e7eae2;
 }
 .record-title, .record-summary { display: flex; align-items: center; gap: 10px; }
-.record-title strong { font-size: 14px; }
+.record-title strong { font-size: 14px; color: var(--dl-text); }
 .record-kind {
-  display: inline-flex; align-items: center; height: 23px; padding: 0 9px;
-  border-radius: 999px; font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+  border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1;
   background: #fff3e0; color: #9c600b;
 }
 .record-kind.service { background: #eaf3ff; color: #367cc7; }
 .record-summary { color: var(--dl-text-secondary); font-size: 12px; font-weight: 600; }
+.record-price { color: var(--dl-text); font-weight: 700; }
+.record-date { color: var(--dl-muted); }
 .purchase-grid {
+  width: 100%;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0 14px;
 }
 .purchase-bottom-grid {
+  width: 100%;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
   align-items: start;
 }
 .purchase-bottom-grid :deep(.el-form-item) { margin-bottom: 0; }
-.purchase-attachment { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
-.purchase-attachment :deep(.attachment-dropzone) { flex: 1 1 100%; }
+.purchase-attachment { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.purchase-attachment :deep(.attachment-dropzone) { width: 100%; }
+.attachment-chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .attachment-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 28px; padding: 0 9px; border-radius: 999px;
-  background: #edf1e8; color: var(--dl-text-secondary); font-size: 11px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+  height: 28px; padding: 0 10px; border-radius: 999px; line-height: 1;
+  background: #eef1ea; border: 1px solid #dfe4da; color: var(--dl-text-secondary); font-size: 11px; font-weight: 600;
 }
 .attachment-chip button {
   width: 16px; height: 16px; border: 0; border-radius: 50%;
-  background: #fff; color: var(--dl-danger); cursor: pointer;
+  background: #fff; color: var(--dl-danger); display: grid; place-items: center; line-height: 1; cursor: pointer;
 }
 
 /* Sub-dialogs */
