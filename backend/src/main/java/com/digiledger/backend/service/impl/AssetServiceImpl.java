@@ -3,6 +3,7 @@ package com.digiledger.backend.service.impl;
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.common.ErrorCode;
 import com.digiledger.backend.mapper.AssetMapper;
+import com.digiledger.backend.mapper.AssetPriceHistoryMapper;
 import com.digiledger.backend.mapper.AssetTagMapMapper;
 import com.digiledger.backend.mapper.DictBrandMapper;
 import com.digiledger.backend.mapper.DictCategoryMapper;
@@ -13,6 +14,7 @@ import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
 import com.digiledger.backend.model.dto.asset.*;
 import com.digiledger.backend.model.dto.dict.BrandDTO;
+import com.digiledger.backend.model.entity.AssetPriceHistory;
 import com.digiledger.backend.model.entity.AssetTagMap;
 import com.digiledger.backend.model.entity.DeviceAsset;
 import com.digiledger.backend.model.entity.DictBrand;
@@ -26,6 +28,7 @@ import com.digiledger.backend.service.AssetService;
 import com.digiledger.backend.util.StoragePathHelper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -63,8 +66,36 @@ public class AssetServiceImpl implements AssetService {
     private final DictPlatformMapper dictPlatformMapper;
     private final DictTagMapper dictTagMapper;
     private final AssetTagMapMapper assetTagMapMapper;
+    private final AssetPriceHistoryMapper assetPriceHistoryMapper;
     private final ObjectMapper objectMapper;
     private final StoragePathHelper storagePathHelper;
+
+    @Autowired
+    public AssetServiceImpl(AssetMapper assetMapper,
+                            EquipUpgradeNodeMapper equipUpgradeNodeMapper,
+                            PurchaseMapper purchaseMapper,
+                            SaleMapper saleMapper,
+                            DictCategoryMapper dictCategoryMapper,
+                            DictBrandMapper dictBrandMapper,
+                            DictPlatformMapper dictPlatformMapper,
+                            DictTagMapper dictTagMapper,
+                            AssetTagMapMapper assetTagMapMapper,
+                            AssetPriceHistoryMapper assetPriceHistoryMapper,
+                            ObjectMapper objectMapper,
+                            StoragePathHelper storagePathHelper) {
+        this.assetMapper = assetMapper;
+        this.equipUpgradeNodeMapper = equipUpgradeNodeMapper;
+        this.purchaseMapper = purchaseMapper;
+        this.saleMapper = saleMapper;
+        this.dictCategoryMapper = dictCategoryMapper;
+        this.dictBrandMapper = dictBrandMapper;
+        this.dictPlatformMapper = dictPlatformMapper;
+        this.dictTagMapper = dictTagMapper;
+        this.assetTagMapMapper = assetTagMapMapper;
+        this.assetPriceHistoryMapper = assetPriceHistoryMapper;
+        this.objectMapper = objectMapper;
+        this.storagePathHelper = storagePathHelper;
+    }
 
     public AssetServiceImpl(AssetMapper assetMapper,
                             EquipUpgradeNodeMapper equipUpgradeNodeMapper,
@@ -77,17 +108,9 @@ public class AssetServiceImpl implements AssetService {
                             AssetTagMapMapper assetTagMapMapper,
                             ObjectMapper objectMapper,
                             StoragePathHelper storagePathHelper) {
-        this.assetMapper = assetMapper;
-        this.equipUpgradeNodeMapper = equipUpgradeNodeMapper;
-        this.purchaseMapper = purchaseMapper;
-        this.saleMapper = saleMapper;
-        this.dictCategoryMapper = dictCategoryMapper;
-        this.dictBrandMapper = dictBrandMapper;
-        this.dictPlatformMapper = dictPlatformMapper;
-        this.dictTagMapper = dictTagMapper;
-        this.assetTagMapMapper = assetTagMapMapper;
-        this.objectMapper = objectMapper;
-        this.storagePathHelper = storagePathHelper;
+        this(assetMapper, equipUpgradeNodeMapper, purchaseMapper, saleMapper, dictCategoryMapper,
+                dictBrandMapper, dictPlatformMapper, dictTagMapper, assetTagMapMapper, null,
+                objectMapper, storagePathHelper);
     }
 
     @Override
@@ -109,12 +132,14 @@ public class AssetServiceImpl implements AssetService {
         String categorySuffix = buildCategoryLikePattern(categoryId, false);
         List<DeviceAsset> assets = assetMapper.findAll(status, keyword, categoryId, categoryLike, categorySuffix,
                 brandId, platformId, normalizedTagIds, normalizedTagIds == null ? null : normalizedTagIds.size());
+        Map<Long, List<AssetPriceHistory>> priceHistoryByAsset = loadPriceHistoriesByAsset(assets);
         return assets.stream()
                 .map(asset -> {
                     List<Purchase> purchases = purchaseMapper.findByAssetId(asset.getId());
                     List<Sale> sales = saleMapper.findByAssetId(asset.getId());
                     List<TagDTO> tags = toTagDTOs(dictTagMapper.findByAssetId(asset.getId()));
-                    return buildSummary(asset, purchases, sales, tags);
+                    List<AssetPriceHistory> priceHistories = priceHistoryByAsset.getOrDefault(asset.getId(), List.of());
+                    return buildSummary(asset, purchases, sales, tags, priceHistories);
                 })
                 .collect(Collectors.toList());
     }
@@ -547,8 +572,35 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
         assetMapper.updatePrimaryInfo(assetId, primary.getId(), primary.getPurchaseDate());
     }
 
-    private AssetSummaryDTO buildSummary(DeviceAsset asset, List<Purchase> purchases, List<Sale> sales, List<TagDTO> tags) {
+    private Map<Long, List<AssetPriceHistory>> loadPriceHistoriesByAsset(List<DeviceAsset> assets) {
+        if (assetPriceHistoryMapper == null || assets == null || assets.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> ids = assets.stream()
+                .map(DeviceAsset::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (ids.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<AssetPriceHistory> records = Optional.ofNullable(assetPriceHistoryMapper.findByAssetIds(ids))
+                .orElse(List.of());
+        return records.stream().collect(Collectors.groupingBy(AssetPriceHistory::getAssetId));
+    }
+
+    private AssetSummaryDTO buildSummary(DeviceAsset asset, List<Purchase> purchases, List<Sale> sales,
+                                         List<TagDTO> tags, List<AssetPriceHistory> priceHistories) {
         AssetMetrics metrics = calculateMetrics(asset, purchases, sales);
+        Purchase primary = primaryPurchase(purchases);
+        BigDecimal primaryPrice = primary == null ? null : primary.getPrice();
+        AssetPriceHistory latestHistory = (priceHistories == null || priceHistories.isEmpty())
+                ? null
+                : priceHistories.get(priceHistories.size() - 1);
+        BigDecimal latestPrice = latestHistory == null ? null : latestHistory.getPrice();
+        LocalDate latestDate = latestHistory == null ? null : latestHistory.getObservedDate();
+        BigDecimal changeRate = (primaryPrice != null && latestPrice != null)
+                ? AssetPriceHistoryServiceImpl.calculateRate(latestPrice.subtract(primaryPrice), primaryPrice)
+                : null;
         return new AssetSummaryDTO(
                 asset.getId(),
                 asset.getName(),
@@ -561,7 +613,12 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
                 metrics.useDays,
                 metrics.lastNetIncome,
                 asset.getPurchaseDate(),
-                tags
+                tags,
+                primaryPrice,
+                latestPrice,
+                latestDate,
+                changeRate,
+                priceHistories == null ? 0 : priceHistories.size()
         );
     }
 

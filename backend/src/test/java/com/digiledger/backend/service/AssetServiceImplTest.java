@@ -314,6 +314,57 @@ class AssetServiceImplTest {
         assertEquals(new BigDecimal("84.08"), accessorySale.monthlyUsageCost());
     }
 
+    @Test
+    void enrichesAssetSummaryWithLatestObservedPriceAndRate() {
+        AssetMapper assets = mock(AssetMapper.class);
+        PurchaseMapper purchases = mock(PurchaseMapper.class);
+        SaleMapper sales = mock(SaleMapper.class);
+        AssetPriceHistoryMapper priceHistories = mock(AssetPriceHistoryMapper.class);
+
+        DeviceAsset asset = new DeviceAsset();
+        asset.setId(30L);
+        asset.setName("XM5");
+        asset.setStatus("使用中");
+        asset.setPurchaseDate(LocalDate.of(2026, 10, 1));
+        when(assets.findAll(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(List.of(asset));
+
+        Purchase primary = new Purchase();
+        primary.setId(1L);
+        primary.setAssetId(30L);
+        primary.setType("PRIMARY");
+        primary.setPrice(new BigDecimal("1000.00"));
+        primary.setPurchaseDate(LocalDate.of(2026, 10, 1));
+        when(purchases.findByAssetId(30L)).thenReturn(List.of(primary));
+        when(sales.findByAssetId(30L)).thenReturn(List.of());
+
+        com.digiledger.backend.model.entity.AssetPriceHistory h1 = new com.digiledger.backend.model.entity.AssetPriceHistory();
+        h1.setId(1L);
+        h1.setAssetId(30L);
+        h1.setPrice(new BigDecimal("800.00"));
+        h1.setObservedDate(LocalDate.of(2026, 10, 15));
+
+        com.digiledger.backend.model.entity.AssetPriceHistory h2 = new com.digiledger.backend.model.entity.AssetPriceHistory();
+        h2.setId(2L);
+        h2.setAssetId(30L);
+        h2.setPrice(new BigDecimal("500.00"));
+        h2.setObservedDate(LocalDate.of(2026, 11, 1));
+        when(priceHistories.findByAssetIds(List.of(30L))).thenReturn(List.of(h1, h2));
+
+        AssetServiceImpl svc = new AssetServiceImpl(assets, mock(EquipUpgradeNodeMapper.class), purchases, sales,
+                mock(DictCategoryMapper.class), mock(DictBrandMapper.class), mock(DictPlatformMapper.class),
+                mock(DictTagMapper.class), mock(AssetTagMapMapper.class), priceHistories,
+                new ObjectMapper(), mock(StoragePathHelper.class));
+
+        var list = svc.listAssets(null, null, null, null, null, null);
+        assertEquals(1, list.size());
+        var summary = list.get(0);
+        assertEquals(new BigDecimal("1000.00"), summary.primaryPrice());
+        assertEquals(new BigDecimal("500.00"), summary.latestObservedPrice());
+        assertEquals(LocalDate.of(2026, 11, 1), summary.latestObservedDate());
+        assertEquals(new BigDecimal("-50.0"), summary.priceChangeRate());
+        assertEquals(2, summary.priceHistoryCount());
+    }
+
     private AssetServiceImpl service(AssetMapper assets, PurchaseMapper purchases, SaleMapper sales) {
         return service(assets, purchases, sales, mock(DictCategoryMapper.class));
     }

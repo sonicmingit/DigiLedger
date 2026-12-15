@@ -10,6 +10,7 @@ public enum ErrorCode {
     PURCHASE_NOT_FOUND(404, "采购记录不存在"),
     SALE_NOT_FOUND(404, "出售记录不存在"),
     WISHLIST_NOT_FOUND(404, "心愿单不存在"),
+    PRICE_HISTORY_NOT_FOUND(404, "价格记录不存在"),
     ATTACHMENT_NOT_FOUND(404, "附件不存在"),
     UPGRADE_ROUTE_NOT_FOUND(404, "升级路线不存在"),
     UPGRADE_NODE_NOT_FOUND(404, "升级节点不存在"),

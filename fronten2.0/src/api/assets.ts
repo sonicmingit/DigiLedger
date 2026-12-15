@@ -1,5 +1,17 @@
 import { http } from './http'
-import type { AssetDetail, AssetPage, AssetPayload, AssetPredecessor, AssetSummary, AssetStatus, PurchaseRecord, SaleRecord } from '@/types'
+import type {
+  AssetDetail,
+  AssetPage,
+  AssetPayload,
+  AssetPredecessor,
+  AssetPriceHistoryPayload,
+  AssetPriceHistoryRecord,
+  AssetPriceHistoryView,
+  AssetSummary,
+  AssetStatus,
+  PurchaseRecord,
+  SaleRecord
+} from '@/types'
 
 export interface AssetQuery { status?: string; keyword?: string; categoryId?: number; brandId?: number; platformId?: number; tagIds?: number[] }
 export interface AssetPageQuery extends AssetQuery { page?: number; pageSize?: number; sortBy?: string; sortOrder?: 'asc' | 'desc' }
@@ -20,3 +32,7 @@ export const updateSale = (assetId: number, saleId: number, payload: SellPayload
 export const deleteSale = (assetId: number, saleId: number) => http.delete<void>(`/assets/${assetId}/sales/${saleId}`)
 export const updatePurchase = (id: number, payload: PurchaseRecord & { assetId: number }) => http.put<void>(`/purchases/${id}`, payload)
 export const deletePurchase = (id: number) => http.delete<void>(`/purchases/${id}`)
+export const fetchAssetPriceHistory = (assetId: number) => http.get<AssetPriceHistoryView>(`/assets/${assetId}/price-history`)
+export const createAssetPriceHistory = (assetId: number, payload: AssetPriceHistoryPayload) => http.post<AssetPriceHistoryRecord>(`/assets/${assetId}/price-history`, payload)
+export const updateAssetPriceHistory = (assetId: number, recordId: number, payload: AssetPriceHistoryPayload) => http.put<AssetPriceHistoryRecord>(`/assets/${assetId}/price-history/${recordId}`, payload)
+export const deleteAssetPriceHistory = (assetId: number, recordId: number) => http.delete<void>(`/assets/${assetId}/price-history/${recordId}`)

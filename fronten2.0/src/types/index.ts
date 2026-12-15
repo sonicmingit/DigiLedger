@@ -29,7 +29,33 @@ export interface SaleRecord {
 export interface AssetSummary {
   id: number; name: string; categoryId?: number; categoryPath?: string; brandName?: string; status: AssetStatus
   coverImageUrl?: string; totalInvest: number; avgCostPerDay: number; useDays: number; lastNetIncome: number
-  purchaseDate?: string; primaryPrice?: number; primaryPurchaseDate?: string; tags?: TagItem[]
+  purchaseDate?: string; primaryPrice?: number | null; primaryPurchaseDate?: string; tags?: TagItem[]
+  latestObservedPrice?: number | null; latestObservedDate?: string | null; priceChangeRate?: number | null
+  priceHistoryCount?: number
+}
+export interface AssetPriceBaseline {
+  price: number; purchaseDate?: string | null; platformName?: string | null
+}
+export interface AssetPriceSummary {
+  recordCount: number; latestPrice?: number | null; latestObservedDate?: string | null
+  changeFromBaseline?: number | null; changeRateFromBaseline?: number | null
+  lowestPrice?: number | null; lowestDate?: string | null; lowestPlatformName?: string | null
+  highestPrice?: number | null; highestDate?: string | null; maxDropRateFromBaseline?: number | null
+}
+export interface AssetPriceHistoryRecord {
+  id: number; assetId: number; price: number; observedDate: string; daysAfterPurchase?: number | null
+  platformId?: number | null; platformName?: string | null; productLink?: string | null
+  attachments: string[]; notes?: string | null
+  diffFromBaseline?: number | null; diffRateFromBaseline?: number | null; diffFromPrevious?: number | null
+  createdAt?: string; updatedAt?: string
+}
+export interface AssetPriceHistoryView {
+  assetId: number; baseline?: AssetPriceBaseline | null; summary: AssetPriceSummary
+  records: AssetPriceHistoryRecord[]
+}
+export interface AssetPriceHistoryPayload {
+  price: number; observedDate: string; platformId?: number | null; platformName?: string | null
+  productLink?: string | null; attachments?: string[]; notes?: string | null
 }
 export interface AssetPage { records: AssetSummary[]; total: number; page: number; pageSize: number }
 export interface AssetDetail extends AssetSummary {

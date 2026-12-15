@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.digiledger.backend.mapper.AssetPriceHistoryMapper">
+    <resultMap id="assetPriceHistoryMap" type="com.digiledger.backend.model.entity.AssetPriceHistory">
+        <id column="id" property="id"/>
+        <result column="asset_id" property="assetId"/>
+        <result column="price" property="price"/>
+        <result column="observed_date" property="observedDate"/>
+        <result column="platform_id" property="platformId"/>
+        <result column="platform_name" property="platformName"/>
+        <result column="product_link" property="productLink"/>
+        <result column="attachments" property="attachments"/>
+        <result column="notes" property="notes"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <select id="findByAssetId" resultMap="assetPriceHistoryMap">
+        SELECT * FROM asset_price_history
+        WHERE asset_id = #{assetId}
+        ORDER BY observed_date ASC, created_at ASC, id ASC
+    </select>
+
+    <select id="findByAssetIds" resultMap="assetPriceHistoryMap">
+        SELECT * FROM asset_price_history
+        WHERE asset_id IN
+        <foreach collection="assetIds" item="assetId" open="(" separator="," close=")">
+            #{assetId}
+        </foreach>
+        ORDER BY asset_id ASC, observed_date ASC, created_at ASC, id ASC
+    </select>
+
+    <select id="findById" resultMap="assetPriceHistoryMap">
+        SELECT * FROM asset_price_history
+        WHERE id = #{id}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO asset_price_history (
+            asset_id, price, observed_date, platform_id, platform_name, product_link, attachments, notes
+        ) VALUES (
+            #{assetId}, #{price}, #{observedDate}, #{platformId}, #{platformName}, #{productLink}, #{attachments}, #{notes}
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE asset_price_history
+        SET price = #{price},
+            observed_date = #{observedDate},
+            platform_id = #{platformId},
+            platform_name = #{platformName},
+            product_link = #{productLink},
+            attachments = #{attachments},
+            notes = #{notes}
+        WHERE id = #{id} AND asset_id = #{assetId}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM asset_price_history WHERE id = #{id}
+    </delete>
+</mapper>
