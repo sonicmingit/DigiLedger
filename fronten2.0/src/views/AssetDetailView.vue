@@ -74,15 +74,6 @@
           <article class="card metric-block"><span>净收入</span><strong>{{ money(asset.lastNetIncome) }}</strong><small>最近一笔出售净收入</small></article>
         </section>
 
-        <AssetPriceHistoryPanel
-          ref="priceHistoryPanel"
-          :asset-id="asset.id"
-          :asset-name="asset.name"
-          :platforms="platforms"
-          :refresh-trigger="priceHistoryRefreshKey"
-          @preview-attachments="openAttachmentDialog"
-        />
-
         <section class="card records-card purchase-records">
           <div class="card-heading">
             <div><h3>购买记录</h3><span>按购买时间正序排列</span></div>
@@ -139,6 +130,15 @@
           </div>
           <div v-else class="inline-empty">暂无出售记录</div>
         </section>
+
+        <AssetPriceHistoryPanel
+          ref="priceHistoryPanel"
+          :asset-id="asset.id"
+          :asset-name="asset.name"
+          :platforms="platforms"
+          :refresh-trigger="priceHistoryRefreshKey"
+          @preview-attachments="openAttachmentDialog"
+        />
       </template>
     </AsyncState>
 
