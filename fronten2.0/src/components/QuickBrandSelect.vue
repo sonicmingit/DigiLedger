@@ -5,9 +5,14 @@
     </el-select>
     <button class="quick-add" type="button" aria-label="新增品牌" title="新增品牌" @click="open = true">＋</button>
   </div>
-  <el-dialog v-model="open" title="新增品牌" width="420px" append-to-body>
-    <el-form label-position="top"><el-form-item label="品牌名称" required><el-input v-model="form.name" placeholder="例如：Bambu Lab" @keyup.enter="save" /></el-form-item><el-form-item label="别名"><el-input v-model="form.alias" placeholder="可选" /></el-form-item></el-form>
-    <template #footer><div class="quick-dialog-actions"><button class="secondary-button" @click="open=false">取消</button><PrimaryButton label="创建并选择" :loading="saving" @click="save" /></div></template>
+  <el-dialog v-model="open" title="新增品牌" width="420px" class="dl-dialog" align-center append-to-body>
+    <div class="dl-modal-card">
+      <el-form label-position="top" class="dialog-form">
+        <el-form-item label="品牌名称" required><el-input v-model="form.name" placeholder="例如：Bambu Lab" @keyup.enter="save" /></el-form-item>
+        <el-form-item label="别名" style="margin-bottom:0"><el-input v-model="form.alias" placeholder="可选，如中文简称" /></el-form-item>
+      </el-form>
+    </div>
+    <template #footer><div class="quick-dialog-actions"><button type="button" class="dl-btn-cancel" @click="open=false">取消</button><button type="button" class="dl-btn-save" :disabled="saving" @click="save">{{ saving ? '保存中…' : '创建并选择' }}</button></div></template>
   </el-dialog>
 </template>
 
@@ -16,7 +21,6 @@ import { reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { createBrand } from '@/api/settings'
 import type { BrandItem } from '@/types'
-import PrimaryButton from './PrimaryButton.vue'
 
 defineProps<{ modelValue?: number; brands: BrandItem[] }>()
 const emit = defineEmits<{ 'update:modelValue': [value: number | undefined]; created: [brand: BrandItem] }>()
@@ -33,5 +37,5 @@ async function save() {
 </script>
 
 <style scoped>
-.quick-select{display:flex;align-items:center;min-width:0;gap:7px}.quick-select :deep(.el-select){display:block;flex:1 1 0;min-width:0;width:auto}.quick-select :deep(.el-select__wrapper){min-width:0}.quick-add{flex:none;width:36px;height:36px;padding:0;border:1px solid #dce3d5;border-radius:10px;background:#f2f7eb;color:#567819;font-size:21px;line-height:1;cursor:pointer;transition:.16s ease}.quick-add:hover{border-color:#94d72d;background:var(--dl-accent-soft);transform:translateY(-1px)}.quick-dialog-actions{display:flex;justify-content:flex-end;gap:10px}.quick-dialog-actions :deep(button){min-width:94px;height:36px;padding:0 14px;font-size:12px}
+.quick-select{width:100%;flex:1 1 100%;display:flex;align-items:center;min-width:0;gap:8px}.quick-select :deep(.el-select){display:block;flex:1 1 0;min-width:0;width:100%}.quick-select :deep(.el-select__wrapper){min-width:0}.quick-add{flex:none;width:40px;height:40px;padding:0;border:1px solid #d5e2c2;border-radius:12px;background:#f3fae7;color:#3f620c;font-size:19px;line-height:1;display:grid;place-items:center;cursor:pointer;transition:.16s ease}.quick-add:hover{border-color:#94d72d;background:var(--dl-accent-soft);transform:translateY(-1px)}.quick-dialog-actions{display:flex;justify-content:flex-end;gap:10px}
 </style>

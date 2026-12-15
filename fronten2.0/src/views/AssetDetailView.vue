@@ -356,7 +356,7 @@
       </template>
     </AsyncState>
 
-    <el-dialog v-model="coverPreviewOpen" :title="asset ? `${asset.name} · 物品图片` : '物品图片'" width="min(960px, calc(100vw - 32px))" class="cover-image-dialog" align-center destroy-on-close>
+    <el-dialog v-model="coverPreviewOpen" :title="asset ? `${asset.name} · 物品图片` : '物品图片'" width="min(960px, calc(100vw - 32px))" class="dl-dialog cover-image-dialog" align-center destroy-on-close>
       <div class="cover-image-stage">
         <img v-if="asset?.coverImageUrl" :src="asset.coverImageUrl" :alt="`${asset.name} 完整图片`" />
       </div>
@@ -364,73 +364,280 @@
 
     <AssetPreviewDialog v-model="predecessorPreviewOpen" :asset-id="predecessorPreviewId" :category-label="displayCategoryPath" />
 
-    <el-dialog v-model="statusDialog" title="变更物品状态" width="430px">
-      <el-form label-position="top" class="dialog-form">
-        <el-form-item label="新状态">
-          <el-select v-model="nextStatus"><el-option v-for="s in statuses" :key="s" :label="s" :value="s" /></el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer><div class="dialog-footer-actions"><button class="secondary-button" @click="statusDialog = false">取消</button><PrimaryButton label="确认变更" :loading="saving" @click="saveStatus" /></div></template>
-    </el-dialog>
-
-    <el-dialog v-model="purchaseDialog" :title="purchase.id ? '编辑购买记录' : '添加购买记录'" width="720px">
-      <el-form label-position="top" class="dialog-form">
-        <div class="dialog-grid">
-          <el-form-item label="类型"><el-select v-model="purchase.type"><el-option label="主商品" value="PRIMARY" /><el-option label="配件" value="ACCESSORY" /><el-option label="服务" value="SERVICE" /></el-select></el-form-item>
-          <el-form-item label="名称"><el-input v-model="purchase.name" :placeholder="purchase.type === 'PRIMARY' ? asset?.name : '配件或服务名称'" /></el-form-item>
-          <el-form-item label="平台"><el-select v-model="purchase.platformId" clearable placeholder="请选择平台"><el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" /></el-select></el-form-item>
-          <el-form-item label="卖家"><el-input v-model="purchase.seller" /></el-form-item>
-          <el-form-item label="金额"><el-input-number v-model="purchase.price" :min="0" :precision="2" /></el-form-item>
-          <el-form-item label="运费"><el-input-number v-model="purchase.shippingCost" :min="0" :precision="2" /></el-form-item>
-          <el-form-item label="数量"><el-input-number v-model="purchase.quantity" :min="1" :precision="0" /></el-form-item>
-          <el-form-item label="购买日期"><el-date-picker v-model="purchase.purchaseDate" value-format="YYYY-MM-DD" placeholder="请选择购买日期" :shortcuts="dateShortcuts" /></el-form-item>
-          <el-form-item v-if="purchase.type !== 'ACCESSORY'" label="质保月数"><el-input-number v-model="purchase.warrantyMonths" :min="0" :precision="0" /></el-form-item>
-          <el-form-item v-if="purchase.type !== 'ACCESSORY'" label="质保到期"><el-date-picker v-model="purchase.warrantyExpireDate" value-format="YYYY-MM-DD" clearable placeholder="请选择质保到期日" :shortcuts="dateShortcuts" /></el-form-item>
-        </div>
-        <el-form-item label="商品链接"><el-input v-model="purchase.productLink" /></el-form-item>
-        <el-form-item label="备注"><el-input v-model="purchase.notes" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item label="附件">
-          <div class="attachment-editor">
-            <AttachmentDropzone compact @files="uploadPurchaseAttachments" />
-            <span v-for="(item, index) in purchase.attachments || []" :key="`${item}-${index}`" class="attachment-chip">
-              附件 {{ index + 1 }}
-              <button type="button" @click="removeAttachment(purchase, item)">×</button>
-            </span>
+    <!-- 变更物品状态弹窗 -->
+    <el-dialog v-model="statusDialog" title="变更物品状态" width="min(480px, calc(100vw - 24px))" class="dl-dialog" align-center>
+      <div class="modal-stack">
+        <div v-if="asset" class="dl-modal-banner">
+          <div class="banner-copy">
+            <span>{{ asset.name }}</span>
+            <small>当前状态：<strong>{{ asset.status }}</strong></small>
           </div>
-        </el-form-item>
-      </el-form>
-      <template #footer><div class="dialog-footer-actions"><button class="secondary-button" @click="purchaseDialog = false">取消</button><PrimaryButton label="保存记录" :loading="saving" @click="savePurchase" /></div></template>
-    </el-dialog>
-
-    <el-dialog v-model="sellDialog" :title="sale.id ? '编辑出售记录' : '出售向导'" width="720px">
-      <el-form label-position="top" class="dialog-form">
-        <div class="dialog-grid">
-          <el-form-item label="出售范围"><el-select v-model="sale.saleScope"><el-option label="主商品" value="ASSET" :disabled="!canEditAsMain" /><el-option label="配件" value="ACCESSORY" :disabled="!availableAccessories.length" /></el-select></el-form-item>
-          <el-form-item v-if="sale.saleScope === 'ACCESSORY'" label="关联配件"><el-select v-model="sale.purchaseId" clearable><el-option v-for="p in availableAccessories" :key="p.id" :label="recordName(p)" :value="p.id" /></el-select></el-form-item>
-          <el-form-item label="平台"><el-select v-model="sale.platformId" clearable placeholder="请选择平台"><el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" /></el-select></el-form-item>
-          <el-form-item label="买家"><el-input v-model="sale.buyer" /></el-form-item>
-          <el-form-item label="出售金额"><el-input-number v-model="sale.salePrice" :min="0" :precision="2" /></el-form-item>
-          <el-form-item label="出售日期"><el-date-picker v-model="sale.saleDate" value-format="YYYY-MM-DD" placeholder="请选择出售日期" :shortcuts="dateShortcuts" /></el-form-item>
-          <el-form-item label="手续费"><el-input-number v-model="sale.fee" :min="0" :precision="2" /></el-form-item>
-          <el-form-item label="运费"><el-input-number v-model="sale.shippingCost" :min="0" :precision="2" /></el-form-item>
-          <el-form-item label="其他费用"><el-input-number v-model="sale.otherCost" :min="0" :precision="2" /></el-form-item>
         </div>
-        <el-form-item label="备注"><el-input v-model="sale.notes" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item label="附件">
-          <div class="attachment-editor">
-            <AttachmentDropzone compact @files="uploadSaleAttachments" />
-            <span v-for="(item, index) in sale.attachments || []" :key="`${item}-${index}`" class="attachment-chip">
-              附件 {{ index + 1 }}
-              <button type="button" @click="removeAttachment(sale, item)">×</button>
-            </span>
-          </div>
-        </el-form-item>
-      </el-form>
-      <template #footer><div class="dialog-footer-actions"><button class="secondary-button" @click="sellDialog = false">取消</button><PrimaryButton label="保存出售" :loading="saving" @click="saveSale" /></div></template>
+
+        <div class="status-option-list" role="radiogroup" aria-label="选择新状态">
+          <button
+            v-for="item in statusOptions"
+            :key="item.value"
+            type="button"
+            class="status-option-card"
+            :class="{ active: nextStatus === item.value }"
+            @click="nextStatus = item.value"
+          >
+            <span class="status-dot" :class="item.tone" />
+            <div class="status-option-copy">
+              <strong>{{ item.value }}</strong>
+              <small>{{ item.desc }}</small>
+            </div>
+            <span class="status-check">{{ nextStatus === item.value ? '✓' : '' }}</span>
+          </button>
+        </div>
+      </div>
+      <template #footer>
+        <div class="dialog-footer-actions">
+          <button type="button" class="dl-btn-cancel" @click="statusDialog = false">取消</button>
+          <button type="button" class="dl-btn-save" :disabled="saving" @click="saveStatus">
+            {{ saving ? '保存中…' : '确认变更' }}
+          </button>
+        </div>
+      </template>
     </el-dialog>
 
-    <el-dialog v-model="attachmentDialog.visible" :title="attachmentDialog.title" width="760px" @closed="resetAttachmentDialog">
-      <div v-if="attachmentDialog.items.length" class="attachment-viewer">
+    <!-- 添加 / 编辑购买记录弹窗 -->
+    <el-dialog v-model="purchaseDialog" :title="purchase.id ? '编辑购买记录' : '添加购买记录'" width="min(740px, calc(100vw - 24px))" class="dl-dialog" align-center>
+      <el-form label-position="top" class="dialog-form modal-stack">
+        <div class="dl-modal-card">
+          <div class="modal-card-head">
+            <span class="dl-step-badge">01</span>
+            <strong>交易基础信息</strong>
+            <div class="seg-toggle" role="radiogroup" aria-label="购买类型">
+              <button type="button" :class="{ active: purchase.type === 'PRIMARY' }" @click="purchase.type = 'PRIMARY'">主商品</button>
+              <button type="button" :class="{ active: purchase.type === 'ACCESSORY' }" @click="purchase.type = 'ACCESSORY'">配件</button>
+              <button type="button" :class="{ active: purchase.type === 'SERVICE' }" @click="purchase.type = 'SERVICE'">服务</button>
+            </div>
+          </div>
+
+          <div class="dialog-grid">
+            <el-form-item label="名称">
+              <el-input v-model="purchase.name" :placeholder="purchase.type === 'PRIMARY' ? asset?.name : '配件或服务名称'" :disabled="purchase.type === 'PRIMARY'" />
+            </el-form-item>
+            <el-form-item label="购买日期">
+              <el-date-picker v-model="purchase.purchaseDate" value-format="YYYY-MM-DD" placeholder="请选择购买日期" :shortcuts="dateShortcuts" />
+            </el-form-item>
+            <el-form-item label="平台">
+              <el-select v-model="purchase.platformId" clearable placeholder="请选择平台">
+                <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="卖家 / 店铺">
+              <el-input v-model="purchase.seller" placeholder="选填，如官方旗舰店" />
+            </el-form-item>
+          </div>
+          <el-form-item label="商品链接" style="margin-bottom: 0">
+            <el-input v-model="purchase.productLink" placeholder="https:// 订单页或商品链接（选填）" />
+          </el-form-item>
+        </div>
+
+        <div class="dl-modal-card">
+          <div class="modal-card-head">
+            <span class="dl-step-badge">02</span>
+            <strong>金额与质保</strong>
+          </div>
+
+          <div class="dialog-grid-3">
+            <el-form-item label="金额" :style="purchase.type === 'ACCESSORY' ? 'margin-bottom:0' : ''">
+              <div class="dl-unit-input">
+                <span class="unit-affix">¥</span>
+                <el-input-number v-model="purchase.price" :min="0" :precision="2" :controls="false" placeholder="0.00" />
+              </div>
+            </el-form-item>
+            <el-form-item label="运费" :style="purchase.type === 'ACCESSORY' ? 'margin-bottom:0' : ''">
+              <div class="dl-unit-input">
+                <span class="unit-affix">¥</span>
+                <el-input-number v-model="purchase.shippingCost" :min="0" :precision="2" :controls="false" placeholder="0.00" />
+              </div>
+            </el-form-item>
+            <el-form-item label="数量" :style="purchase.type === 'ACCESSORY' ? 'margin-bottom:0' : ''">
+              <div class="dl-unit-input">
+                <el-input-number v-model="purchase.quantity" :min="1" :precision="0" :controls="false" placeholder="1" />
+                <span class="unit-affix">件</span>
+              </div>
+            </el-form-item>
+          </div>
+
+          <div v-if="purchase.type !== 'ACCESSORY'" class="dialog-grid">
+            <el-form-item label="质保月数" style="margin-bottom: 0">
+              <div class="dl-unit-input">
+                <el-input-number v-model="purchase.warrantyMonths" :min="0" :precision="0" :controls="false" placeholder="12" />
+                <span class="unit-affix">个月</span>
+              </div>
+            </el-form-item>
+            <el-form-item label="质保到期" style="margin-bottom: 0">
+              <el-date-picker v-model="purchase.warrantyExpireDate" value-format="YYYY-MM-DD" clearable placeholder="请选择质保到期日" :shortcuts="dateShortcuts" />
+            </el-form-item>
+          </div>
+        </div>
+
+        <div class="dl-modal-card">
+          <div class="modal-card-head">
+            <span class="dl-step-badge">03</span>
+            <strong>备注与购买凭证</strong>
+          </div>
+          <el-form-item label="备注">
+            <el-input v-model="purchase.notes" type="textarea" :rows="2" placeholder="记录订单号、优惠拆解或补充说明（选填）" />
+          </el-form-item>
+          <el-form-item label="附件" style="margin-bottom: 0">
+            <div class="attachment-editor">
+              <AttachmentDropzone compact label="上传订单或发票附件" hint="拖拽、点击或直接 Ctrl+V 粘贴截图" @files="uploadPurchaseAttachments" />
+              <span v-for="(item, index) in purchase.attachments || []" :key="`${item}-${index}`" class="attachment-chip">
+                附件 {{ index + 1 }}
+                <button type="button" @click="removeAttachment(purchase, item)">×</button>
+              </span>
+            </div>
+          </el-form-item>
+        </div>
+      </el-form>
+
+      <template #footer>
+        <div class="modal-footer-split">
+          <div class="modal-live-pill">
+            <span>本次支出合计</span>
+            <strong>{{ money(purchaseDialogTotal) }}</strong>
+          </div>
+          <div class="dialog-footer-actions">
+            <button type="button" class="dl-btn-cancel" @click="purchaseDialog = false">取消</button>
+            <button type="button" class="dl-btn-save" :disabled="saving" @click="savePurchase">
+              {{ saving ? '保存中…' : '保存记录' }}
+            </button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 出售向导 / 编辑出售记录弹窗 -->
+    <el-dialog v-model="sellDialog" :title="sale.id ? '编辑出售记录' : '出售向导'" width="min(740px, calc(100vw - 24px))" class="dl-dialog" align-center>
+      <div class="modal-stack">
+        <div class="dl-modal-banner sale-calc-banner">
+          <div class="calc-item">
+            <span>预计回血净收入</span>
+            <strong>{{ money(saleEstimatedNetIncome) }}</strong>
+          </div>
+          <div class="calc-item">
+            <span>出售金额</span>
+            <b>{{ money(sale.salePrice) }}</b>
+          </div>
+          <div class="calc-item">
+            <span>总扣费（手续费 + 运费 + 其他）</span>
+            <b>{{ money(saleEstimatedFees) }}</b>
+          </div>
+        </div>
+
+        <el-form label-position="top" class="dialog-form modal-stack">
+          <div class="dl-modal-card">
+            <div class="modal-card-head">
+              <span class="dl-step-badge">01</span>
+              <strong>出售对象与成交渠道</strong>
+              <div class="seg-toggle" role="radiogroup" aria-label="出售范围">
+                <button type="button" :disabled="!canEditAsMain" :class="{ active: sale.saleScope === 'ASSET' }" @click="canEditAsMain && (sale.saleScope = 'ASSET')">主商品</button>
+                <button type="button" :disabled="!availableAccessories.length" :class="{ active: sale.saleScope === 'ACCESSORY' }" @click="availableAccessories.length && (sale.saleScope = 'ACCESSORY')">配件</button>
+              </div>
+            </div>
+
+            <el-form-item v-if="sale.saleScope === 'ACCESSORY'" label="关联配件">
+              <el-select v-model="sale.purchaseId" clearable placeholder="请选择要出售的配件">
+                <el-option v-for="p in availableAccessories" :key="p.id" :label="recordName(p)" :value="p.id" />
+              </el-select>
+            </el-form-item>
+
+            <div class="dialog-grid-3">
+              <el-form-item label="出售日期" style="margin-bottom: 0">
+                <el-date-picker v-model="sale.saleDate" value-format="YYYY-MM-DD" placeholder="请选择出售日期" :shortcuts="dateShortcuts" />
+              </el-form-item>
+              <el-form-item label="出售平台" style="margin-bottom: 0">
+                <el-select v-model="sale.platformId" clearable placeholder="请选择平台">
+                  <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="买家（选填）" style="margin-bottom: 0">
+                <el-input v-model="sale.buyer" placeholder="闲鱼昵称或买家说明" />
+              </el-form-item>
+            </div>
+          </div>
+
+          <div class="dl-modal-card">
+            <div class="modal-card-head">
+              <span class="dl-step-badge">02</span>
+              <strong>成交金额与各项费用</strong>
+            </div>
+
+            <el-form-item label="出售金额">
+              <div class="dl-unit-input sale-hero-input">
+                <span class="unit-affix">¥</span>
+                <el-input-number v-model="sale.salePrice" :min="0" :precision="2" :controls="false" placeholder="0.00" />
+              </div>
+            </el-form-item>
+
+            <div class="dialog-grid-3">
+              <el-form-item label="手续费" style="margin-bottom: 0">
+                <div class="dl-unit-input">
+                  <span class="unit-affix">¥</span>
+                  <el-input-number v-model="sale.fee" :min="0" :precision="2" :controls="false" placeholder="0.00" />
+                </div>
+              </el-form-item>
+              <el-form-item label="运费" style="margin-bottom: 0">
+                <div class="dl-unit-input">
+                  <span class="unit-affix">¥</span>
+                  <el-input-number v-model="sale.shippingCost" :min="0" :precision="2" :controls="false" placeholder="0.00" />
+                </div>
+              </el-form-item>
+              <el-form-item label="其他费用" style="margin-bottom: 0">
+                <div class="dl-unit-input">
+                  <span class="unit-affix">¥</span>
+                  <el-input-number v-model="sale.otherCost" :min="0" :precision="2" :controls="false" placeholder="0.00" />
+                </div>
+              </el-form-item>
+            </div>
+          </div>
+
+          <div class="dl-modal-card">
+            <div class="modal-card-head">
+              <span class="dl-step-badge">03</span>
+              <strong>备注与成交凭证</strong>
+            </div>
+            <el-form-item label="备注">
+              <el-input v-model="sale.notes" type="textarea" :rows="2" placeholder="记录成色描述、快递单号或回款说明（选填）" />
+            </el-form-item>
+            <el-form-item label="附件" style="margin-bottom: 0">
+              <div class="attachment-editor">
+                <AttachmentDropzone compact label="上传成交或回款截图" hint="拖拽、点击或直接 Ctrl+V 粘贴截图" @files="uploadSaleAttachments" />
+                <span v-for="(item, index) in sale.attachments || []" :key="`${item}-${index}`" class="attachment-chip">
+                  附件 {{ index + 1 }}
+                  <button type="button" @click="removeAttachment(sale, item)">×</button>
+                </span>
+              </div>
+            </el-form-item>
+          </div>
+        </el-form>
+      </div>
+
+      <template #footer>
+        <div class="modal-footer-split">
+          <div class="modal-live-pill">
+            <span>预计净收入</span>
+            <strong>{{ money(saleEstimatedNetIncome) }}</strong>
+          </div>
+          <div class="dialog-footer-actions">
+            <button type="button" class="dl-btn-cancel" @click="sellDialog = false">取消</button>
+            <button type="button" class="dl-btn-save" :disabled="saving" @click="saveSale">
+              {{ saving ? '保存中…' : '保存出售' }}
+            </button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 附件查看器弹窗 -->
+    <el-dialog v-model="attachmentDialog.visible" :title="attachmentDialog.title" width="min(780px, calc(100vw - 24px))" class="dl-dialog" align-center @closed="resetAttachmentDialog">
+      <div v-if="attachmentDialog.items.length" class="dl-modal-card attachment-viewer">
         <aside class="attachment-list">
           <button
             v-for="(item, index) in attachmentDialog.items"
@@ -455,7 +662,7 @@
           <div v-else class="inline-empty">暂无可预览附件</div>
         </div>
       </div>
-      <div v-else class="inline-empty">暂无附件</div>
+      <div v-else class="dl-modal-card inline-empty">暂无附件</div>
     </el-dialog>
   </div>
 </template>
@@ -479,7 +686,6 @@ import { uploadFile } from '@/api/files'
 import { fetchCategories, fetchPlatforms } from '@/api/settings'
 import type { AssetDetail, AssetStatus, CategoryNode, PlatformItem, PurchaseRecord, SaleRecord, TagItem } from '@/types'
 import { useWorkspaceStore } from '@/stores/workspace'
-import PrimaryButton from '@/components/PrimaryButton.vue'
 import AsyncState from '@/components/AsyncState.vue'
 import AttachmentDropzone from '@/components/AttachmentDropzone.vue'
 import AssetPredecessorSummary from '@/components/AssetPredecessorSummary.vue'
@@ -517,7 +723,13 @@ function openRecordPrice() { priceHistoryPanel.value?.openCreate() }
 
 const purchaseDialog = ref(false)
 const sellDialog = ref(false)
-const statuses: AssetStatus[] = ['使用中', '已闲置', '待出售', '已出售', '已丢弃']
+const statusOptions: Array<{ value: AssetStatus; tone: string; desc: string }> = [
+  { value: '使用中', tone: 'tone-active', desc: '正常服役使用中，持续累计使用天数与日均成本' },
+  { value: '已闲置', tone: 'tone-idle', desc: '暂时收纳闲置，仍在库中保留资产记录' },
+  { value: '待出售', tone: 'tone-warn', desc: '计划回血转手，可通过出售向导登记成交' },
+  { value: '已出售', tone: 'tone-sold', desc: '已完成转手，建议同时补齐出售成交明细' },
+  { value: '已丢弃', tone: 'tone-discarded', desc: '报废或遗失；变更后将清理关联出售记录' }
+]
 const nextStatus = ref<AssetStatus>('使用中')
 const today = () => new Date().toISOString().slice(0, 10)
 const dateShortcuts = [{ text: '今天', value: () => new Date() }]
@@ -527,6 +739,9 @@ const purchase = reactive<EditablePurchase>(blankPurchase())
 const sale = reactive<EditableSale>(blankSale())
 const editingSaleScope = ref<'ASSET' | 'ACCESSORY'>()
 const editingSalePurchaseId = ref<number>()
+const purchaseDialogTotal = computed(() => safeNumber(purchase.price) + safeNumber(purchase.shippingCost))
+const saleEstimatedFees = computed(() => safeNumber(sale.fee) + safeNumber(sale.shippingCost) + safeNumber(sale.otherCost))
+const saleEstimatedNetIncome = computed(() => safeNumber(sale.salePrice) - saleEstimatedFees.value)
 
 const primaryPurchase = computed(() => primaryPurchaseRecord(asset.value?.purchases))
 const displayPurchaseDate = computed(() => asset.value?.purchaseDate || primaryPurchase.value?.purchaseDate || '未填写')
@@ -1712,20 +1927,188 @@ onMounted(load)
 .dialog-form :deep(.el-select) {
   width: 100%;
 }
+.modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.banner-copy > span {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+}
+.banner-copy > small {
+  font-size: 11.5px;
+  color: #9ba196;
+}
+.status-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.status-option-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid #e4e8df;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.status-option-card:hover {
+  border-color: #c7d1bd;
+  background: #fbfcf9;
+}
+.status-option-card.active {
+  border-color: var(--dl-black);
+  background: #f6fce9;
+  box-shadow: 0 0 0 1px var(--dl-black);
+}
+.status-option-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.status-option-copy strong {
+  font-size: 13px;
+  color: var(--dl-text);
+}
+.status-option-copy small {
+  font-size: 11px;
+  color: var(--dl-muted);
+  line-height: 1.45;
+}
+.status-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid #d5dcd0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--dl-lime);
+  flex: none;
+}
+.status-option-card.active .status-check {
+  background: var(--dl-black);
+  border-color: var(--dl-black);
+}
+
+.modal-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #f0f2ec;
+  flex-wrap: wrap;
+}
+.modal-card-head strong {
+  font-size: 14px;
+  color: var(--dl-text);
+}
+.seg-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: #eef0eb;
+  gap: 2px;
+}
+.seg-toggle button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dl-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.seg-toggle button.active {
+  background: var(--dl-black);
+  color: var(--dl-lime);
+}
+.seg-toggle button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.dialog-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 14px;
+}
+.sale-calc-banner {
+  display: grid;
+  grid-template-columns: 1.2fr 0.9fr 1.1fr;
+  gap: 12px;
+}
+.calc-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.calc-item span {
+  font-size: 10.5px;
+  color: #9ba196;
+}
+.calc-item strong {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.calc-item b {
+  font-size: 15px;
+  color: #fff;
+}
+.sale-hero-input {
+  height: 44px;
+}
+.sale-hero-input :deep(.el-input__inner) {
+  font-size: 18px;
+  font-weight: 800;
+}
+.modal-footer-split {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.modal-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--dl-black);
+  color: #fff;
+  font-size: 11.5px;
+}
+.modal-live-pill span {
+  color: #9ba196;
+}
+.modal-live-pill strong {
+  color: var(--dl-lime);
+  font-size: 13.5px;
+}
 .dialog-footer-actions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-}
-.dialog-footer-actions :deep(button) {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  box-sizing: border-box;
-  min-width: 94px;
-  height: 36px;
-  padding: 0 14px;
-  font-size: 12px;
 }
 .attachment-editor {
   display: flex;
@@ -1839,6 +2222,8 @@ onMounted(load)
   .hero-kpi-strip,
   .meta-grid-4,
   .dialog-grid,
+  .dialog-grid-3,
+  .sale-calc-banner,
   .attachment-viewer {
     grid-template-columns: 1fr;
   }

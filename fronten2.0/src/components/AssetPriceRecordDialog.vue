@@ -2,115 +2,133 @@
   <el-dialog
     :model-value="modelValue"
     :title="isEdit ? '编辑历史价格' : '记录历史价格'"
-    width="min(600px, calc(100vw - 24px))"
-    class="price-record-dialog"
+    width="min(620px, calc(100vw - 24px))"
+    class="dl-dialog price-record-dialog"
+    align-center
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <p class="dialog-subtitle">
-      <strong>{{ assetName }}</strong>
-      <span v-if="hasBaseline">
-        · 主商品购入价 {{ formatMoney(baselinePrice!) }}
-        <template v-if="baselineDate">（{{ baselineDate }}）</template>
-      </span>
-      <span v-else>· 尚未录入主商品购入价</span>
-    </p>
-
-    <el-form label-position="top" class="dialog-form price-dialog-form">
-      <el-form-item label="观测价格（元）" required>
-        <el-input-number
-          v-model="form.price"
-          :min="0"
-          :precision="2"
-          :controls="false"
-          placeholder="请输入最新看到的价格"
-          class="price-number-input"
-        />
-        <div v-if="diffInfo" class="live-diff-banner" :class="diffInfo.tone">
-          <span>{{ diffInfo.text }}</span>
-          <span v-if="isNewLowest" class="lowest-pill">刷新历史最低</span>
-        </div>
-      </el-form-item>
-
-      <div class="dialog-grid">
-        <el-form-item label="发现日期" required>
-          <el-date-picker
-            v-model="form.observedDate"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="请选择发现日期"
-            :shortcuts="dateShortcuts"
-          />
-          <small v-if="isEarlierThanPurchase" class="early-date-hint">
-            该日期早于购入日（{{ baselineDate }}），将作为购入前行情保存
-          </small>
-        </el-form-item>
-
-        <el-form-item label="发现平台">
-          <el-select
-            v-model="platformValue"
-            clearable
-            filterable
-            allow-create
-            default-first-option
-            placeholder="选择平台或直接输入"
-          >
-            <el-option
-              v-for="item in platforms"
-              :key="item.id"
-              :label="item.name"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-      </div>
-
-      <el-form-item label="相关链接地址">
-        <el-input
-          v-model.trim="form.productLink"
-          clearable
-          placeholder="商品页、大促活动页或比价帖链接（选填）"
-        />
-      </el-form-item>
-
-      <el-form-item label="相关截图">
-        <div class="screenshot-editor">
-          <AttachmentDropzone
-            compact
-            accept="image/*"
-            label="上传降价截图"
-            hint="拖拽图片、点击选择，或直接 Ctrl+V 粘贴截屏"
-            :disabled="uploading"
-            @files="uploadScreenshots"
-          />
-          <div v-if="form.attachments.length" class="screenshot-thumbs">
-            <div
-              v-for="(url, index) in form.attachments"
-              :key="`${url}-${index}`"
-              class="screenshot-chip"
-            >
-              <img :src="url" :alt="`截图 ${index + 1}`" />
-              <span>截图 {{ index + 1 }}</span>
-              <button type="button" aria-label="移除截图" @click="removeScreenshot(index)">×</button>
-            </div>
+    <div class="price-modal-stack">
+      <!-- Obsidian Baseline Banner -->
+      <div class="dl-modal-banner">
+        <div class="banner-left">
+          <span class="banner-eyebrow">{{ assetName }}</span>
+          <div class="banner-main">
+            <template v-if="hasBaseline">
+              <span>购入基准价</span>
+              <strong>{{ formatMoney(baselinePrice!) }}</strong>
+              <small v-if="baselineDate">{{ baselineDate }}</small>
+            </template>
+            <span v-else>尚未录入主商品购入价</span>
           </div>
         </div>
-      </el-form-item>
+        <span v-if="isNewLowest" class="lowest-pill">刷新史低</span>
+      </div>
 
-      <el-form-item label="备注">
-        <el-input
-          v-model="form.notes"
-          type="textarea"
-          :rows="2"
-          placeholder="例如：百亿补贴叠满减券、国补85折、闲鱼99新行情…"
-        />
-      </el-form-item>
-    </el-form>
+      <el-form label-position="top" class="dialog-form price-dialog-form">
+        <div class="dl-modal-card">
+          <el-form-item label="观测价格（元）" required>
+            <div class="dl-unit-input price-hero-input">
+              <span class="unit-affix">¥</span>
+              <el-input-number
+                v-model="form.price"
+                :min="0"
+                :precision="2"
+                :controls="false"
+                placeholder="请输入最新看到的价格"
+              />
+            </div>
+            <div v-if="diffInfo" class="live-diff-banner" :class="diffInfo.tone">
+              <span>{{ diffInfo.text }}</span>
+              <span v-if="isNewLowest" class="lowest-badge">历史最低</span>
+            </div>
+          </el-form-item>
+
+          <div class="dialog-grid">
+            <el-form-item label="发现日期" required>
+              <el-date-picker
+                v-model="form.observedDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="请选择发现日期"
+                :shortcuts="dateShortcuts"
+              />
+              <small v-if="isEarlierThanPurchase" class="early-date-hint">
+                早于购入日（{{ baselineDate }}），将作为购入前行情保存
+              </small>
+            </el-form-item>
+
+            <el-form-item label="发现平台">
+              <el-select
+                v-model="platformValue"
+                clearable
+                filterable
+                allow-create
+                default-first-option
+                placeholder="选择平台或直接输入"
+              >
+                <el-option
+                  v-for="item in platforms"
+                  :key="item.id"
+                  :label="item.name"
+                  :value="item.id"
+                />
+              </el-select>
+            </el-form-item>
+          </div>
+
+          <el-form-item label="相关链接地址" style="margin-bottom: 0">
+            <el-input
+              v-model.trim="form.productLink"
+              clearable
+              placeholder="商品页、大促活动页或比价帖链接（选填）"
+            />
+          </el-form-item>
+        </div>
+
+        <div class="dl-modal-card">
+          <el-form-item label="相关截图">
+            <div class="screenshot-editor">
+              <AttachmentDropzone
+                compact
+                accept="image/*"
+                label="上传降价截图"
+                hint="拖拽图片、点击选择，或直接 Ctrl+V 粘贴截屏"
+                :disabled="uploading"
+                @files="uploadScreenshots"
+              />
+              <div v-if="form.attachments.length" class="screenshot-thumbs">
+                <div
+                  v-for="(url, index) in form.attachments"
+                  :key="`${url}-${index}`"
+                  class="screenshot-chip"
+                >
+                  <img :src="url" :alt="`截图 ${index + 1}`" />
+                  <span>截图 {{ index + 1 }}</span>
+                  <button type="button" aria-label="移除截图" @click="removeScreenshot(index)">×</button>
+                </div>
+              </div>
+            </div>
+          </el-form-item>
+
+          <el-form-item label="备注" style="margin-bottom: 0">
+            <el-input
+              v-model="form.notes"
+              type="textarea"
+              :rows="2"
+              placeholder="例如：百亿补贴叠满减券、国补 85 折、闲鱼 99 新行情…"
+            />
+          </el-form-item>
+        </div>
+      </el-form>
+    </div>
 
     <template #footer>
       <div class="dialog-footer-actions">
-        <button type="button" class="secondary-button" @click="close">取消</button>
-        <PrimaryButton :label="isEdit ? '保存修改' : '保存记录'" :loading="saving" @click="submit" />
+        <button type="button" class="dl-btn-cancel" @click="close">取消</button>
+        <button type="button" class="dl-btn-save" :disabled="saving" @click="submit">
+          {{ saving ? '保存中…' : isEdit ? '保存修改' : '保存记录' }}
+        </button>
       </div>
     </template>
   </el-dialog>
@@ -122,7 +140,6 @@ import { ElMessage } from 'element-plus'
 import { createAssetPriceHistory, updateAssetPriceHistory } from '@/api/assets'
 import { uploadFile } from '@/api/files'
 import AttachmentDropzone from '@/components/AttachmentDropzone.vue'
-import PrimaryButton from '@/components/PrimaryButton.vue'
 import type {
   AssetPriceHistoryPayload,
   AssetPriceHistoryRecord,
@@ -173,7 +190,7 @@ const isEdit = computed(() => Boolean(props.record?.id))
 const hasBaseline = computed(() => props.baselinePrice !== null && props.baselinePrice !== undefined && Number.isFinite(Number(props.baselinePrice)))
 
 const formatMoney = (value: number) =>
-  `¥${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
+  `¥ ${Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 const diffInfo = computed(() => {
   if (!hasBaseline.value || form.price === undefined || form.price === null) return null
@@ -184,12 +201,12 @@ const diffInfo = computed(() => {
   const rate = base > 0 ? (diff / base) * 100 : null
   const rateText = rate === null ? '' : `（${diff > 0 ? '+' : ''}${rate.toFixed(1)}%）`
   if (diff < 0) {
-    return { tone: 'drop', text: `较购入价 ${formatMoney(base)} 下降 ${formatMoney(Math.abs(diff))}${rateText}` }
+    return { tone: 'drop', text: `较购入价下降 ${formatMoney(Math.abs(diff))}${rateText}` }
   }
   if (diff > 0) {
-    return { tone: 'rise', text: `较购入价 ${formatMoney(base)} 上涨 ${formatMoney(diff)}${rateText}` }
+    return { tone: 'rise', text: `较购入价上涨 ${formatMoney(diff)}${rateText}` }
   }
-  return { tone: 'flat', text: `与主商品购入价 ${formatMoney(base)} 持平` }
+  return { tone: 'flat', text: `与主商品购入价持平` }
 })
 
 const isNewLowest = computed(() => {
@@ -307,32 +324,74 @@ async function submit() {
 </script>
 
 <style scoped>
-.dialog-subtitle {
-  margin: -6px 0 16px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: #f5f7f2;
-  color: var(--dl-text-secondary);
+.price-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.banner-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.banner-eyebrow {
+  font-size: 11px;
+  color: #9ba196;
+}
+.banner-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
   font-size: 12px;
-  line-height: 1.5;
+  color: #d6dbd1;
 }
-.dialog-subtitle strong {
-  color: var(--dl-text);
+.banner-main strong {
+  font-size: 18px;
+  letter-spacing: -0.02em;
 }
-.price-dialog-form :deep(.el-input-number),
+.banner-main small {
+  color: #8b9286;
+  font-size: 11px;
+}
+.lowest-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--dl-lime);
+  color: var(--dl-black);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.price-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.price-dialog-form :deep(.el-form-item) {
+  margin-bottom: 14px;
+}
 .price-dialog-form :deep(.el-date-editor),
 .price-dialog-form :deep(.el-select) {
   width: 100%;
 }
-.price-number-input :deep(.el-input__inner) {
-  text-align: left;
-  font-size: 18px;
+.price-hero-input {
+  height: 46px;
+}
+.price-hero-input :deep(.el-input__inner) {
+  font-size: 19px;
   font-weight: 800;
 }
+.dialog-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+}
+
 .live-diff-banner {
   width: 100%;
   margin-top: 8px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border-radius: 12px;
   font-size: 12px;
   font-weight: 600;
@@ -340,27 +399,15 @@ async function submit() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
 }
-.live-diff-banner.drop {
-  background: #e8f7ef;
-  color: #1b7a50;
-}
-.live-diff-banner.rise {
-  background: #fdeee9;
-  color: #b9442e;
-}
-.live-diff-banner.flat {
-  background: #eff1ec;
-  color: #555c52;
-}
-.lowest-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
+.live-diff-banner.drop { background: #e7f7ee; color: #1b7a50; }
+.live-diff-banner.rise { background: #fdeee9; color: #b9442e; }
+.live-diff-banner.flat { background: #eff1ec; color: #555c52; }
+.lowest-badge {
+  padding: 2px 8px;
   border-radius: 999px;
-  background: #26351f;
-  color: #dfff9b;
+  background: var(--dl-black);
+  color: var(--dl-lime);
   font-size: 10px;
   font-weight: 700;
 }
@@ -371,6 +418,7 @@ async function submit() {
   font-size: 11px;
   line-height: 1.4;
 }
+
 .screenshot-editor {
   width: 100%;
   display: flex;
@@ -388,7 +436,7 @@ async function submit() {
   gap: 7px;
   padding: 4px 8px 4px 5px;
   border-radius: 10px;
-  background: #f1f4ec;
+  background: #f4f6f1;
   border: 1px solid #e1e6db;
   font-size: 11px;
   font-weight: 600;
@@ -410,16 +458,13 @@ async function submit() {
   cursor: pointer;
   line-height: 1;
 }
+
 .dialog-footer-actions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
 }
-.dialog-footer-actions :deep(button) {
-  min-width: 96px;
-  height: 38px;
-  font-size: 12px;
-}
+
 @media (max-width: 640px) {
   .dialog-grid {
     grid-template-columns: 1fr;
