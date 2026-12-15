@@ -11,7 +11,7 @@
           <el-form-item label="状态"><el-select v-model="form.status"><el-option v-for="s in statuses" :key="s" :label="s" :value="s" /></el-select></el-form-item>
           <el-form-item label="标签"><el-select v-model="form.tagIds" multiple filterable clearable collapse-tags :max-collapse-tags="3" placeholder="选择标签（可多选）"><el-option v-for="tag in flatTags" :key="tag.id" :label="tag.name" :value="tag.id" /></el-select></el-form-item>
         </div>
-        <el-form-item label="配置规格（选填）"><el-input v-model="form.specifications" type="textarea" :rows="4" placeholder="例如：CPU、内存、存储容量、屏幕等，可自由填写" /></el-form-item>
+        <el-form-item label="配置规格（参数列表，选填）"><SpecListEditor v-model="specItems" /></el-form-item>
         <el-form-item label="上代产品（选填）"><AssetPredecessorPicker v-model="form.predecessorAssetId" :category-id="form.categoryId" :exclude-asset-id="workspace.editingAsset?.id" :selected="workspace.editingAsset?.predecessorAsset" :current-purchase="primaryPurchase" @preview="previewPredecessor" /></el-form-item>
       </section>
       <section class="form-section">
@@ -32,7 +32,7 @@
           <el-form-item label="使用时间"><div class="manual-use-inputs"><label><el-input-number v-model="manualUseYears" :min="0" :precision="0" :controls="false" /><span>年</span></label><i>+</i><label><el-input-number v-model="manualUseRemainingMonths" :min="0" :max="11" :precision="0" :controls="false" /><span>个月</span></label></div><small class="field-hint">选填，按已实际使用时长记录。</small></el-form-item>
           <el-form-item label="相关链接"><div class="related-links"><div class="related-link-row purchase-link"><span>购买链接</span><el-input v-model="primaryPurchase.productLink" placeholder="选填，方便日后查看订单或商品" /></div><div v-for="(link, index) in form.relatedLinks || []" :key="index" class="related-link-row"><el-input v-model="link.url" class="related-link-url" placeholder="https://" /><div class="related-link-meta"><el-input v-model="link.description" placeholder="链接说明（选填）" /><button type="button" class="remove-link-button" :aria-label="`删除相关链接 ${index + 1}`" @click="removeRelatedLink(index)">×</button></div></div><button type="button" class="text-button add-link-button" @click="addRelatedLink">＋ 添加其他链接</button></div></el-form-item>
         </div>
-        <el-form-item label="备注"><el-input v-model="form.notes" type="textarea" :rows="3" placeholder="记录购买缘由、使用状态或其他需要留存的信息" /></el-form-item>
+        <el-form-item label="备注（支持 Markdown）"><MarkdownNotesEditor v-model="form.notes" /></el-form-item>
       </section>
       <section class="form-section">
         <div class="section-heading"><div><strong>附加购买记录</strong><span>可添加配件、服务等额外支出。</span></div><button type="button" class="text-button" @click="addPurchase">添加记录</button></div>
@@ -104,14 +104,17 @@ import { createAsset, updateAsset } from '@/api/assets'
 import { fetchBrands, fetchCategories, fetchImageSearchProviders, fetchPlatforms, fetchTags, testExternalApiConfig, testMtPhotosSearch } from '@/api/settings'
 import { importRemoteImage, previewRemoveBackground, uploadFile } from '@/api/files'
 import { useWorkspaceStore } from '@/stores/workspace'
-import type { AssetPayload, AssetRelatedLink, AssetStatus, BrandItem, CategoryNode, ExternalApiTestItem, ImageSearchProvider, PlatformItem, PurchaseRecord, TagNode } from '@/types'
+import type { AssetPayload, AssetRelatedLink, AssetSpecItem, AssetStatus, BrandItem, CategoryNode, ExternalApiTestItem, ImageSearchProvider, PlatformItem, PurchaseRecord, TagNode } from '@/types'
 import PrimaryButton from './PrimaryButton.vue'
 import AttachmentDropzone from './AttachmentDropzone.vue'
 import QuickBrandSelect from './QuickBrandSelect.vue'
 import QuickCategorySelect from './QuickCategorySelect.vue'
 import AssetPredecessorPicker from './AssetPredecessorPicker.vue'
 import AssetPreviewDialog from './AssetPreviewDialog.vue'
+import SpecListEditor from './SpecListEditor.vue'
+import MarkdownNotesEditor from './MarkdownNotesEditor.vue'
 import { primaryPurchaseRecord } from '@/utils/predecessor'
+import { formatSpecItems, parseSpecItems } from '@/utils/specifications'
 
 type AssetForm = Omit<AssetPayload, 'purchases'> & { purchases: PurchaseRecord[] }
 const workspace = useWorkspaceStore(); const formRef = ref<FormInstance>(); const saving = ref(false); const uploading = ref(false)
@@ -120,6 +123,7 @@ const dateShortcuts = [{ text: '今天', value: () => new Date() }]
 const blankPurchase = (): PurchaseRecord => ({ type: 'PRIMARY', price: 0, shippingCost: 0, quantity: 1, purchaseDate: new Date().toISOString().slice(0, 10), warrantyMonths: 12, attachments: [] })
 const blank = (): AssetForm => ({ name: '', categoryId: undefined as unknown as number, status: '使用中', predecessorAssetId: null, tagIds: [], relatedLinks: [], purchases: [blankPurchase()] })
 const form = reactive<AssetForm>(blank())
+const specItems = ref<AssetSpecItem[]>([])
 const imageSearchOpen=ref(false),imageSearching=ref(false),imageSearched=ref(false),imageSelecting=ref(false),imageQuery=ref(''),imageProvider=ref(''),imageResults=ref<ExternalApiTestItem[]>([]),enabledImageProviders=ref<ImageSearchProvider[]>([])
 const imageSearchMode=ref<'KEYWORD'|'CLIP'>('CLIP'),imageSearchPage=ref(1),imageSearchTotalPages=ref(1),imageSearchTotalCount=ref(0)
 const coverPreviewOpen=ref(false)
@@ -165,7 +169,16 @@ function editorValues(): AssetForm {
     purchases: normalizePurchases(workspace.editingAsset.purchases)
   }
 }
-watch(() => workspace.assetEditorOpen, open => { if (open) replaceForm(editorValues()); else predecessorPreviewOpen.value = false })
+watch(() => workspace.assetEditorOpen, open => {
+  if (open) {
+    replaceForm(editorValues())
+    specItems.value = workspace.editingAsset
+      ? parseSpecItems(workspace.editingAsset.specifications, workspace.editingAsset.specItems)
+      : []
+  } else {
+    predecessorPreviewOpen.value = false
+  }
+})
 function fillBlankNameFromBrandAndModel(){if(form.name.trim())return;const brand=brands.value.find(item=>item.id===form.brandId)?.name?.trim();const model=form.model?.trim();if(brand&&model)form.name=`${brand}-${model}`}
 watch([()=>form.brandId,()=>form.model,brands],fillBlankNameFromBrandAndModel)
 // 后端会以主商品购买记录的日期回写物品购买日期，两个字段必须始终保持一致。
@@ -212,15 +225,19 @@ async function openRemoveBgPreview(){if(!form.coverImageUrl)return;removeBgLoadi
 async function applyRemoveBgPreview(){if(!removeBgPreviewFile.value)return;removeBgApplying.value=true;try{form.coverImageUrl=(await uploadFile(removeBgPreviewFile.value)).url;removeBgPreviewOpen.value=false;ElMessage.success('抠图结果已替换为当前封面')}catch(error){ElMessage.error((error as Error).message)}finally{removeBgApplying.value=false}}
 function handlePreviewImageError(){ElMessage.error('抠图预览格式无法显示，请检查 remove.bg 服务配置')}
 function discardRemoveBgPreview(){if(removeBgPreviewUrl.value)URL.revokeObjectURL(removeBgPreviewUrl.value);removeBgPreviewUrl.value='';removeBgPreviewFile.value=undefined}
-const reset = () => { discardRemoveBgPreview(); imageSearchOpen.value=false; coverPreviewOpen.value=false; attachmentPreviewOpen.value=false; attachmentPreviewIndex.value=0; removeBgPreviewOpen.value=false; formRef.value?.resetFields(); replaceForm(blank()) }
+const reset = () => { discardRemoveBgPreview(); imageSearchOpen.value=false; coverPreviewOpen.value=false; attachmentPreviewOpen.value=false; attachmentPreviewIndex.value=0; removeBgPreviewOpen.value=false; specItems.value=[]; formRef.value?.resetFields(); replaceForm(blank()) }
 function buildAssetPayload(): AssetPayload {
+  const cleanedSpecs = specItems.value
+    .map(item => ({ label: (item.label || '').trim(), value: (item.value || '').trim() }))
+    .filter(item => item.value.length > 0)
   return {
     name: form.name.trim(),
     categoryId: form.categoryId,
     brandId: form.brandId || undefined,
     model: form.model?.trim() || undefined,
     serialNo: form.serialNo?.trim() || undefined,
-    specifications: form.specifications?.trim() || '',
+    specifications: formatSpecItems(cleanedSpecs),
+    specItems: cleanedSpecs,
     predecessorAssetId: form.predecessorAssetId ?? null,
     status: form.status,
     purchaseDate: form.purchaseDate || undefined,

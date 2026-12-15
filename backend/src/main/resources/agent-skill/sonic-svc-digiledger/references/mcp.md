@@ -61,7 +61,7 @@ MCP 与 DigiLedger Skill 共用账本、统计和图库服务。
 | `search_mtphotos` | `{"query":"索尼 A7C II","mode":"CLIP","page":1}` |
 | `get_mtphotos_thumbnail` 或 `import_mtphotos_image` | `{"id":123}`（搜索结果中的照片 ID） |
 | `upload_image` | `{"content_base64":"<文件的 Base64 内容>"}`，最多 4 MiB，格式为 PNG、JPEG、WebP 或 GIF |
-| `update_asset` | `{"id":42,"patch":{"coverImageUrl":"<上传或导入返回的 objectKey>"}}` |
+| `update_asset` | `{"id":42,"patch":{"coverImageUrl":"<objectKey>","specItems":[{"label":"机身颜色","value":"银色"}],"notes":"- 实付 `¥2,209.15`"}}` |
 
 写请求超时后，先查询实际状态再决定是否重试。MT Photos 搜索和导入使用系统设置中已启用的图库。查到的照片 ID 用于预览或导入选中缩略图。仅上传时返回 `objectKey`，设封面才再次调用物品编辑工具。
 

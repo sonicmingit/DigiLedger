@@ -4,8 +4,11 @@
   --dl-bg-alt: #eef0eb; --dl-bg: #f5f6f3; --dl-success: #29c477; --dl-warning: #f5a623;
   --dl-danger: #d94b4b; --dl-radius-sm: 12px; --dl-radius-md: 20px; --dl-radius-lg: 28px;
   --dl-radius-full: 999px; --dl-shadow: 0 8px 24px rgba(0, 0, 0, .05);
-  font-family: "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif; color: var(--dl-text);
-  font-synthesis: none; background: var(--dl-bg);
+  --dl-font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --dl-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--dl-font-sans); color: var(--dl-text);
+  font-synthesis: none; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  font-variant-numeric: tabular-nums; background: var(--dl-bg);
 }
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; min-height: 100%; background: var(--dl-bg); }

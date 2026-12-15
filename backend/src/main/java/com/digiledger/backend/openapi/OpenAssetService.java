@@ -16,7 +16,7 @@ import java.util.Set;
 @Service
 public class OpenAssetService {
     static final Set<String> FIELDS = Set.of("name", "categoryId", "brandId", "brand", "model", "serialNo",
-            "specifications", "predecessorAssetId", "status", "purchaseDate", "retiredDate", "coverImageUrl", "relatedLinks",
+            "specifications", "specItems", "predecessorAssetId", "status", "purchaseDate", "retiredDate", "coverImageUrl", "relatedLinks",
             "manualUseMonths", "notes", "tagIds");
     private final AssetService assets;
     private final AssetMapper mapper;
@@ -42,6 +42,9 @@ public class OpenAssetService {
         merged.set("relatedLinks", json.valueToTree(detail.relatedLinks()));
         merged.set("tagIds", json.valueToTree(detail.tags().stream().map(tag -> tag.id()).toList()));
         patch.fields().forEachRemaining(entry -> merged.set(entry.getKey(), entry.getValue()));
+        if (patch.has("specItems") && !patch.has("specifications")) {
+            merged.remove("specifications");
+        }
         AssetCreateRequest request = json.convertValue(merged, AssetCreateRequest.class);
         var violations = validator.validate(request);
         if (!violations.isEmpty()) throw new ConstraintViolationException(violations);

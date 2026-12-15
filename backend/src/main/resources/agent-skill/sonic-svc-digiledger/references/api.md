@@ -79,7 +79,8 @@ python3 scripts/digiledger.py list --keyword 相机
 | brandId / brand | integer / string | 可选，字典品牌 ID / 自定义品牌名称（最多 100 字） |
 | model / serialNo | string | 可选，各最多 200 字 |
 | predecessorAssetId | integer | 可选，正整数，关联上代物品；编辑时 null 解除关联 |
-| specifications / notes | string | 可选，配置规格 / 备注 |
+| specItems | array | 可选，推荐的结构化配置规格列表，最多 50 项 `{label?, value}`；传入时优先于 `specifications` 并同步格式化保存 |
+| specifications / notes | string | 可选，`specifications` 为兼容旧版的纯文本规格（推荐每行 `参数名：参数值`）；`notes` 为物品备注，支持 Markdown 语法 |
 | purchaseDate / retiredDate | string | 可选，YYYY-MM-DD；退役日期不得早于购买日期 |
 | coverImageUrl | string | 可选，最多 500 字；现有封面地址或对象存储 key |
 | relatedLinks | array | 可选，最多 20 条 `{url,description}`；url 必填最多 2000 字，description 最多 200 字 |
@@ -100,7 +101,11 @@ python3 scripts/digiledger.py list --keyword 相机
   "brand": "索尼",
   "model": "ILCE-7CM2",
   "status": "使用中",
-  "specifications": "银色机身",
+  "specItems": [
+    {"label": "机身颜色", "value": "银色"},
+    {"label": "传感器", "value": "约 3300 万像素全画幅 Exmor R CMOS"}
+  ],
+  "notes": "#### 购入说明\n- 官方渠道首发购入，含机身与原装电池\n> 实付 `¥12,999.00`",
   "purchases": [{"type":"PRIMARY","price":12999,"purchaseDate":"2026-10-09","quantity":1}]
 }
 ```
@@ -112,7 +117,7 @@ python3 scripts/digiledger.py list --keyword 相机
 `PATCH /assets/42`，例如 `{"notes":"放在书房","serialNo":"ABC123"}`。
 
 只提交要改的字段；允许新增表中的主档字段，但不允许 `purchases`、`id`、成本或出售记录等字段。未知字段报错。
-未提交字段、标签、链接和购买记录均保留；显式 `null` 清空可空字段，`tagIds: []` 和 `relatedLinks: []` 清空相应集合；必填字段不能清空。
+未提交字段、标签、链接和购买记录均保留；显式 `null` 清空可空字段，`tagIds: []`、`relatedLinks: []` 和 `specItems: []` 清空相应集合；必填字段不能清空。
 继承系统状态规则：将状态设为“已丢弃”会清理出售记录；此操作应由用户明确要求。
 存在主购记录时购买日期以主购记录为准。编辑后 GET 详情核验。
 
