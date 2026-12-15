@@ -5,10 +5,12 @@ import com.digiledger.backend.mapper.*;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
 import com.digiledger.backend.model.dto.asset.AssetSellRequest;
 import com.digiledger.backend.model.dto.asset.PurchaseRequest;
+import com.digiledger.backend.model.dto.asset.SaleDTO;
 import com.digiledger.backend.model.entity.Sale;
 import com.digiledger.backend.model.entity.DeviceAsset;
 import com.digiledger.backend.model.entity.DictCategory;
 import com.digiledger.backend.model.entity.Purchase;
+import com.digiledger.backend.model.enums.SaleScope;
 import com.digiledger.backend.service.impl.AssetServiceImpl;
 import com.digiledger.backend.util.StoragePathHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -190,6 +192,126 @@ class AssetServiceImplTest {
         assertEquals(9L, updated.getValue().getId());
         assertNull(updated.getValue().getWarrantyMonths());
         verify(purchases, never()).delete(anyLong());
+    }
+
+    @Test
+    void calculatesMainSaleLossFromPrimaryPurchaseOnly() {
+        AssetMapper assets = mock(AssetMapper.class);
+        PurchaseMapper purchases = mock(PurchaseMapper.class);
+        SaleMapper sales = mock(SaleMapper.class);
+        DeviceAsset asset = new DeviceAsset();
+        asset.setId(10L);
+        asset.setStatus("已出售");
+        asset.setPurchaseDate(LocalDate.of(2026, 9, 25));
+
+        Purchase primary = new Purchase();
+        primary.setId(101L);
+        primary.setAssetId(10L);
+        primary.setType("PRIMARY");
+        primary.setPrice(new BigDecimal("1616.88"));
+        primary.setShippingCost(BigDecimal.ZERO);
+        primary.setPurchaseDate(LocalDate.of(2026, 9, 25));
+
+        Purchase accessory = new Purchase();
+        accessory.setId(102L);
+        accessory.setAssetId(10L);
+        accessory.setType("ACCESSORY");
+        accessory.setName("3D打印钛表带");
+        accessory.setPrice(new BigDecimal("399.00"));
+        accessory.setShippingCost(BigDecimal.ZERO);
+        accessory.setPurchaseDate(LocalDate.of(2026, 10, 1));
+
+        Purchase serviceRecord = new Purchase();
+        serviceRecord.setId(103L);
+        serviceRecord.setAssetId(10L);
+        serviceRecord.setType("SERVICE");
+        serviceRecord.setName("延保服务");
+        serviceRecord.setPrice(new BigDecimal("120.00"));
+        serviceRecord.setShippingCost(BigDecimal.ZERO);
+        serviceRecord.setPurchaseDate(LocalDate.of(2026, 9, 25));
+
+        Sale mainSale = new Sale();
+        mainSale.setId(201L);
+        mainSale.setAssetId(10L);
+        mainSale.setSaleScope("ASSET");
+        mainSale.setSalePrice(new BigDecimal("695.00"));
+        mainSale.setNetIncome(new BigDecimal("695.00"));
+        mainSale.setSaleDate(LocalDate.of(2026, 12, 11));
+
+        when(assets.findById(10L)).thenReturn(asset);
+        when(purchases.findByAssetId(10L)).thenReturn(List.of(primary, accessory, serviceRecord));
+        when(sales.findByAssetId(10L)).thenReturn(List.of(mainSale));
+
+        SaleDTO saleDTO = service(assets, purchases, sales).getAssetDetail(10L).sales().get(0);
+        assertEquals(77L, saleDTO.useDays());
+        assertEquals(new BigDecimal("921.88"), saleDTO.lossAmount());
+        assertEquals(new BigDecimal("11.97"), saleDTO.dailyUsageCost());
+        assertEquals(new BigDecimal("359.17"), saleDTO.monthlyUsageCost());
+    }
+
+    @Test
+    void sellsAccessorySeparatelyAfterMainAssetIsSold() {
+        AssetMapper assets = mock(AssetMapper.class);
+        PurchaseMapper purchases = mock(PurchaseMapper.class);
+        SaleMapper sales = mock(SaleMapper.class);
+        DeviceAsset asset = new DeviceAsset();
+        asset.setId(10L);
+        asset.setStatus("已出售");
+        asset.setPurchaseDate(LocalDate.of(2026, 9, 25));
+
+        Purchase primary = new Purchase();
+        primary.setId(101L);
+        primary.setAssetId(10L);
+        primary.setType("PRIMARY");
+        primary.setPrice(new BigDecimal("1616.88"));
+        primary.setShippingCost(BigDecimal.ZERO);
+        primary.setPurchaseDate(LocalDate.of(2026, 9, 25));
+
+        Purchase accessory = new Purchase();
+        accessory.setId(102L);
+        accessory.setAssetId(10L);
+        accessory.setType("ACCESSORY");
+        accessory.setName("3D打印钛表带");
+        accessory.setPrice(new BigDecimal("399.00"));
+        accessory.setShippingCost(BigDecimal.ZERO);
+        accessory.setPurchaseDate(LocalDate.of(2026, 10, 1));
+
+        Sale mainSale = new Sale();
+        mainSale.setId(201L);
+        mainSale.setAssetId(10L);
+        mainSale.setSaleScope("ASSET");
+        mainSale.setSalePrice(new BigDecimal("695.00"));
+        mainSale.setSaleDate(LocalDate.of(2026, 12, 11));
+
+        var history = new java.util.ArrayList<Sale>();
+        history.add(mainSale);
+
+        when(assets.findByIdForUpdate(10L)).thenReturn(asset);
+        when(assets.findById(10L)).thenReturn(asset);
+        when(purchases.findById(102L)).thenReturn(accessory);
+        when(purchases.findByAssetId(10L)).thenReturn(List.of(primary, accessory));
+        when(sales.findByAssetId(10L)).thenReturn(history);
+        when(sales.insert(any())).thenAnswer(invocation -> {
+            Sale saved = invocation.getArgument(0);
+            saved.setId(202L);
+            history.add(saved);
+            return 1;
+        });
+        when(sales.findById(202L)).thenAnswer(invocation -> history.get(1));
+
+        AssetSellRequest request = new AssetSellRequest();
+        request.setSaleScope(SaleScope.ACCESSORY);
+        request.setPurchaseId(102L);
+        request.setSalePrice(new BigDecimal("200.00"));
+        request.setSaleDate(LocalDate.of(2026, 12, 11));
+
+        SaleDTO accessorySale = service(assets, purchases, sales).sellAsset(10L, request);
+        assertEquals(SaleScope.ACCESSORY, accessorySale.saleScope());
+        assertEquals(102L, accessorySale.purchaseId());
+        assertEquals(71L, accessorySale.useDays());
+        assertEquals(new BigDecimal("199.00"), accessorySale.lossAmount());
+        assertEquals(new BigDecimal("2.80"), accessorySale.dailyUsageCost());
+        assertEquals(new BigDecimal("84.08"), accessorySale.monthlyUsageCost());
     }
 
     private AssetServiceImpl service(AssetMapper assets, PurchaseMapper purchases, SaleMapper sales) {

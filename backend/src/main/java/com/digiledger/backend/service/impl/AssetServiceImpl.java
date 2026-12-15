@@ -659,19 +659,28 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
         if (purchase == null) {
             return BigDecimal.ZERO;
         }
-        return purchase.getPrice().add(Optional.ofNullable(purchase.getShippingCost()).orElse(BigDecimal.ZERO));
+        return defaultZero(purchase.getPrice()).add(defaultZero(purchase.getShippingCost()));
     }
 
     private BigDecimal resolveSaleCost(Sale sale, List<Purchase> purchases) {
-        SaleScope saleScope = parseSaleScope(sale);
-        if (saleScope == SaleScope.ACCESSORY && sale.getPurchaseId() != null) {
+        if (purchases == null || purchases.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        if (sale.getPurchaseId() != null) {
             return purchases.stream()
                     .filter(p -> Objects.equals(p.getId(), sale.getPurchaseId()))
                     .findFirst()
                     .map(this::calculatePurchaseCost)
                     .orElse(BigDecimal.ZERO);
         }
-        return calculateTotalInvest(purchases);
+        SaleScope saleScope = parseSaleScope(sale);
+        if (saleScope == SaleScope.ACCESSORY) {
+            return BigDecimal.ZERO;
+        }
+        return purchases.stream()
+                .filter(p -> "PRIMARY".equalsIgnoreCase(p.getType()))
+                .map(this::calculatePurchaseCost)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private SaleScope parseSaleScope(Sale sale) {

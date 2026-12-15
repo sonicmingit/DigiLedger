@@ -2,7 +2,7 @@
   <div class="page detail-page">
     <PageHeader title="物品详情" subtitle="查看物品档案、使用成本与完整交易记录。">
       <button class="pill-button dark-button" :disabled="!asset" @click="edit">编辑物品</button>
-      <button class="pill-button sale-wizard-button" :disabled="!canStartSale" :title="canStartSale ? '登记出售交易' : '物品已出售，不能再次创建出售记录'" @click="openCreateSale">出售向导</button>
+      <button class="pill-button sale-wizard-button" :disabled="!canStartSale" :title="canStartSale ? '登记出售交易' : '主商品与配件均已出售，暂无可出售记录'" @click="openCreateSale">出售向导</button>
       <PrimaryButton label="变更状态" :disabled="!asset" @click="statusDialog = true" />
     </PageHeader>
 
@@ -104,7 +104,7 @@
         <section class="card records-card sale-records">
           <div class="card-heading">
             <div><h3>出售记录</h3><span>按出售时间正序排列</span></div>
-            <button class="secondary-button" :disabled="!canStartSale" :title="canStartSale ? '登记出售交易' : '物品已出售，不能再次创建出售记录'" @click="openCreateSale">＋ 出售向导</button>
+            <button class="secondary-button" :disabled="!canStartSale" :title="canStartSale ? '登记出售交易' : '主商品与配件均已出售，暂无可出售记录'" @click="openCreateSale">＋ 出售向导</button>
           </div>
           <div v-if="saleRecords.length" class="table-scroll">
             <table>
@@ -177,8 +177,8 @@
     <el-dialog v-model="sellDialog" :title="sale.id ? '编辑出售记录' : '出售向导'" width="720px">
       <el-form label-position="top" class="dialog-form">
         <div class="dialog-grid">
-          <el-form-item label="出售范围"><el-select v-model="sale.saleScope"><el-option label="主商品" value="ASSET" /><el-option label="配件" value="ACCESSORY" /></el-select></el-form-item>
-          <el-form-item v-if="sale.saleScope === 'ACCESSORY'" label="关联配件"><el-select v-model="sale.purchaseId" clearable><el-option v-for="p in accessoryPurchases" :key="p.id" :label="recordName(p)" :value="p.id" /></el-select></el-form-item>
+          <el-form-item label="出售范围"><el-select v-model="sale.saleScope"><el-option label="主商品" value="ASSET" :disabled="!canEditAsMain" /><el-option label="配件" value="ACCESSORY" :disabled="!availableAccessories.length" /></el-select></el-form-item>
+          <el-form-item v-if="sale.saleScope === 'ACCESSORY'" label="关联配件"><el-select v-model="sale.purchaseId" clearable><el-option v-for="p in availableAccessories" :key="p.id" :label="recordName(p)" :value="p.id" /></el-select></el-form-item>
           <el-form-item label="平台"><el-select v-model="sale.platformId" clearable placeholder="请选择平台"><el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" /></el-select></el-form-item>
           <el-form-item label="买家"><el-input v-model="sale.buyer" /></el-form-item>
           <el-form-item label="出售金额"><el-input-number v-model="sale.salePrice" :min="0" :precision="2" /></el-form-item>
@@ -288,6 +288,8 @@ const blankPurchase = (): EditablePurchase => ({ type: 'ACCESSORY', name: '', pr
 const blankSale = (): EditableSale => ({ saleScope: 'ASSET', salePrice: 0, saleDate: today(), buyer: '', fee: 0, shippingCost: 0, otherCost: 0, attachments: [], notes: '' })
 const purchase = reactive<EditablePurchase>(blankPurchase())
 const sale = reactive<EditableSale>(blankSale())
+const editingSaleScope = ref<'ASSET' | 'ACCESSORY'>()
+const editingSalePurchaseId = ref<number>()
 
 const primaryPurchase = computed(() => primaryPurchaseRecord(asset.value?.purchases))
 const displayRelatedLinks = computed(() => [
@@ -301,10 +303,22 @@ const manualUseDuration = computed(() => {
   const months = total % 12
   return `${years ? `${years} 年` : ''}${months ? `${months} 个月` : ''}`
 })
-const canStartSale = computed(() => Boolean(asset.value && asset.value.status !== '已出售'))
 const purchaseRecords = computed(() => [...(asset.value?.purchases || [])].sort((a, b) => dateValue(a.purchaseDate) - dateValue(b.purchaseDate)))
 const saleRecords = computed(() => [...(asset.value?.sales || [])].sort((a, b) => dateValue(a.saleDate) - dateValue(b.saleDate)))
-const accessoryPurchases = computed(() => purchaseRecords.value.filter(record => record.type === 'ACCESSORY' && record.id))
+const hasAssetSale = computed(() => saleRecords.value.some(record => record.saleScope === 'ASSET'))
+const soldAccessoryIds = computed(() => new Set(
+  saleRecords.value
+    .filter(record => record.saleScope === 'ACCESSORY' && record.purchaseId != null)
+    .map(record => record.purchaseId!)
+))
+const accessoryPurchases = computed(() => purchaseRecords.value.filter(record => record.type === 'ACCESSORY' && record.id != null))
+const unsoldAccessories = computed(() => accessoryPurchases.value.filter(record => !soldAccessoryIds.value.has(record.id!)))
+const availableAccessories = computed(() => accessoryPurchases.value.filter(
+  record => !soldAccessoryIds.value.has(record.id!) || (sale.id != null && editingSalePurchaseId.value === record.id)
+))
+const canSellMain = computed(() => Boolean(asset.value && asset.value.status !== '已丢弃' && !hasAssetSale.value))
+const canEditAsMain = computed(() => canSellMain.value || (sale.id != null && editingSaleScope.value === 'ASSET'))
+const canStartSale = computed(() => Boolean(asset.value && (canSellMain.value || unsoldAccessories.value.length > 0)))
 const brandLabel = computed(() => asset.value?.brand?.alias || asset.value?.brand?.name || asset.value?.brandName || '未填写')
 
 const findCategoryPath = (nodes: CategoryNode[], id: number, parents: string[] = []): string[] | undefined => {
@@ -426,13 +440,21 @@ async function confirmDeletePurchase(record: PurchaseRecord) {
 
 function openCreateSale() {
   if (!canStartSale.value) {
-    ElMessage.warning('该物品已出售，不能再次创建出售记录')
+    ElMessage.warning('主商品与配件均已出售，暂无可出售记录')
     return
   }
-  Object.assign(sale, blankSale())
+  editingSaleScope.value = undefined
+  editingSalePurchaseId.value = undefined
+  const initialScope = canSellMain.value ? 'ASSET' : 'ACCESSORY'
+  Object.assign(sale, blankSale(), {
+    saleScope: initialScope,
+    purchaseId: initialScope === 'ACCESSORY' ? unsoldAccessories.value[0]?.id : undefined
+  })
   sellDialog.value = true
 }
 function openEditSale(record: SaleRecord) {
+  editingSaleScope.value = record.saleScope
+  editingSalePurchaseId.value = record.purchaseId
   Object.assign(sale, blankSale(), { ...record, attachments: [...(record.attachments || [])] })
   sellDialog.value = true
 }
@@ -510,7 +532,9 @@ watch(() => workspace.refreshKey, load)
 watch(() => route.params.id, load)
 watch(() => sale.saleScope, scope => {
   if (scope === 'ASSET') sale.purchaseId = undefined
-  if (scope === 'ACCESSORY' && !sale.purchaseId) sale.purchaseId = accessoryPurchases.value[0]?.id
+  if (scope === 'ACCESSORY' && (!sale.purchaseId || !availableAccessories.value.some(p => p.id === sale.purchaseId))) {
+    sale.purchaseId = availableAccessories.value[0]?.id
+  }
 })
 onMounted(load)
 </script>
