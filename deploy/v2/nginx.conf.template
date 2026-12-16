@@ -42,6 +42,10 @@ server {
         proxy_buffering off;
     }
 
+    location = /assets {
+        try_files /index.html =404;
+    }
+
     location / {
         try_files $uri $uri/ /index.html;
     }
