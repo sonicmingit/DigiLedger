@@ -16,6 +16,7 @@ import io.minio.RemoveObjectArgs;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.time.LocalDate;
@@ -50,6 +51,25 @@ public class MinioFileService implements FileService {
                     .object(objectName)
                     .contentType(file.getContentType())
                     .stream(inputStream, file.getSize(), -1)
+                    .build());
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "上传失败: " + e.getMessage());
+        }
+        return objectName;
+    }
+
+    @Override
+    public String uploadBytes(byte[] content, String objectName, String contentType) {
+        if (content == null || content.length == 0) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "文件不能为空");
+        }
+        try (InputStream inputStream = new ByteArrayInputStream(content)) {
+            ensureBucket();
+            minioClient.putObject(PutObjectArgs.builder()
+                    .bucket(storageProperties.getBucket())
+                    .object(objectName)
+                    .contentType(contentType)
+                    .stream(inputStream, content.length, -1)
                     .build());
         } catch (Exception e) {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "上传失败: " + e.getMessage());

@@ -17,5 +17,9 @@ public class PlatformRequest {
     @Size(max = 255, message = "平台链接长度需在 255 字以内")
     private String link;
 
+    /** 图标标识（preset:platform/...）或对象存储路径 */
+    @Size(max = 500, message = "图标路径长度需在 500 字符以内")
+    private String icon;
+
     private Integer sort = 0;
 }

@@ -8,6 +8,7 @@ public record BrandDTO(
         String name,
         String alias,
         String initial,
+        String icon,
         Integer sort
 ) {
 }

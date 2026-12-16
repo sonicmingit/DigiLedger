@@ -85,4 +85,7 @@ button { color: inherit; }
 .tag { display: inline-flex; min-height: 28px; align-items: center; padding: 0 12px; border-radius: 999px; background: var(--dl-bg-alt); font-size: 11px; font-weight: 600; }.tag.lime { background: var(--dl-lime); }.tag.dark { background: var(--dl-black); color: #fff; }
 .dialog-form { display: grid; gap: 12px; }.dialog-form .el-form-item { margin-bottom: 4px; }.dialog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .list-actions { display: flex; gap: 8px; flex-wrap: wrap; }.subtle { color: var(--dl-muted); }
+.dl-icon-option { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.dl-icon-option > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-select__prefix .dict-icon-badge { margin-right: 2px; }
 @media (min-width: 1600px) { .page { max-width: 1320px; }.main-content { padding-inline: 48px; } }

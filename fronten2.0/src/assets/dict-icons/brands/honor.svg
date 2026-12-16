@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+    <defs>
+      <linearGradient id="dl-brand-honor-g" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#00A9E0"/>
+        <stop offset="52%" stop-color="#4A6CF7"/>
+        <stop offset="100%" stop-color="#E04F9A"/>
+      </linearGradient>
+    </defs>
+    <text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="14.5" font-weight="800" letter-spacing="0.8" fill="url(#dl-brand-honor-g)">HONOR</text>
+  </svg>

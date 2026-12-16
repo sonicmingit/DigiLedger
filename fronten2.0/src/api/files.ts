@@ -7,6 +7,12 @@ export const uploadFile = async (file: File) => {
   return normalizeObjectUrlResponse(result)
 }
 
+export const uploadDictIcon = async (file: File) => {
+  const form = new FormData(); form.append('file', file)
+  const result = await http.post<{ url: string; objectKey: string }>('/files/upload-icon', form)
+  return normalizeObjectUrlResponse(result)
+}
+
 export interface UnusedAttachment { objectKey: string; url?: string }
 export const fetchUnusedAttachments = async () => {
   const items = await http.get<UnusedAttachment[]>('/cleanup/unused-attachments')

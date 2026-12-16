@@ -59,7 +59,15 @@
           placeholder="全部品牌"
           @change="applyFilters"
         >
-          <el-option v-for="item in brands" :key="item.id" :label="item.name" :value="item.id" />
+          <template v-if="selectedBrand" #prefix>
+            <DictIconBadge :icon="selectedBrand.icon" :name="selectedBrand.name" :initial="selectedBrand.initial" kind="brand" size="xs" />
+          </template>
+          <el-option v-for="item in brands" :key="item.id" :label="item.name" :value="item.id">
+            <span class="dl-icon-option">
+              <DictIconBadge :icon="item.icon" :name="item.name" :initial="item.initial" kind="brand" size="xs" />
+              <span>{{ item.name }}</span>
+            </span>
+          </el-option>
         </el-select>
 
         <el-select
@@ -71,7 +79,15 @@
           placeholder="全部平台"
           @change="applyFilters"
         >
-          <el-option v-for="item in platforms" :key="item.id" :label="item.name" :value="item.id" />
+          <template v-if="selectedPlatform" #prefix>
+            <DictIconBadge :icon="selectedPlatform.icon" :name="selectedPlatform.name" kind="platform" size="xs" />
+          </template>
+          <el-option v-for="item in platforms" :key="item.id" :label="item.name" :value="item.id">
+            <span class="dl-icon-option">
+              <DictIconBadge :icon="item.icon" :name="item.name" kind="platform" size="xs" />
+              <span>{{ item.name }}</span>
+            </span>
+          </el-option>
         </el-select>
 
         <el-select
@@ -360,6 +376,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import PageHeader from '@/components/PageHeader.vue'
 import PrimaryButton from '@/components/PrimaryButton.vue'
 import AssetPriceRecordDialog from '@/components/AssetPriceRecordDialog.vue'
+import DictIconBadge from '@/components/DictIconBadge.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 
 const router = useRouter()
@@ -376,6 +393,8 @@ const status = ref('')
 const categoryPath = ref<number[]>([])
 const brandId = ref<number>()
 const platformId = ref<number>()
+const selectedBrand = computed(() => brands.value.find((item) => item.id === brandId.value))
+const selectedPlatform = computed(() => platforms.value.find((item) => item.id === platformId.value))
 const tagIds = ref<number[]>([])
 const viewMode = ref<'card' | 'list'>('card')
 const total = ref(0)

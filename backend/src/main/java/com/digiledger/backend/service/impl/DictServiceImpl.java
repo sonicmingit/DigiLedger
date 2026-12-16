@@ -25,6 +25,7 @@ import com.digiledger.backend.model.entity.DictCategory;
 import com.digiledger.backend.model.entity.DictPlatform;
 import com.digiledger.backend.model.entity.DictTag;
 import com.digiledger.backend.service.DictService;
+import com.digiledger.backend.util.DictIconHelper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +58,7 @@ public class DictServiceImpl implements DictService {
     private final AssetTagMapMapper assetTagMapMapper;
     private final WishlistTagMapMapper wishlistTagMapMapper;
     private final WishlistMapper wishlistMapper;
+    private final DictIconHelper dictIconHelper;
 
     public DictServiceImpl(DictCategoryMapper dictCategoryMapper,
                            DictPlatformMapper dictPlatformMapper,
@@ -67,7 +69,8 @@ public class DictServiceImpl implements DictService {
                            SaleMapper saleMapper,
                            AssetTagMapMapper assetTagMapMapper,
                            WishlistTagMapMapper wishlistTagMapMapper,
-                           WishlistMapper wishlistMapper) {
+                           WishlistMapper wishlistMapper,
+                           DictIconHelper dictIconHelper) {
         this.dictCategoryMapper = dictCategoryMapper;
         this.dictPlatformMapper = dictPlatformMapper;
         this.dictTagMapper = dictTagMapper;
@@ -78,6 +81,7 @@ public class DictServiceImpl implements DictService {
         this.assetTagMapMapper = assetTagMapMapper;
         this.wishlistTagMapMapper = wishlistTagMapMapper;
         this.wishlistMapper = wishlistMapper;
+        this.dictIconHelper = dictIconHelper;
     }
 
     @Override
@@ -186,7 +190,13 @@ public class DictServiceImpl implements DictService {
     @Override
     public List<PlatformDTO> listPlatforms() {
         return dictPlatformMapper.findAll().stream()
-                .map(platform -> new PlatformDTO(platform.getId(), platform.getName(), platform.getLink(), platform.getSort()))
+                .map(platform -> new PlatformDTO(
+                        platform.getId(),
+                        platform.getName(),
+                        platform.getLink(),
+                        dictIconHelper.toDisplayValue(platform.getIcon()),
+                        platform.getSort()
+                ))
                 .toList();
     }
 
@@ -199,6 +209,7 @@ public class DictServiceImpl implements DictService {
         DictPlatform platform = new DictPlatform();
         platform.setName(request.getName());
         platform.setLink(request.getLink());
+        platform.setIcon(dictIconHelper.normalizeForStorage(request.getIcon(), "platform"));
         platform.setSort(Optional.ofNullable(request.getSort()).orElse(0));
         dictPlatformMapper.insert(platform);
         return platform.getId();
@@ -214,6 +225,10 @@ public class DictServiceImpl implements DictService {
         }
         existing.setName(request.getName());
         existing.setLink(request.getLink());
+        // 省略 icon（null）时保留原图标以兼容旧客户端；显式传入空字符串时清空图标。
+        if (request.getIcon() != null) {
+            existing.setIcon(dictIconHelper.normalizeForStorage(request.getIcon(), "platform"));
+        }
         existing.setSort(Optional.ofNullable(request.getSort()).orElse(0));
         dictPlatformMapper.update(existing);
     }
@@ -232,7 +247,14 @@ public class DictServiceImpl implements DictService {
     @Override
     public List<BrandDTO> listBrands() {
         return dictBrandMapper.findAll().stream()
-                .map(brand -> new BrandDTO(brand.getId(), brand.getName(), brand.getAlias(), brand.getInitial(), brand.getSort()))
+                .map(brand -> new BrandDTO(
+                        brand.getId(),
+                        brand.getName(),
+                        brand.getAlias(),
+                        brand.getInitial(),
+                        dictIconHelper.toDisplayValue(brand.getIcon()),
+                        brand.getSort()
+                ))
                 .toList();
     }
 
@@ -246,6 +268,7 @@ public class DictServiceImpl implements DictService {
         brand.setName(request.getName());
         brand.setAlias(Optional.ofNullable(request.getAlias()).orElse(request.getName()));
         brand.setInitial(request.getInitial());
+        brand.setIcon(dictIconHelper.normalizeForStorage(request.getIcon(), "brand"));
         brand.setSort(Optional.ofNullable(request.getSort()).orElse(0));
         try {
             dictBrandMapper.insert(brand);
@@ -266,6 +289,10 @@ public class DictServiceImpl implements DictService {
         existing.setName(request.getName());
         existing.setAlias(request.getAlias());
         existing.setInitial(request.getInitial());
+        // 省略 icon（null）时保留原图标以兼容旧客户端；显式传入空字符串时清空图标。
+        if (request.getIcon() != null) {
+            existing.setIcon(dictIconHelper.normalizeForStorage(request.getIcon(), "brand"));
+        }
         existing.setSort(Optional.ofNullable(request.getSort()).orElse(0));
         try {
             dictBrandMapper.update(existing);

@@ -152,7 +152,13 @@
               :class="{ selected: selectedId === item.id }"
               @click="selectSimple(item)"
             >
-              <span class="mono-avatar mono">{{ itemBadge(item) }}</span>
+              <DictIconBadge
+                :icon="(item as BrandItem | PlatformItem).icon"
+                :name="item.name"
+                :initial="activeTab === 'brands' ? (item as BrandItem).initial : undefined"
+                :kind="activeTab === 'brands' ? 'brand' : 'platform'"
+                size="md"
+              />
               <div class="row-copy">
                 <strong class="row-name">{{ item.name }}</strong>
                 <small>{{ itemCaption(item) }}</small>
@@ -227,6 +233,18 @@
               <el-input v-model="itemForm.link" placeholder="https://..." />
             </el-form-item>
 
+            <el-form-item v-if="activeTab === 'brands' || activeTab === 'platforms'" label="图标">
+              <DictIconPicker
+                v-model="itemForm.icon"
+                :kind="activeTab === 'brands' ? 'brand' : 'platform'"
+                :name="itemForm.name"
+                :extra-text="activeTab === 'brands' ? itemForm.alias : itemForm.link"
+                :initial="itemForm.initial"
+                :session-key="`${activeTab}:${selectedId ?? 'new'}`"
+                @uploading-change="uploadingIcon = $event"
+              />
+            </el-form-item>
+
             <el-form-item label="排序权重（数字越小越靠前）">
               <el-input-number v-model="itemForm.sort" :min="0" />
             </el-form-item>
@@ -236,14 +254,14 @@
             <button
               type="button"
               class="dict-delete-btn"
-              :disabled="!selectedId"
+              :disabled="!selectedId || uploadingIcon"
               @click="deleteConfirmOpen = true"
             >
               删除
             </button>
             <div class="editor-footer-right">
               <button v-if="selectedId" type="button" class="dl-btn-cancel" @click="createNew">取消编辑</button>
-              <PrimaryButton :label="`保存${activeShortLabel}`" :loading="savingItem" @click="saveItem" />
+              <PrimaryButton :label="`保存${activeShortLabel}`" :loading="savingItem" :disabled="uploadingIcon" @click="saveItem" />
             </div>
           </div>
         </div>
@@ -309,6 +327,8 @@ import UploadTester from '@/components/UploadTester.vue'
 import ExternalApiSettings from '@/components/ExternalApiSettings.vue'
 import ImageSearchSettings from '@/components/ImageSearchSettings.vue'
 import OpenApiSkillSettings from '@/components/OpenApiSkillSettings.vue'
+import DictIconBadge from '@/components/DictIconBadge.vue'
+import DictIconPicker from '@/components/DictIconPicker.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 import searchIcon from '@/assets/icons/search.svg'
 
@@ -341,6 +361,7 @@ const selectedId = ref<number>()
 const loading = ref(true)
 const error = ref('')
 const savingItem = ref(false)
+const uploadingIcon = ref(false)
 const deletingItem = ref(false)
 const deleteConfirmOpen = ref(false)
 
@@ -351,8 +372,9 @@ const itemForm = reactive<{
   initial?: string
   color?: string
   link?: string
+  icon?: string | null
   sort: number
-}>({ name: '', color: '#b7ff3c', sort: 0 })
+}>({ name: '', color: '#b7ff3c', icon: null, sort: 0 })
 
 const isDictTab = computed(() => ['categories', 'brands', 'tags', 'platforms'].includes(activeTab.value))
 const activeLabel = computed(() => [...dictTabs, ...serviceTabs].find(v => v.key === activeTab.value)?.label || '字典管理')
@@ -431,12 +453,13 @@ async function load() {
 
 function resetForm() {
   selectedId.value = undefined
-  Object.assign(itemForm, { name: '', parentId: undefined, alias: '', initial: '', color: '#b7ff3c', link: '', sort: 0 })
+  uploadingIcon.value = false
+  Object.assign(itemForm, { name: '', parentId: undefined, alias: '', initial: '', color: '#b7ff3c', link: '', icon: null, sort: 0 })
 }
 
 function selectCategory(item: CategoryNode) {
   selectedId.value = item.id
-  Object.assign(itemForm, { name: item.name, parentId: item.parentId, sort: item.sort || 0, alias: '', initial: '', link: '' })
+  Object.assign(itemForm, { name: item.name, parentId: item.parentId, sort: item.sort || 0, alias: '', initial: '', link: '', icon: null })
 }
 
 function selectSimple(item: SimpleItem) {
@@ -448,6 +471,7 @@ function selectSimple(item: SimpleItem) {
     initial: 'initial' in item ? item.initial : '',
     color: 'color' in item ? item.color || '#b7ff3c' : '#b7ff3c',
     link: 'link' in item ? item.link : '',
+    icon: 'icon' in item ? (item.icon ?? null) : null,
     sort: item.sort || 0
   })
 }
@@ -456,20 +480,16 @@ function createNew() {
   resetForm()
 }
 
-function itemBadge(item: SimpleItem): string {
-  if (activeTab.value === 'brands') {
-    const b = item as BrandItem
-    return (b.initial || b.name.slice(0, 1) || 'B').toUpperCase()
-  }
-  return item.name.slice(0, 1).toUpperCase()
-}
-
 function itemCaption(item: SimpleItem): string {
   if (activeTab.value === 'brands') return (item as BrandItem).alias || '未设置别名'
   return (item as PlatformItem).link || '未设置平台链接'
 }
 
 async function saveItem() {
+  if (uploadingIcon.value) {
+    ElMessage.warning('图标上传中，请稍候保存')
+    return
+  }
   if (!itemForm.name.trim()) {
     ElMessage.warning('请输入名称')
     return
@@ -480,13 +500,13 @@ async function saveItem() {
       const p = { name: itemForm.name.trim(), parentId: itemForm.parentId, sort: itemForm.sort }
       selectedId.value ? await updateCategory(selectedId.value, p) : await createCategory(p)
     } else if (activeTab.value === 'brands') {
-      const p = { name: itemForm.name.trim(), alias: itemForm.alias, initial: itemForm.initial, sort: itemForm.sort }
+      const p = { name: itemForm.name.trim(), alias: itemForm.alias, initial: itemForm.initial, icon: itemForm.icon ?? '', sort: itemForm.sort }
       selectedId.value ? await updateBrand(selectedId.value, p) : await createBrand(p)
     } else if (activeTab.value === 'tags') {
       const p = { name: itemForm.name.trim(), parentId: itemForm.parentId, color: itemForm.color, sort: itemForm.sort }
       selectedId.value ? await updateTag(selectedId.value, p) : await createTag(p)
     } else {
-      const p = { name: itemForm.name.trim(), link: itemForm.link, sort: itemForm.sort }
+      const p = { name: itemForm.name.trim(), link: itemForm.link, icon: itemForm.icon ?? '', sort: itemForm.sort }
       selectedId.value ? await updatePlatform(selectedId.value, p) : await createPlatform(p)
     }
     ElMessage.success('字典项已保存')
