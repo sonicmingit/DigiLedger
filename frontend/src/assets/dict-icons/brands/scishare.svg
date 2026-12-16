@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect x="4" y="4" width="56" height="56" rx="14" fill="#171915"/>
+    <circle cx="32" cy="23" r="9.5" fill="none" stroke="#C89F72" stroke-width="2.6"/>
+    <path d="M27.5 23.5c1.5 2.4 7.5 2.4 9 0" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+    <text x="32" y="45" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="14" font-weight="800" letter-spacing="1" fill="#FFFFFF">心想</text>
+  </svg>

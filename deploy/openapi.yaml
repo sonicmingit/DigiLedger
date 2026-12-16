@@ -986,6 +986,10 @@ components:
         initial:
           type: string
           nullable: true
+        icon:
+          type: string
+          nullable: true
+          description: 图标标识（preset:brand/<slug>）或对象存储访问路径（/oss/...）。
         sort:
           type: integer
         created_at:
@@ -1007,6 +1011,10 @@ components:
         initial:
           type: string
           nullable: true
+        icon:
+          type: string
+          nullable: true
+          description: 图标标识（preset:brand/<slug>）或对象存储路径；更新时省略（null）表示保留原值，传入空字符串表示显式清空。
         sort:
           type: integer
           nullable: true

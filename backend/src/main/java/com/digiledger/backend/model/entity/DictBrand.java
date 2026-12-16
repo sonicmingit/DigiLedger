@@ -17,6 +17,8 @@ public class DictBrand {
     private String alias;
     /** 首字母 */
     private String initial;
+    /** 图标标识（preset:...）或对象存储路径 */
+    private String icon;
     /** 排序值 */
     private Integer sort;
     /** 创建时间 */

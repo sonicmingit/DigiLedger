@@ -67,12 +67,20 @@
                 default-first-option
                 placeholder="选择平台或直接输入"
               >
+                <template v-if="selectedPlatform" #prefix>
+                  <DictIconBadge :icon="selectedPlatform.icon" :name="selectedPlatform.name" kind="platform" size="xs" />
+                </template>
                 <el-option
                   v-for="item in platforms"
                   :key="item.id"
                   :label="item.name"
                   :value="item.id"
-                />
+                >
+                  <span class="dl-icon-option">
+                    <DictIconBadge :icon="item.icon" :name="item.name" kind="platform" size="xs" />
+                    <span>{{ item.name }}</span>
+                  </span>
+                </el-option>
               </el-select>
             </el-form-item>
           </div>
@@ -140,6 +148,7 @@ import { ElMessage } from 'element-plus'
 import { createAssetPriceHistory, updateAssetPriceHistory } from '@/api/assets'
 import { uploadFile } from '@/api/files'
 import AttachmentDropzone from '@/components/AttachmentDropzone.vue'
+import DictIconBadge from '@/components/DictIconBadge.vue'
 import type {
   AssetPriceHistoryPayload,
   AssetPriceHistoryRecord,
@@ -171,6 +180,11 @@ const dateShortcuts = [{ text: '今天', value: () => new Date() }]
 const saving = ref(false)
 const uploading = ref(false)
 const platformValue = ref<number | string | undefined>(undefined)
+const selectedPlatform = computed(() =>
+  typeof platformValue.value === 'number'
+    ? props.platforms.find((item) => item.id === platformValue.value)
+    : props.platforms.find((item) => item.name === platformValue.value),
+)
 
 const form = reactive<{
   price: number | undefined

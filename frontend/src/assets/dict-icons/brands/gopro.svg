@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+    <text x="32" y="25" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="16" font-weight="900" letter-spacing="-0.4" fill="#111111">GoPro</text>
+    <rect x="10" y="38" width="9.5" height="9.5" rx="1.5" fill="#0057B8"/>
+    <rect x="21.5" y="38" width="9.5" height="9.5" rx="1.5" fill="#0082CA"/>
+    <rect x="33" y="38" width="9.5" height="9.5" rx="1.5" fill="#00A9E0"/>
+    <rect x="44.5" y="38" width="9.5" height="9.5" rx="1.5" fill="#71C5E8"/>
+  </svg>

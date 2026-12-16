@@ -1,9 +1,12 @@
 package com.digiledger.backend.task;
 
 import com.digiledger.backend.config.StorageProperties;
+import com.digiledger.backend.mapper.DictBrandMapper;
+import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.FileAttachmentMapper;
 import com.digiledger.backend.model.entity.FileAttachment;
 import com.digiledger.backend.model.dto.attachment.UnusedAttachmentResponse;
+import com.digiledger.backend.util.DictIconHelper;
 import com.digiledger.backend.util.StoragePathHelper;
 import io.minio.*;
 import io.minio.messages.Item;
@@ -13,6 +16,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -26,19 +31,31 @@ public class CleanupUnusedAttachmentsTask {
 
     private static final Logger logger = LoggerFactory.getLogger(CleanupUnusedAttachmentsTask.class);
 
+    /** 新上传但尚未提交保存的字典图标保护窗口（小时），避免编辑期间被误清理。 */
+    private static final Duration PENDING_DICT_ICON_GRACE_PERIOD = Duration.ofHours(24);
+
     private final FileAttachmentMapper fileAttachmentMapper;
+    private final DictBrandMapper dictBrandMapper;
+    private final DictPlatformMapper dictPlatformMapper;
     private final MinioClient minioClient;
     private final StorageProperties storageProperties;
     private final StoragePathHelper storagePathHelper;
+    private final DictIconHelper dictIconHelper;
 
     public CleanupUnusedAttachmentsTask(FileAttachmentMapper fileAttachmentMapper,
+                                       DictBrandMapper dictBrandMapper,
+                                       DictPlatformMapper dictPlatformMapper,
                                        MinioClient minioClient,
                                        StorageProperties storageProperties,
-                                       StoragePathHelper storagePathHelper) {
+                                       StoragePathHelper storagePathHelper,
+                                       DictIconHelper dictIconHelper) {
         this.fileAttachmentMapper = fileAttachmentMapper;
+        this.dictBrandMapper = dictBrandMapper;
+        this.dictPlatformMapper = dictPlatformMapper;
         this.minioClient = minioClient;
         this.storageProperties = storageProperties;
         this.storagePathHelper = storagePathHelper;
+        this.dictIconHelper = dictIconHelper;
     }
 
     /**
@@ -83,8 +100,13 @@ public class CleanupUnusedAttachmentsTask {
                     Item item = result.get();
                     String objectKey = item.objectName();
 
-                    // 如果该对象不在活跃附件列表中，则删除它
-                    if (!activeObjectKeys.contains(objectKey)) {
+                    // 如果该对象不在活跃附件列表中且不在新上传字典图标保护期内，删除前再次实时复核引用
+                    if (!activeObjectKeys.contains(objectKey)
+                            && !isPendingDictIconWithinGrace(objectKey, item.lastModified())) {
+                        if (getActiveObjectKeys().contains(objectKey)) {
+                            logger.info("删除前复核发现对象已被引用，跳过清理: {}", objectKey);
+                            continue;
+                        }
                         try {
                             minioClient.removeObject(
                                 RemoveObjectArgs.builder()
@@ -148,8 +170,9 @@ public class CleanupUnusedAttachmentsTask {
                     Item item = result.get();
                     String objectKey = item.objectName();
 
-                    // 如果该对象不在活跃附件列表中，则加入待清理列表
-                    if (!activeObjectKeys.contains(objectKey)) {
+                    // 如果该对象不在活跃附件列表中且不在新上传字典图标保护期内，则加入待清理列表
+                    if (!activeObjectKeys.contains(objectKey)
+                            && !isPendingDictIconWithinGrace(objectKey, item.lastModified())) {
                         String fullUrl = storagePathHelper.toBrowserUrl(objectKey);
                         unusedFiles.add(new UnusedAttachmentResponse(
                             objectKey,
@@ -193,11 +216,11 @@ public class CleanupUnusedAttachmentsTask {
         }
 
         try {
-            Set<String> activeObjectKeys = getActiveObjectKeys();
             int cleanedCount = 0;
             for (String objectKey : objectKeys) {
-                if (activeObjectKeys.contains(objectKey)) {
-                    logger.warn("跳过仍被引用的文件，不予删除：{}", objectKey);
+                // 每次删除前实时复核活跃引用与新上传图标保护期，避免旧快照误删并发保存的对象。
+                if (getActiveObjectKeys().contains(objectKey) || isPendingDictIconProtected(bucketName, objectKey)) {
+                    logger.warn("跳过仍被引用或处于保护期的文件，不予删除：{}", objectKey);
                     continue;
                 }
                 try {
@@ -231,9 +254,54 @@ public class CleanupUnusedAttachmentsTask {
         Set<String> activeObjectKeys = new HashSet<>();
 
         for (FileAttachment attachment : activeAttachments) {
-            activeObjectKeys.add(attachment.getObjectKey());
+            if (StringUtils.hasText(attachment.getObjectKey())) {
+                activeObjectKeys.add(attachment.getObjectKey());
+            }
         }
+        // 将品牌与平台字典中引用的自定义 OSS 图标纳入活跃对象保护，避免被清理任务误删。
+        collectDictIconObjectKeys(dictBrandMapper.findAllIcons(), activeObjectKeys);
+        collectDictIconObjectKeys(dictPlatformMapper.findAllIcons(), activeObjectKeys);
         return activeObjectKeys;
+    }
+
+    private void collectDictIconObjectKeys(List<String> icons, Set<String> target) {
+        if (icons == null || icons.isEmpty()) {
+            return;
+        }
+        for (String icon : icons) {
+            String objectKey = dictIconHelper.extractOssObjectKey(icon);
+            if (StringUtils.hasText(objectKey)) {
+                target.add(objectKey);
+            }
+        }
+    }
+
+    private boolean isPendingDictIconWithinGrace(String objectKey, ZonedDateTime lastModified) {
+        if (!StringUtils.hasText(objectKey) || !objectKey.startsWith(DictIconHelper.DICT_ICON_OBJECT_PREFIX)) {
+            return false;
+        }
+        if (lastModified == null) {
+            return true;
+        }
+        return lastModified.isAfter(ZonedDateTime.now().minus(PENDING_DICT_ICON_GRACE_PERIOD));
+    }
+
+    private boolean isPendingDictIconProtected(String bucketName, String objectKey) {
+        if (!StringUtils.hasText(objectKey) || !objectKey.startsWith(DictIconHelper.DICT_ICON_OBJECT_PREFIX)) {
+            return false;
+        }
+        try {
+            StatObjectResponse stat = minioClient.statObject(
+                StatObjectArgs.builder()
+                    .bucket(bucketName)
+                    .object(objectKey)
+                    .build()
+            );
+            return isPendingDictIconWithinGrace(objectKey, stat.lastModified());
+        } catch (Exception ex) {
+            logger.warn("查询字典图标保护状态失败，保守跳过删除：{}", objectKey, ex);
+            return true;
+        }
     }
 
     private void ensureBucket() throws Exception {

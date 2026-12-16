@@ -3,6 +3,8 @@ package com.digiledger.backend.controller;
 import com.digiledger.backend.config.StorageProperties;
 import com.digiledger.backend.service.FileService;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
@@ -11,8 +13,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 对象存储浏览代理。
@@ -26,6 +31,17 @@ public class OssController {
 
     private static final CacheControl CACHE_CONTROL = CacheControl
             .noStore();
+
+    /** 禁止在同源 /oss 路径下直接以内联文档形式渲染的潜在可执行类型。 */
+    private static final Set<String> ACTIVE_DOCUMENT_TYPES = Set.of(
+            "image/svg+xml",
+            "text/html",
+            "application/xhtml+xml",
+            "application/javascript",
+            "text/javascript",
+            "application/xml",
+            "text/xml"
+    );
 
     private final FileService fileService;
     private final StorageProperties storageProperties;
@@ -54,10 +70,22 @@ public class OssController {
 
         byte[] content = fileService.download(normalizedKey);
         MediaType mediaType = resolveMediaType(normalizedKey, content);
-        return ResponseEntity.ok()
-                .contentType(mediaType)
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                .header("X-Content-Type-Options", "nosniff")
                 .contentLength(content.length)
-                .cacheControl(CACHE_CONTROL)
+                .cacheControl(CACHE_CONTROL);
+        if (isActiveDocumentType(mediaType)) {
+            String filename = extractFileName(normalizedKey);
+            return builder
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename(filename, StandardCharsets.UTF_8)
+                            .build()
+                            .toString())
+                    .body(content);
+        }
+        return builder
+                .contentType(mediaType)
                 .body(content);
     }
 
@@ -79,11 +107,29 @@ public class OssController {
     }
 
     private MediaType resolveMediaType(String objectKey, byte[] content) {
+        // 优先依据实际文件头魔数识别常见位图，避免客户端伪造扩展名绕过内容类型判断。
+        Optional<MediaType> detectedImage = detectImageMediaType(content);
+        if (detectedImage.isPresent()) {
+            return detectedImage.get();
+        }
         Optional<MediaType> byName = MediaTypeFactory.getMediaType(objectKey);
         if (byName.isPresent()) {
             return byName.get();
         }
-        return detectImageMediaType(content).orElse(MediaType.APPLICATION_OCTET_STREAM);
+        return MediaType.APPLICATION_OCTET_STREAM;
+    }
+
+    private boolean isActiveDocumentType(MediaType mediaType) {
+        if (mediaType == null) {
+            return false;
+        }
+        String mime = (mediaType.getType() + "/" + mediaType.getSubtype()).toLowerCase(Locale.ROOT);
+        return ACTIVE_DOCUMENT_TYPES.contains(mime);
+    }
+
+    private String extractFileName(String objectKey) {
+        int lastSlash = objectKey.lastIndexOf('/');
+        return lastSlash >= 0 ? objectKey.substring(lastSlash + 1) : objectKey;
     }
 
     private Optional<MediaType> detectImageMediaType(byte[] content) {

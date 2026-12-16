@@ -2,7 +2,7 @@
 
 DigiLedger 是一款面向个人、家庭与小团队的数码物品（后端沿用 `asset` 命名）全生命周期管理系统。仓库包含 **Spring Boot + MyBatis** 后端、**Vue 3 + TypeScript + Vite + Element Plus** PC 前端（原 2.0 重构版现已设为默认前端）、**Vue 3 + uni-app / Capacitor** 移动端客户端，以及基于 Docker Compose 的一键部署方案。
 
-> 当前版本见根目录 [`VERSION`](VERSION)（`v2.1.0`）。
+> 当前版本见根目录 [`VERSION`](VERSION)（`v2.3.0`）。
 
 ## 核心特性
 
@@ -12,14 +12,14 @@ DigiLedger 是一款面向个人、家庭与小团队的数码物品（后端沿
 - **封面管理**：支持本地上传、MT Photos 图库选图、外接搜图服务及 remove.bg 一键抠图，所有媒体经私有对象存储与鉴权代理 `/oss/**` 访问。
 - **心愿单**：支持目标价/关注价及价格历史追踪，一键标记“已购买”并转为物品。
 - **升级路线**：支持可分支的代际拓扑图，自动按主线购买时间排序并计算代际时间间隔、购买价差与实际升级补款。
-- **字典与系统设置**：集中维护物品类别（树形）、品牌、平台、标签（树形）、外接 API 配置与开放接口。
+- **字典与系统设置**：集中维护物品类别（树形）、品牌与平台（支持内置 SVG 图标与自定义图标上传）、标签（树形）、外接 API 配置与开放接口。
 - **Agent Open API 与远程 MCP**：提供 `/api/open/v1` 与 `/api/open/mcp`（Streamable HTTP），内置可下载的 `sonic-svc-数码账本` Skill 包。
 - **多端覆盖**：PC Web（`frontend/`）与移动端 H5 / Android APK（`uniapp/`）共用同一后端接口与单人密码会话鉴权。
 
 ## 目录结构
 
 ```text
-├── backend/                 # Spring Boot 后端工程（JDK 17 + MyBatis + Flyway V1~V13 + Agent Skill）
+├── backend/                 # Spring Boot 后端工程（JDK 17 + MyBatis + Flyway V1~V15 + Agent Skill）
 │   ├── src/main/java        # 控制器、服务、Mapper、实体、OpenAPI / MCP 与外部集成
 │   ├── src/main/resources   # MyBatis XML、应用配置、Flyway 迁移脚本、内置 Agent Skill
 │   ├── src/test/            # Java 单元测试与 Skill Python 测试
@@ -81,7 +81,7 @@ Docker 部署在 `deploy/config.env` 中设置 `DL_AUTH_PASSWORD` 后再执行�
 ### 本地开发
 
 1. 安装 JDK 17 与 Maven 3.9+。
-2. 启动 MySQL 8；后端启动时自动执行 Flyway 迁移，基线为 `backend/src/main/resources/db/migration/V1__init.sql`（当前已演进至 `V13`）。
+2. 启动 MySQL 8；后端启动时自动执行 Flyway 迁移，基线为 `backend/src/main/resources/db/migration/V1__init.sql`（当前已演进至 `V15`）。
 3. 按需通过环境变量或本地 profile 覆盖 `backend/src/main/resources/application.yml` 中的数据源与对象存储配置。
 4. 在 `backend/` 目录运行：
 
@@ -91,7 +91,7 @@ Docker 部署在 `deploy/config.env` 中设置 `DL_AUTH_PASSWORD` 后再执行�
 
 5. 默认监听端口为 `http://localhost:8080`（`dev` profile 默认为 `18080`），接口统一返回 `{ code, data, msg }`。
 
-后续任何数据库结构或初始数据调整，都必须在 `backend/src/main/resources/db/migration/` 下新增版本化脚本（如 `V14__add_example.sql`），已执行的迁移不得修改或删除。
+后续任何数据库结构或初始数据调整，都必须在 `backend/src/main/resources/db/migration/` 下新增版本化脚本（如 `V16__add_example.sql`），已执行的迁移不得修改或删除。
 
 ### 外接服务配置
 
@@ -201,6 +201,7 @@ Windows PowerShell：
 - PC 前端说明：[frontend/README.md](frontend/README.md)
 - 移动端说明：[uniapp/README.md](uniapp/README.md)
 - 外接搜图配置手册：[docs/外接搜图服务申请与配置手册.md](docs/外接搜图服务申请与配置手册.md)
+- 品牌与平台图标规范：[docs/design/dict-icon-design-rules.md](docs/design/dict-icon-design-rules.md)
 - 重构设计契约与接口契约：[docs/figma-rebuild/DESIGN_CONTRACT.md](docs/figma-rebuild/DESIGN_CONTRACT.md)、[docs/figma-rebuild/API_CONTRACT.md](docs/figma-rebuild/API_CONTRACT.md)
 - 升级路线接口说明：[docs/reference/upgrade-route-api.md](docs/reference/upgrade-route-api.md)
 - 对外 Open API / MCP 文档：[api.md](backend/src/main/resources/agent-skill/sonic-svc-digiledger/references/api.md)、[mcp.md](backend/src/main/resources/agent-skill/sonic-svc-digiledger/references/mcp.md)

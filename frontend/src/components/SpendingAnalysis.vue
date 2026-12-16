@@ -7,7 +7,7 @@
       <div class="filter-field date-field"><label>自定义日期</label><el-date-picker v-model="customRange" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期" end-placeholder="结束日期" range-separator="至" unlink-panels clearable @change="applyCustomRange" /></div>
       <div class="filter-field"><label>物品分类</label><el-select v-model="categoryId" clearable filterable placeholder="全部分类" @change="applyFilters"><el-option v-for="item in flatCategories" :key="item.id" :label="item.label" :value="item.id" /></el-select></div>
       <div class="filter-field"><label>购买类型</label><el-select v-model="type" clearable placeholder="全部类型" @change="applyFilters"><el-option label="主商品" value="PRIMARY" /><el-option label="配件" value="ACCESSORY" /><el-option label="服务" value="SERVICE" /></el-select></div>
-      <div class="filter-field"><label>购买平台</label><el-select v-model="platformId" clearable filterable placeholder="全部平台" @change="applyFilters"><el-option v-for="item in platforms" :key="item.id" :label="item.name" :value="item.id" /></el-select></div>
+      <div class="filter-field"><label>购买平台</label><el-select v-model="platformId" clearable filterable placeholder="全部平台" @change="applyFilters"><template v-if="selectedPlatform" #prefix><DictIconBadge :icon="selectedPlatform.icon" :name="selectedPlatform.name" kind="platform" size="xs" /></template><el-option v-for="item in platforms" :key="item.id" :label="item.name" :value="item.id"><span class="dl-icon-option"><DictIconBadge :icon="item.icon" :name="item.name" kind="platform" size="xs" /><span>{{ item.name }}</span></span></el-option></el-select></div>
       <div class="filter-field search-field"><label>快速查找</label><div class="spending-search"><el-input v-model="keyword" clearable placeholder="搜索物品或购买记录" @keyup.enter="applyFilters" /><button type="button" @click="applyFilters">查询支出</button></div></div>
     </div>
     <div v-if="error" class="card spending-message" role="alert"><strong>支出分析暂时无法加载</strong><span>{{ error }}</span><button type="button" @click="load">重试</button></div>
@@ -41,12 +41,14 @@ import { computed, onMounted, ref } from 'vue'
 import { fetchDashboardSpending } from '@/api/dashboard'
 import { fetchCategories, fetchPlatforms } from '@/api/settings'
 import CategorySpendChart from './CategorySpendChart.vue'
+import DictIconBadge from './DictIconBadge.vue'
 import type { CategoryNode, DashboardSpending, PlatformItem, PurchaseType } from '@/types'
 type Period = 'all' | 'month' | 'year' | 'custom'
 const periodOptions: Array<{ value: Period; label: string }> = [{ value: 'all', label: '全部时间' }, { value: 'month', label: '本月' }, { value: 'year', label: '本年' }]
 const period = ref<Period>('all'), customRange = ref<[string, string] | null>(null)
 const categoryId = ref<number>(), type = ref<PurchaseType>(), platformId = ref<number>(), keyword = ref('')
 const categories = ref<CategoryNode[]>([]), platforms = ref<PlatformItem[]>([]), data = ref<DashboardSpending>()
+const selectedPlatform = computed(() => platforms.value.find((item) => item.id === platformId.value))
 const page = ref(1), pageSize = 20, loading = ref(false), error = ref('')
 let requestId = 0
 const flatCategories = computed(() => { const result: Array<{ id: number; label: string }> = []; const visit = (nodes: CategoryNode[], prefix = '') => nodes.forEach(node => { const label = prefix ? `${prefix} / ${node.name}` : node.name; result.push({ id: node.id, label }); visit(node.children || [], label) }); visit(categories.value); return result })

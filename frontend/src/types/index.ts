@@ -15,7 +15,7 @@ export interface ApiEnvelope<T> { code: number; data: T; msg: string }
 export interface TagItem { id: number; name: string; color?: string; icon?: string }
 export interface AssetRelatedLink { url: string; description?: string }
 export interface AssetSpecItem { label?: string; value: string }
-export interface BrandInfo { id: number | null; name: string; alias?: string | null; initial?: string | null }
+export interface BrandInfo { id: number | null; name: string; alias?: string | null; initial?: string | null; icon?: string | null }
 export interface PurchaseRecord {
   id?: number; type: PurchaseType; name?: string; platformId?: number; platformName?: string; seller?: string
   price: number; shippingCost?: number; quantity?: number; purchaseDate: string; warrantyMonths?: number
@@ -140,8 +140,8 @@ export interface UpgradeRouteGraph {
 }
 export interface CategoryNode { id: number; name: string; parentId: number | null; level: number; sort: number; children: CategoryNode[] }
 export interface TagNode { id: number; name: string; parentId: number | null; color?: string; icon?: string; sort: number; children: TagNode[] }
-export interface BrandItem { id: number; name: string; alias?: string; initial?: string; sort?: number }
-export interface PlatformItem { id: number; name: string; link?: string; sort: number }
+export interface BrandItem { id: number; name: string; alias?: string; initial?: string; icon?: string | null; sort?: number }
+export interface PlatformItem { id: number; name: string; link?: string; icon?: string | null; sort: number }
 export interface Preferences { currency: string; dateFormat: string; autoBackupEnabled: boolean; autoBackupTime: string }
 export interface ExternalApiConfig {
   apiCode: string; displayName: string; baseUrl: string; authType: string; apiKeyConfigured: boolean
