@@ -18,6 +18,7 @@ public record AssetDetailDTO(
         String model,
         String serialNo,
         String specifications,
+        List<AssetSpecItemDTO> specItems,
         Long predecessorAssetId,
         AssetPredecessorDTO predecessorAsset,
         String status,

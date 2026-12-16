@@ -14,6 +14,7 @@ export type UpgradeRelationType = 'SEQUENCE' | 'ALTERNATIVE'
 export interface ApiEnvelope<T> { code: number; data: T; msg: string }
 export interface TagItem { id: number; name: string; color?: string; icon?: string }
 export interface AssetRelatedLink { url: string; description?: string }
+export interface AssetSpecItem { label?: string; value: string }
 export interface BrandInfo { id: number | null; name: string; alias?: string | null; initial?: string | null }
 export interface PurchaseRecord {
   id?: number; type: PurchaseType; name?: string; platformId?: number; platformName?: string; seller?: string
@@ -60,12 +61,12 @@ export interface AssetPriceHistoryPayload {
 export interface AssetPage { records: AssetSummary[]; total: number; page: number; pageSize: number }
 export interface AssetDetail extends AssetSummary {
   predecessorAssetId?: number | null; predecessorAsset?: AssetPredecessor | null
-  brand?: BrandInfo | null; model?: string; serialNo?: string; specifications?: string; retiredDate?: string; notes?: string; relatedLinks?: AssetRelatedLink[]; manualUseMonths?: number
+  brand?: BrandInfo | null; model?: string; serialNo?: string; specifications?: string; specItems?: AssetSpecItem[]; retiredDate?: string; notes?: string; relatedLinks?: AssetRelatedLink[]; manualUseMonths?: number
   purchases: PurchaseRecord[]; sales: SaleRecord[]
 }
 export interface AssetPayload {
   predecessorAssetId?: number | null
-  name: string; categoryId: number; brandId?: number; brand?: string; model?: string; serialNo?: string; specifications?: string
+  name: string; categoryId: number; brandId?: number; brand?: string; model?: string; serialNo?: string; specifications?: string; specItems?: AssetSpecItem[]
   status: AssetStatus; purchaseDate?: string; retiredDate?: string; coverImageUrl?: string; notes?: string
   relatedLinks?: AssetRelatedLink[]; manualUseMonths?: number
   tagIds?: number[]; targetCostStrategy?: 'NONE' | 'PRICE' | 'DATE' | 'CUSTOM'; targetCostValue?: number

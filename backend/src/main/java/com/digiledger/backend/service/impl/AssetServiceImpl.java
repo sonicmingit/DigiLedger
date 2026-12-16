@@ -25,6 +25,7 @@ import com.digiledger.backend.model.entity.Purchase;
 import com.digiledger.backend.model.entity.Sale;
 import com.digiledger.backend.model.enums.SaleScope;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.util.AssetSpecificationCodec;
 import com.digiledger.backend.util.StoragePathHelper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -183,6 +184,7 @@ public class AssetServiceImpl implements AssetService {
                 asset.getModel(),
                 asset.getSerialNo(),
                 asset.getSpecifications(),
+                AssetSpecificationCodec.parse(asset.getSpecifications()),
                 asset.getPredecessorAssetId(),
                 buildPredecessor(asset, primaryPurchase(purchases)),
                 asset.getStatus(),
@@ -464,7 +466,7 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
         asset.setBrand(determineBrandName(request.getBrand(), brand));
         asset.setModel(request.getModel());
         asset.setSerialNo(request.getSerialNo());
-        asset.setSpecifications(request.getSpecifications());
+        asset.setSpecifications(resolveSpecifications(request));
         asset.setPredecessorAssetId(request.getPredecessorAssetId());
         asset.setStatus(request.getStatus());
         asset.setPurchaseDate(request.getPurchaseDate());
@@ -476,6 +478,17 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
         asset.setManualUseMonths(request.getManualUseMonths());
         asset.setNotes(request.getNotes());
         return asset;
+    }
+
+    /** 优先采用结构化 specItems 并格式化为规范多行文本；未传 specItems 时原样兼容旧版 specifications 文本。 */
+    private String resolveSpecifications(AssetCreateRequest request) {
+        if (request.isSpecItemsSpecified()) {
+            if (request.getSpecItems() != null) {
+                return AssetSpecificationCodec.format(request.getSpecItems());
+            }
+            return request.getSpecifications();
+        }
+        return request.getSpecifications();
     }
 
     private void persistPurchases(Long assetId, List<PurchaseRequest> purchaseRequests, Map<Long, DictPlatform> platformCache) {

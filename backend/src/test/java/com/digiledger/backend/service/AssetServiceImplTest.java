@@ -3,7 +3,9 @@ package com.digiledger.backend.service;
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.mapper.*;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
+import com.digiledger.backend.model.dto.asset.AssetDetailDTO;
 import com.digiledger.backend.model.dto.asset.AssetSellRequest;
+import com.digiledger.backend.model.dto.asset.AssetSpecItemDTO;
 import com.digiledger.backend.model.dto.asset.PurchaseRequest;
 import com.digiledger.backend.model.dto.asset.SaleDTO;
 import com.digiledger.backend.model.entity.Sale;
@@ -128,6 +130,31 @@ class AssetServiceImplTest {
         service.updateAsset(1L, request);
         verify(assets, times(2)).update(saved.capture());
         assertEquals("", saved.getValue().getSpecifications());
+
+        // 结构化 specItems 优先写入并双向解析
+        AssetCreateRequest structured = new AssetCreateRequest();
+        structured.setName("手机"); structured.setCategoryId(3L); structured.setStatus("使用中");
+        structured.setSpecItems(List.of(
+                new AssetSpecItemDTO("处理器", "骁龙 W5 Gen 1"),
+                new AssetSpecItemDTO("屏幕", "1.54 英寸 LTPO AMOLED")
+        ));
+        service.updateAsset(1L, structured);
+        verify(assets, times(3)).update(saved.capture());
+        assertEquals("处理器：骁龙 W5 Gen 1\n屏幕：1.54 英寸 LTPO AMOLED", saved.getValue().getSpecifications());
+
+        existing.setSpecifications(saved.getValue().getSpecifications());
+        AssetDetailDTO detail = service.getAssetDetail(1L);
+        assertEquals(2, detail.specItems().size());
+        assertEquals("处理器", detail.specItems().get(0).getLabel());
+        assertEquals("骁龙 W5 Gen 1", detail.specItems().get(0).getValue());
+        assertEquals("屏幕", detail.specItems().get(1).getLabel());
+
+        // 历史纯文本段落完整保留，不丢失任何内容
+        existing.setSpecifications("黑色，钛合金表体，1200mAh 电池");
+        AssetDetailDTO legacyDetail = service.getAssetDetail(1L);
+        assertEquals(1, legacyDetail.specItems().size());
+        assertEquals("", legacyDetail.specItems().get(0).getLabel());
+        assertEquals("黑色，钛合金表体，1200mAh 电池", legacyDetail.specItems().get(0).getValue());
     }
 
     @Test

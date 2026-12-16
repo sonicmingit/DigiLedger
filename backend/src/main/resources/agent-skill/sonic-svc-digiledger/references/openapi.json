@@ -1322,6 +1322,26 @@
           "url"
         ]
       },
+      "SpecItem": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true,
+            "description": "参数名称，如「外观颜色」「机身材质」「屏幕规格」；兼容旧版无标签条目时可为空"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "参数具体内容"
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
       "PurchaseCreate": {
         "type": "object",
         "properties": {
@@ -1442,7 +1462,17 @@
           },
           "specifications": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "兼容旧版的配置规格文本；推荐改用 specItems 数组或每行一条「参数名：参数值」"
+          },
+          "specItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecItem"
+            },
+            "maxItems": 50,
+            "nullable": true,
+            "description": "推荐的结构化配置规格列表（[{label, value}]），传入时优先于 specifications 并同步格式化保存"
           },
           "status": {
             "type": "string",
@@ -1484,7 +1514,8 @@
           },
           "notes": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "物品备注，支持 Markdown 语法（标题、加粗、列表、引用、行内代码、待办与外链）"
           },
           "tagIds": {
             "type": "array",
@@ -1548,7 +1579,17 @@
           },
           "specifications": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "兼容旧版的配置规格文本；推荐改用 specItems 数组或每行一条「参数名：参数值」"
+          },
+          "specItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecItem"
+            },
+            "maxItems": 50,
+            "nullable": true,
+            "description": "推荐的结构化配置规格列表（[{label, value}]），传入时优先于 specifications 并同步格式化保存"
           },
           "status": {
             "type": "string",
@@ -1590,7 +1631,8 @@
           },
           "notes": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "物品备注，支持 Markdown 语法（标题、加粗、列表、引用、行内代码、待办与外链）"
           },
           "tagIds": {
             "type": "array",
@@ -1974,7 +2016,17 @@
           },
           "specifications": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "兼容旧版的配置规格文本；推荐改用 specItems 数组或每行一条「参数名：参数值」"
+          },
+          "specItems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecItem"
+            },
+            "maxItems": 50,
+            "nullable": true,
+            "description": "结构化配置规格列表（[{label, value}]）；传入 [] 或 null 清空配置规格"
           },
           "status": {
             "type": "string",
@@ -2015,7 +2067,8 @@
           },
           "notes": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "物品备注，支持 Markdown 语法"
           },
           "id": {
             "type": "integer",

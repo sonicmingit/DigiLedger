@@ -64,4 +64,18 @@ class OpenAssetServiceTest {
         existing(); assertThrows(ConstraintViolationException.class, () -> service().patch(42L, patch("{\"name\":null}")));
         verify(assets, never()).updateAsset(anyLong(), any());
     }
+    @Test void patchingSpecItemsReplacesLegacySpecificationsAndSupportsClear() throws Exception {
+        existing();
+        service().patch(42L, patch("{\"specItems\":[{\"label\":\"机身颜色\",\"value\":\"钛金属黑\"},{\"label\":\"芯片\",\"value\":\"双芯\"}]}"));
+        ArgumentCaptor<AssetCreateRequest> request = ArgumentCaptor.forClass(AssetCreateRequest.class);
+        verify(assets).updateAsset(eq(42L), request.capture());
+        assertTrue(request.getValue().isSpecItemsSpecified());
+        assertEquals(2, request.getValue().getSpecItems().size());
+        assertNull(request.getValue().getSpecifications());
+
+        service().patch(42L, patch("{\"specItems\":[]}"));
+        verify(assets, times(2)).updateAsset(eq(42L), request.capture());
+        assertTrue(request.getValue().isSpecItemsSpecified());
+        assertTrue(request.getValue().getSpecItems().isEmpty());
+    }
 }

@@ -1,5 +1,5 @@
 <template>
-  <section class="card price-history-card" aria-labelledby="price-history-heading">
+  <section v-if="shouldShowPanel" class="card price-history-card" aria-labelledby="price-history-heading">
     <div class="card-heading">
       <div>
         <div class="title-row">
@@ -16,7 +16,7 @@
       <span>{{ error }}</span>
       <button type="button" class="secondary-button" @click="load">重试</button>
     </div>
-    <template v-else-if="view">
+    <template v-else-if="view && recordCount > 0">
       <!-- 4 KPI summary blocks -->
       <div class="kpi-grid">
         <article class="kpi-box">
@@ -278,19 +278,19 @@
         </div>
       </template>
     </template>
-
-    <AssetPriceRecordDialog
-      v-model="dialogOpen"
-      :asset-id="assetId"
-      :asset-name="assetName"
-      :baseline-price="view?.baseline?.price"
-      :baseline-date="view?.baseline?.purchaseDate"
-      :current-lowest-price="view?.summary?.lowestPrice"
-      :platforms="platforms"
-      :record="editingRecord"
-      @saved="handleSaved"
-    />
   </section>
+
+  <AssetPriceRecordDialog
+    v-model="dialogOpen"
+    :asset-id="assetId"
+    :asset-name="assetName"
+    :baseline-price="view?.baseline?.price"
+    :baseline-date="view?.baseline?.purchaseDate"
+    :current-lowest-price="view?.summary?.lowestPrice"
+    :platforms="platforms"
+    :record="editingRecord"
+    @saved="handleSaved"
+  />
 </template>
 
 <script setup lang="ts">
@@ -335,6 +335,7 @@ const dialogOpen = ref(false)
 const editingRecord = ref<AssetPriceHistoryRecord | null>(null)
 
 const recordCount = computed(() => view.value?.records.length ?? 0)
+const shouldShowPanel = computed(() => Boolean(error.value) || recordCount.value > 0)
 
 const money = (value?: number | null) =>
   value == null ? '—' : `¥${Number(value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
@@ -604,9 +605,10 @@ onMounted(load)
 
 <style scoped>
 .price-history-card {
-  margin-top: 24px;
-  padding: 22px;
-  border: 1px solid #edf0e9;
+  margin-top: 18px;
+  padding: 20px 22px;
+  border-radius: 22px;
+  border: 1px solid #eef0ea;
 }
 .card-heading {
   display: flex;
@@ -622,7 +624,8 @@ onMounted(load)
 }
 .card-heading h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
+  font-weight: 700;
 }
 .count-pill {
   display: inline-flex;

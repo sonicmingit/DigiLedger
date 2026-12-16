@@ -55,13 +55,13 @@ public class McpToolService {
                 input.parameters("/assets/{id}/image", "get"),
                 args -> images.assetImage(assets.getAssetDetail(number(args, "id")), args.path("kind").asText("cover"),
                         optionalId(args, "record_id"), args.path("index").asInt(0)));
-        write("create_asset", "确认后新增物品。先查重、核对分类，在 purchases 里携带一条 PRIMARY 主购及真实日期和实付金额。", input.schema("AssetCreate"), args -> {
+        write("create_asset", "确认后新增物品。先查重、核对分类，在 purchases 里携带一条 PRIMARY 主购及真实日期和实付金额。配置规格推荐用 specItems 参数列表，备注 notes 支持 Markdown。", input.schema("AssetCreate"), args -> {
             AssetCreateRequest request = json.convertValue(args, AssetCreateRequest.class);
             var violations = validator.validate(request);
             if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
             return Map.of("id", assets.createAsset(request));
         });
-        write("update_asset", "局部编辑主档。null 清空可空字段，[] 清空集合。已丢弃状态会清理出售记录。",
+        write("update_asset", "局部编辑主档。null 清空可空字段，[] 清空集合。配置规格推荐传 specItems 参数列表，notes 支持 Markdown。已丢弃状态会清理出售记录。",
                 withBody("/assets/{id}", "patch", "patch", "AssetPatch"),
                 args -> done(() -> edits.patch(number(args, "id"), body(args, "patch"))));
         write("delete_asset", "仅在用户明确要求删除时调用。沿用关联记录限制。", id,

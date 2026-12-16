@@ -34,6 +34,18 @@ public class AssetCreateRequest {
 
     private String specifications;
 
+    /** 结构化配置规格列表，传入时优先于 specifications，服务端会同步格式化写入 specifications。 */
+    @Size(max = 50, message = "配置规格最多 50 项")
+    private List<@Valid AssetSpecItemDTO> specItems;
+
+    @JsonIgnore
+    private boolean specItemsSpecified;
+
+    public void setSpecItems(List<AssetSpecItemDTO> specItems) {
+        this.specItems = specItems;
+        this.specItemsSpecified = true;
+    }
+
     @Positive(message = "上代产品ID必须为正数")
     private Long predecessorAssetId;
 
