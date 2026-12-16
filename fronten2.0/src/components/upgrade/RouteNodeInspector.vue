@@ -206,15 +206,17 @@ const statusPillClass = computed(() => {
 .mono { font-family: var(--dl-font-mono); }
 
 .dark-inspector-card {
+  position: sticky;
+  top: 20px;
   border-radius: 24px;
   background: var(--dl-black);
   border: 1px solid #262b22;
   color: #fff;
-  padding: 18px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-height: 580px;
+  gap: 13px;
+  min-height: 540px;
   box-shadow: 0 12px 30px rgba(15, 16, 14, .12);
 }
 .dark-inspector-card.empty {
@@ -323,7 +325,7 @@ const statusPillClass = computed(() => {
   cursor: pointer;
 }
 .insp-name-btn strong {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 800;
   line-height: 1.3;
   overflow: hidden;
@@ -332,7 +334,7 @@ const statusPillClass = computed(() => {
 }
 .insp-name-btn span {
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--dl-lime);
 }
@@ -350,11 +352,11 @@ const statusPillClass = computed(() => {
   border: 1px solid #2a3026;
   min-width: 0;
 }
-.insp-stat span { display: block; font-size: 10px; color: #8c9386; }
+.insp-stat span { display: block; font-size: 11px; color: #8c9386; }
 .insp-stat strong {
   display: block;
-  margin-top: 3px;
-  font-size: 11.5px;
+  margin-top: 4px;
+  font-size: 13px;
   font-weight: 700;
   color: #fff;
   overflow: hidden;
@@ -386,8 +388,8 @@ const statusPillClass = computed(() => {
   display: grid;
   gap: 5px;
 }
-.delta-title { font-size: 11px; font-weight: 700; color: #fff; }
-.delta-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: #c4cbc0; }
+.delta-title { font-size: 12px; font-weight: 700; color: #fff; }
+.delta-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: #c4cbc0; }
 .delta-row b { color: var(--dl-lime); }
 
 .insp-remark {

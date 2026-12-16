@@ -42,7 +42,7 @@
     <template v-else>
       <div v-if="graphLoading" class="dark-state-panel" aria-live="polite">
         <div class="state-spinner" />
-        <span>正在构建电路拓扑与财务核算…</span>
+        <span>正在构建升级路线图与财务核算…</span>
       </div>
       <div v-else-if="graphError" class="dark-state-panel">
         <strong>暂时无法加载路线图</strong>
@@ -98,7 +98,7 @@
                 :class="{ active: detailView === 'graph' }"
                 @click="detailView = 'graph'"
               >
-                电路拓扑图
+                升级路线图
               </button>
               <button
                 type="button"
@@ -488,7 +488,7 @@
       <template #footer>
         <button type="button" class="dl-btn-cancel" @click="nodeDrawer = false">取消</button>
         <button type="button" class="dl-btn-save" :disabled="saving" @click="saveNode">
-          {{ saving ? '保存中…' : '保存并刷新电路图' }}
+          {{ saving ? '保存中…' : '保存并刷新路线图' }}
         </button>
       </template>
     </el-drawer>
@@ -881,7 +881,7 @@ const screenTitle = computed(() => (pageMode.value === 'list' ? '升级路线' :
 const screenSubtitle = computed(() =>
   pageMode.value === 'list'
     ? '以真实物品为核心，追踪每一次设备换代周期、出售回血与净投入脉络。'
-    : '最新代位于左侧，点击节点挂载上级、同级或下级；心愿预算独立核算。'
+    : '最新代位于上方，纵向依次回溯历代演进，同级备用向右展开；心愿预算独立核算。'
 )
 const selectedNode = computed(() => graph.value?.nodes.find(node => node.nodeId === selectedNodeId.value))
 const actualSummary = computed<UpgradeActualSummary>(
@@ -1383,6 +1383,9 @@ onMounted(async () => {
 
 <style scoped>
 .mono { font-family: var(--dl-font-mono); }
+.page.routes-page {
+  max-width: min(1760px, 100%);
+}
 .routes-page :deep(.page-header) {
   height: auto;
   min-height: 68px;
@@ -1599,12 +1602,12 @@ onMounted(async () => {
   cursor: pointer;
 }
 
-/* 模块 3A（02）：左右独立分离的暗核画布 + 检查器（严格顶部齐平） */
+/* 模块 3A（02）：左右独立分离的纵向路线图 + 跟随滚动的暗核 HUD 检查器 */
 .p2-split-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 304px;
-  gap: 16px;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 18px;
+  align-items: start;
 }
 
 /* 抽屉 & 弹窗内部布局 */
@@ -1870,11 +1873,14 @@ onMounted(async () => {
 .image-preview { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 14px; object-fit: contain; }
 
 /* 响应式自适应 */
+@media (max-width: 1480px) {
+  .p2-split-workspace { grid-template-columns: minmax(0, 1fr) 308px; }
+}
 @media (max-width: 1340px) {
   .fm-cell { padding: 14px 14px; }
   .fm-cell.lead .fm-value { font-size: 24px; }
   .fm-value { font-size: 18px; }
-  .p2-split-workspace { grid-template-columns: minmax(0, 1fr) 284px; }
+  .p2-split-workspace { grid-template-columns: minmax(0, 1fr) 292px; }
 }
 @media (max-width: 1120px) {
   .finance-module { grid-template-columns: repeat(3, minmax(0, 1fr)); }

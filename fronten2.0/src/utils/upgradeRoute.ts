@@ -12,8 +12,8 @@ export type NodePosition = 'BEFORE' | 'ALTERNATIVE' | 'AFTER'
 export interface PositionedNode {
   node: UpgradeGraphNode
   generation: number
-  colIndex: number
-  isMainRow: boolean
+  rowIndex: number
+  isMainNode: boolean
   x: number
   y: number
   width: number
@@ -31,19 +31,19 @@ export interface PositionedEdge {
   toY: number
   chipX: number
   chipY: number
-  tickTopY?: number
   gapText: string
   deltaText: string
   outflowText: string
 }
 
-export interface EpochColumnMeta {
+export interface EpochRowMeta {
   generation: number
   code: string
   label: string
   period: string
-  x: number
-  width: number
+  y: number
+  height: number
+  centerY: number
   isCurrent: boolean
   isPlannedOnly: boolean
 }
@@ -51,22 +51,24 @@ export interface EpochColumnMeta {
 export interface TopologyLayout {
   width: number
   height: number
-  epochs: EpochColumnMeta[]
+  epochRailX: number
+  epochs: EpochRowMeta[]
   nodes: PositionedNode[]
   edges: PositionedEdge[]
 }
 
 export const LAYOUT_CONST = {
-  PAD_X: 20,
-  EPOCH_Y: 0,
-  CHIP_TOP_Y: 36,
-  MAIN_ROW_Y: 82,
-  NODE_W: 184,
-  MAIN_NODE_H: 208,
-  ALT_NODE_H: 102,
-  COL_GAP: 58,
-  ALT_GAP: 38,
-  PAD_BOTTOM: 58
+  PAD_X: 24,
+  PAD_TOP: 24,
+  PAD_BOTTOM: 44,
+  EPOCH_W: 112,
+  EPOCH_GAP: 22,
+  MAIN_W: 392,
+  MAIN_H: 138,
+  ALT_W: 300,
+  ALT_H: 118,
+  ROW_GAP: 74,
+  ALT_GAP: 134
 } as const
 
 export function formatMoney(value?: number | null): string {
@@ -141,8 +143,13 @@ export function generationCode(gen: number): string {
   return `GEN_${String(gen).padStart(2, '0')}`
 }
 
+/**
+ * 只有未关联真实物品的心愿/计划节点才判定为规划态；
+ * 避免历史真实物品节点因 DB 默认 status='PLANNED' 而被误判为心愿规划。
+ */
 export function isPlannedNode(node: UpgradeGraphNode): boolean {
-  return node.nodeType === 'WISHLIST' || node.nodeType === 'PLANNED' || node.status === 'PLANNED'
+  if (node.assetId) return false
+  return node.nodeType === 'WISHLIST' || node.nodeType === 'PLANNED'
 }
 
 export function hasMainSale(node: UpgradeGraphNode): boolean {
@@ -156,7 +163,9 @@ export function isSoldNode(node: UpgradeGraphNode): boolean {
 export function nodeStatusLabel(node: UpgradeGraphNode): string {
   if (isPlannedNode(node)) return '心愿规划'
   if (isSoldNode(node)) return '已出售'
-  return node.assetStatus || (node.status as string) || '待补充'
+  if (node.assetStatus) return node.assetStatus
+  if (node.status && node.status !== 'PLANNED') return node.status
+  return '使用中'
 }
 
 export function nodePrimaryAmount(node: UpgradeGraphNode): number | undefined {
@@ -212,20 +221,22 @@ export function fallbackCoverSvg(gen: number, dark = false): string {
   const bg = dark ? '#1a2016' : '#eef8dc'
   const fg = dark ? '#b7ff3c' : '#4a6b00'
   return `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120"><rect width="160" height="120" rx="12" fill="${bg}"/><text x="80" y="64" dominant-baseline="middle" text-anchor="middle" fill="${fg}" font-family="sans-serif" font-weight="700" font-size="18">GEN ${String(gen).padStart(2, '0')}</text></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160"><rect width="160" height="160" rx="16" fill="${bg}"/><text x="80" y="84" dominant-baseline="middle" text-anchor="middle" fill="${fg}" font-family="sans-serif" font-weight="700" font-size="22">GEN ${String(gen).padStart(2, '0')}</text></svg>`
   )}`
 }
 
 /**
- * 计算按代际倒序（最新代在左，第 1 代在右）的确定性拓扑坐标。
- * 主线节点位于首行，同级备用节点沿同一代纵向排布，保证所有 SVG 连线与遥测芯片精准对齐。
+ * 纵向主线 + 横向同级分支布局引擎：
+ * - 最新一代位于最上方，向下依次递减至第 1 代，天然适配 10~20+ 代长链路且保持 100% 清晰大字号；
+ * - 同代备用节点沿该代右侧横向展开，使用虚线分支与行内对比标签清晰区分主线与旁支。
  */
 export function computeTopologyLayout(
   visibleNodes: UpgradeGraphNode[],
   links: UpgradeGraphLink[],
   mainAssetId?: number | null
 ): TopologyLayout {
-  const { PAD_X, CHIP_TOP_Y, MAIN_ROW_Y, NODE_W, MAIN_NODE_H, ALT_NODE_H, COL_GAP, ALT_GAP, PAD_BOTTOM } = LAYOUT_CONST
+  const { PAD_X, PAD_TOP, PAD_BOTTOM, EPOCH_W, EPOCH_GAP, MAIN_W, MAIN_H, ALT_W, ALT_H, ROW_GAP, ALT_GAP } = LAYOUT_CONST
+  const mainX = PAD_X + EPOCH_W + EPOCH_GAP
 
   const genMap = new Map<number, UpgradeGraphNode[]>()
   for (const node of visibleNodes) {
@@ -235,15 +246,16 @@ export function computeTopologyLayout(
     genMap.set(gen, bucket)
   }
 
-  // 最新代在最左侧，第 1 代位于最右侧
+  // 最新代在最上方，第 1 代在最下方
   const sortedGens = Array.from(genMap.keys()).sort((a, b) => b - a)
-  const epochs: EpochColumnMeta[] = []
+  const epochs: EpochRowMeta[] = []
   const positioned: PositionedNode[] = []
   const posById = new Map<number, PositionedNode>()
 
-  let maxBottom = MAIN_ROW_Y + MAIN_NODE_H
+  let maxRight = mainX + MAIN_W
+  let currentY = PAD_TOP
 
-  sortedGens.forEach((gen, colIndex) => {
+  sortedGens.forEach((gen, rowIndex) => {
     const bucket = (genMap.get(gen) || []).slice().sort((a, b) => {
       const aMain = a.mainline ? 1 : 0
       const bMain = b.mainline ? 1 : 0
@@ -251,51 +263,60 @@ export function computeTopologyLayout(
       return Number(a.sort || 0) - Number(b.sort || 0)
     })
 
-    const colX = PAD_X + colIndex * (NODE_W + COL_GAP)
     const dates = bucket.map(n => n.purchaseDate || n.periodLabel).filter(Boolean).sort() as string[]
     const isCurrent = bucket.some(n => mainAssetId && n.assetId === mainAssetId)
     const isPlannedOnly = bucket.every(n => isPlannedNode(n))
+
+    const rowY = currentY
+    const centerY = rowY + Math.round(MAIN_H / 2)
 
     epochs.push({
       generation: gen,
       code: generationCode(gen),
       label: generationLabel(gen),
       period: dates[0] ? formatYearMonth(dates[0]) : '待定',
-      x: colX,
-      width: NODE_W,
+      y: rowY,
+      height: MAIN_H,
+      centerY,
       isCurrent,
       isPlannedOnly
     })
 
-    let nextAltY = MAIN_ROW_Y + MAIN_NODE_H + ALT_GAP
+    let nextAltX = mainX + MAIN_W + ALT_GAP
 
     bucket.forEach((node, idx) => {
-      const isMainRow = idx === 0
-      const h = isMainRow ? MAIN_NODE_H : ALT_NODE_H
-      const y = isMainRow ? MAIN_ROW_Y : nextAltY
-      if (!isMainRow) {
-        nextAltY += ALT_NODE_H + 18
+      const isMainNode = idx === 0
+      const w = isMainNode ? MAIN_W : ALT_W
+      const h = isMainNode ? MAIN_H : ALT_H
+      const x = isMainNode ? mainX : nextAltX
+      const y = isMainNode ? rowY : rowY + Math.round((MAIN_H - ALT_H) / 2)
+
+      if (!isMainNode) {
+        nextAltX += ALT_W + 44
       }
+      if (x + w > maxRight) maxRight = x + w
+
       const item: PositionedNode = {
         node,
         generation: gen,
-        colIndex,
-        isMainRow,
-        x: colX,
+        rowIndex,
+        isMainNode,
+        x,
         y,
-        width: NODE_W,
+        width: w,
         height: h
       }
       positioned.push(item)
       posById.set(node.nodeId, item)
-      if (y + h > maxBottom) maxBottom = y + h
     })
+
+    currentY += MAIN_H + (rowIndex < sortedGens.length - 1 ? ROW_GAP : 0)
   })
 
   const edges: PositionedEdge[] = []
   const seenKeys = new Set<string>()
 
-  // 1. 先按后端真实 links 生成连线
+  // 1. 按后端真实 links 生成纵向主线连线 & 横向同级分支连线
   for (const link of links) {
     const from = posById.get(link.fromNodeId)
     const to = posById.get(link.toNodeId)
@@ -306,47 +327,47 @@ export function computeTopologyLayout(
     if (seenKeys.has(key)) continue
     seenKeys.add(key)
 
-    if (type === 'ALTERNATIVE' || from.colIndex === to.colIndex) {
-      // 同代纵向虚线连接
-      const topNode = from.y <= to.y ? from : to
-      const bottomNode = from.y <= to.y ? to : from
-      const cx = topNode.x + topNode.width / 2
-      const startY = topNode.y + topNode.height
-      const endY = bottomNode.y
+    if (type === 'ALTERNATIVE' || from.rowIndex === to.rowIndex) {
+      // 同代横向虚线分支（从左侧主节点指向右侧备用节点）
+      const leftNode = from.x <= to.x ? from : to
+      const rightNode = from.x <= to.x ? to : from
+      const startX = leftNode.x + leftNode.width
+      const endX = rightNode.x
+      const midY = Math.round(rightNode.y + rightNode.height / 2)
       edges.push({
         id: `link-${link.linkId}`,
         link,
         type: 'ALTERNATIVE',
-        isPlanned: isPlannedNode(bottomNode.node),
-        fromX: cx,
-        fromY: startY,
-        toX: cx,
-        toY: endY,
-        chipX: cx + 56,
-        chipY: (startY + endY) / 2,
+        isPlanned: isPlannedNode(rightNode.node),
+        fromX: startX,
+        fromY: midY,
+        toX: endX,
+        toY: midY,
+        chipX: Math.round((startX + endX) / 2),
+        chipY: midY,
         gapText: '同级备用',
         deltaText: link.purchasePriceDelta != null ? formatSignedMoney(link.purchasePriceDelta) : '并行对比',
         outflowText: ''
       })
     } else {
-      // 跨代主线连线（注意最新代在左，所以 from 通常在右侧，to 在左侧）
-      const fromIsRight = from.x > to.x
-      const startX = fromIsRight ? from.x : from.x + from.width
-      const endX = fromIsRight ? to.x + to.width : to.x
-      const busY = MAIN_ROW_Y + Math.round(MAIN_NODE_H * 0.42)
-      const midX = (startX + endX) / 2
+      // 跨代纵向主线连线（旧代在下方 from，新代在上方 to）
+      const topNode = from.y < to.y ? from : to
+      const bottomNode = from.y < to.y ? to : from
+      const busX = Math.round(mainX + MAIN_W / 2)
+      const startY = bottomNode.y
+      const endY = topNode.y + topNode.height
+      const midY = Math.round((startY + endY) / 2)
       edges.push({
         id: `link-${link.linkId}`,
         link,
         type: 'SEQUENCE',
         isPlanned: isPlannedNode(to.node) || isPlannedNode(from.node),
-        fromX: startX,
-        fromY: busY,
-        toX: endX,
-        toY: busY,
-        chipX: midX,
-        chipY: CHIP_TOP_Y,
-        tickTopY: CHIP_TOP_Y + 24,
+        fromX: busX,
+        fromY: startY,
+        toX: busX,
+        toY: endY,
+        chipX: busX,
+        chipY: midY,
         gapText: gapLabel(link),
         deltaText: priceDeltaLabel(link),
         outflowText: netOutflowLabel(link)
@@ -354,34 +375,34 @@ export function computeTopologyLayout(
     }
   }
 
-  // 2. 对同代中有备用节点但尚未有显式 ALTERNATIVE link 的情况补绘视觉辅助虚线，保证分支直观
+  // 2. 补绘同代隐式横向分支虚线，确保无显式 link 时仍直观体现从属关系
   for (const gen of sortedGens) {
-    const colNodes = positioned.filter(p => p.generation === gen)
-    if (colNodes.length > 1) {
-      const main = colNodes[0]
-      for (let i = 1; i < colNodes.length; i++) {
-        const alt = colNodes[i]
+    const rowNodes = positioned.filter(p => p.generation === gen)
+    if (rowNodes.length > 1) {
+      const main = rowNodes[0]
+      for (let i = 1; i < rowNodes.length; i++) {
+        const alt = rowNodes[i]
         const exists = edges.some(
           e =>
             (e.link.fromNodeId === main.node.nodeId && e.link.toNodeId === alt.node.nodeId) ||
             (e.link.fromNodeId === alt.node.nodeId && e.link.toNodeId === main.node.nodeId)
         )
         if (!exists) {
-          const prev = colNodes[i - 1]
-          const cx = prev.x + prev.width / 2
-          const startY = prev.y + prev.height
-          const endY = alt.y
+          const prev = rowNodes[i - 1]
+          const startX = prev.x + prev.width
+          const endX = alt.x
+          const midY = Math.round(alt.y + alt.height / 2)
           edges.push({
             id: `implicit-alt-${prev.node.nodeId}-${alt.node.nodeId}`,
             link: { linkId: -i, fromNodeId: main.node.nodeId, toNodeId: alt.node.nodeId, relationType: 'ALTERNATIVE' },
             type: 'ALTERNATIVE',
             isPlanned: isPlannedNode(alt.node),
-            fromX: cx,
-            fromY: startY,
-            toX: cx,
-            toY: endY,
-            chipX: cx + 56,
-            chipY: (startY + endY) / 2,
+            fromX: startX,
+            fromY: midY,
+            toX: endX,
+            toY: midY,
+            chipX: Math.round((startX + endX) / 2),
+            chipY: midY,
             gapText: '同级备用',
             deltaText: '仅计总额',
             outflowText: ''
@@ -391,11 +412,17 @@ export function computeTopologyLayout(
     }
   }
 
-  const colCount = Math.max(1, sortedGens.length)
-  const width = PAD_X * 2 + colCount * NODE_W + Math.max(0, colCount - 1) * COL_GAP
-  const height = maxBottom + PAD_BOTTOM
+  const width = maxRight + PAD_X
+  const height = Math.max(240, currentY + PAD_BOTTOM)
 
-  return { width, height, epochs, nodes: positioned, edges }
+  return {
+    width,
+    height,
+    epochRailX: PAD_X + EPOCH_W - 8,
+    epochs,
+    nodes: positioned,
+    edges
+  }
 }
 
 /** 导出当前路线明细表为 UTF-8 BOM CSV */

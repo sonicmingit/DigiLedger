@@ -32,7 +32,7 @@ button { color: inherit; }
 .profile { position: absolute; bottom: 22px; left: 18px; width: 188px; height: 58px; padding: 8px 14px; display: flex; align-items: center; gap: 10px; border-radius: 20px; background: var(--dl-text); }
 .avatar { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; background: var(--dl-lime); color: var(--dl-black); font-weight: 700; font-size: 10px; }
 .profile > div:last-child { display: flex; flex-direction: column; gap: 2px; }.profile strong { font-size: 13px; }.profile span { color: var(--dl-muted); font-size: 10px; }
-.main-content { min-height: 100vh; margin-left: 224px; padding: 34px 40px 46px; overflow: hidden; }
+.main-content { min-height: 100vh; margin-left: 224px; padding: 34px 40px 46px; overflow-x: clip; }
 .page { max-width: 1136px; margin: 0 auto; }
 .page-header { height: 72px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-start; }
 .page-header h1 { margin: 0; font-size: 30px; line-height: 43px; letter-spacing: -.02em; }
