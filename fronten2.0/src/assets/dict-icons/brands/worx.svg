@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect x="4" y="4" width="56" height="56" rx="14" fill="#1E2022"/>
+    <rect x="4" y="46" width="56" height="14" rx="0" fill="#FF6600" clip-path="url(#dl-brand-worx-clip)"/>
+    <defs>
+      <clipPath id="dl-brand-worx-clip"><rect x="4" y="4" width="56" height="56" rx="14"/></clipPath>
+    </defs>
+    <text x="32" y="30" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="15.5" font-weight="900" font-style="italic" letter-spacing="0.2" fill="#FF6600">WORX</text>
+  </svg>

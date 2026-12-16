@@ -94,6 +94,17 @@ const BRAND_SEEDS: PresetSeed[] = [
   { slug: 'shokz', label: 'Shokz 韶音', brandColor: '#FF5A00', keywords: ['shokz', '韶音', 'aftershokz'] },
   { slug: 'keychron', label: 'Keychron 渴创', brandColor: '#FF6B00', keywords: ['keychron', '渴创'] },
   { slug: 'godox', label: 'Godox 神牛', brandColor: '#E60012', keywords: ['godox', '神牛'] },
+  { slug: 'nokia', label: 'Nokia 诺基亚', brandColor: '#005AFF', keywords: ['nokia', '诺基亚'] },
+  { slug: 'motorola', label: 'Motorola 摩托罗拉', brandColor: '#005FBE', keywords: ['motorola', 'moto', '摩托罗拉'] },
+  { slug: 'lg', label: 'LG', brandColor: '#A50034', keywords: ['lg'] },
+  { slug: 'scishare', label: 'SCISHARE 心想', brandColor: '#171915', keywords: ['scishare', '心想'] },
+  { slug: 'flair', label: 'Flair / Wizard', brandColor: '#D62828', keywords: ['flair', 'wizard', 'flair espresso'] },
+  { slug: 'smartisan', label: 'Smartisan 锤子', brandColor: '#C82027', keywords: ['smartisan', '锤子', '锤子手机', '锤子科技', '坚果'] },
+  { slug: 'worx', label: 'WORX 威克士', brandColor: '#FF6600', keywords: ['worx', '威克士'] },
+  { slug: 'bosch', label: 'Bosch 博世', brandColor: '#EA0016', keywords: ['bosch', '博世'] },
+  { slug: 'hoto', label: 'HOTO 小猴', brandColor: '#111111', keywords: ['hoto', '小猴', '小猴工具'] },
+  { slug: 'olympus', label: 'Olympus 奥林巴斯', brandColor: '#08107B', keywords: ['olympus', '奥林巴斯', 'om system'] },
+  { slug: 'oneplus', label: 'OnePlus 一加', brandColor: '#EB0029', keywords: ['oneplus', '一加'] },
 ]
 
 const PLATFORM_SEEDS: PresetSeed[] = [
@@ -116,6 +127,8 @@ const PLATFORM_SEEDS: PresetSeed[] = [
   { slug: 'smzdm', label: '什么值得买', brandColor: '#D9232E', keywords: ['什么值得买', '值得买', 'smzdm'] },
   { slug: 'zhuanzhuan', label: '转转', brandColor: '#FF4D4F', keywords: ['转转', 'zhuanzhuan'] },
   { slug: 'samsclub', label: '山姆会员商店', brandColor: '#0067A0', keywords: ['山姆', "sam's", 'samsclub'] },
+  { slug: 'bambulab-store', label: '拓竹商城', brandColor: '#00AE42', keywords: ['拓竹商城', '拓竹', 'bambulab', 'bambulab.cn', 'bambulab.com'] },
+  { slug: 'forum', label: '论坛 / 社区', brandColor: '#4F46E5', keywords: ['论坛', '社区', '贴吧', 'chiphell', 'v2ex', '酷安'] },
   { slug: 'official-store', label: '品牌官网 / 官方店', brandColor: '#171915', keywords: ['官网', '官方', '官方店', '旗舰店'] },
   { slug: 'offline-store', label: '线下门店 / 实体店', brandColor: '#2563EB', keywords: ['线下', '实体店', '门店', '专卖店'] },
   { slug: 'overseas', label: '海淘 / 跨境', brandColor: '#0EA5E9', keywords: ['海淘', '跨境', '代购', '转运'] },
