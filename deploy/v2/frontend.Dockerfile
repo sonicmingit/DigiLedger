@@ -1,5 +1,6 @@
 FROM node:22-alpine AS build
 WORKDIR /app
+COPY VERSION /VERSION
 COPY fronten2.0/package.json fronten2.0/package-lock.json ./
 RUN npm ci
 COPY fronten2.0/ ./

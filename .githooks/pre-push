@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# 推送 main 分支前校验 VERSION 是否较远端 main 严格递增（同时兜底 fast-forward 合并）。
+set -eu
+
+HOOK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=.githooks/_version-check.sh
+. "$HOOK_DIR/_version-check.sh"
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" != "refs/heads/main" ]; then
+    continue
+  fi
+  if [ "$local_sha" = "$ZERO_SHA" ] || [ "$local_sha" = "$remote_sha" ]; then
+    continue
+  fi
+
+  if [ "$remote_sha" = "$ZERO_SHA" ]; then
+    OLD_VER=""
+  else
+    OLD_VER=$(read_git_version "${remote_sha}:VERSION")
+  fi
+
+  NEW_VER=$(read_git_version "${local_sha}:VERSION")
+  PKG_VER=$(read_git_pkg_version "${local_sha}:fronten2.0/package.json")
+
+  check_version_bump "$OLD_VER" "$NEW_VER" "$PKG_VER" "pre-push(main)"
+done
