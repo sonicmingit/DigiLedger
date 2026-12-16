@@ -424,8 +424,16 @@
               <el-date-picker v-model="purchase.purchaseDate" value-format="YYYY-MM-DD" placeholder="请选择购买日期" :shortcuts="dateShortcuts" />
             </el-form-item>
             <el-form-item label="平台">
-              <el-select v-model="purchase.platformId" clearable placeholder="请选择平台">
-                <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" />
+              <el-select v-model="purchase.platformId" clearable filterable placeholder="请选择平台">
+                <template v-if="findPlatform(purchase.platformId)" #prefix>
+                  <DictIconBadge :icon="findPlatform(purchase.platformId)?.icon" :name="findPlatform(purchase.platformId)?.name" kind="platform" size="xs" />
+                </template>
+                <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id">
+                  <span class="dl-icon-option">
+                    <DictIconBadge :icon="p.icon" :name="p.name" kind="platform" size="xs" />
+                    <span>{{ p.name }}</span>
+                  </span>
+                </el-option>
               </el-select>
             </el-form-item>
             <el-form-item label="卖家 / 店铺">
@@ -553,8 +561,16 @@
                 <el-date-picker v-model="sale.saleDate" value-format="YYYY-MM-DD" placeholder="请选择出售日期" :shortcuts="dateShortcuts" />
               </el-form-item>
               <el-form-item label="出售平台" style="margin-bottom: 0">
-                <el-select v-model="sale.platformId" clearable placeholder="请选择平台">
-                  <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" />
+                <el-select v-model="sale.platformId" clearable filterable placeholder="请选择平台">
+                  <template v-if="findPlatform(sale.platformId)" #prefix>
+                    <DictIconBadge :icon="findPlatform(sale.platformId)?.icon" :name="findPlatform(sale.platformId)?.name" kind="platform" size="xs" />
+                  </template>
+                  <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id">
+                    <span class="dl-icon-option">
+                      <DictIconBadge :icon="p.icon" :name="p.name" kind="platform" size="xs" />
+                      <span>{{ p.name }}</span>
+                    </span>
+                  </el-option>
                 </el-select>
               </el-form-item>
               <el-form-item label="买家（选填）" style="margin-bottom: 0">
@@ -692,6 +708,7 @@ import AssetPredecessorSummary from '@/components/AssetPredecessorSummary.vue'
 import AssetPredecessorManageDialog from '@/components/AssetPredecessorManageDialog.vue'
 import AssetPriceHistoryPanel from '@/components/AssetPriceHistoryPanel.vue'
 import AssetPreviewDialog from '@/components/AssetPreviewDialog.vue'
+import DictIconBadge from '@/components/DictIconBadge.vue'
 import { primaryPurchaseRecord } from '@/utils/predecessor'
 import { parseSpecItems } from '@/utils/specifications'
 import { renderSafeMarkdown } from '@/utils/markdown'
@@ -705,6 +722,7 @@ const workspace = useWorkspaceStore()
 const asset = ref<AssetDetail>()
 const categories = ref<CategoryNode[]>([])
 const platforms = ref<PlatformItem[]>([])
+const findPlatform = (id?: number) => platforms.value.find((item) => item.id === id)
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)

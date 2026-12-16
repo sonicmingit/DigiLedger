@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><rect x="4" y="4" width="56" height="56" rx="14" fill="#FFE600"/>
+    <defs>
+      <clipPath id="dl-brand-nikon-clip"><rect x="4" y="4" width="56" height="56" rx="14"/></clipPath>
+    </defs>
+    <g clip-path="url(#dl-brand-nikon-clip)">
+      <path d="M-2 52 L54 4 L64 4 L64 14 L8 62 Z" fill="#FFF380" opacity="0.55"/>
+      <path d="M18 64 L64 24 L64 34 L30 64 Z" fill="#FFF380" opacity="0.45"/>
+      <path d="M-4 34 L32 4 L40 4 L-4 42 Z" fill="#FFF380" opacity="0.4"/>
+    </g>
+    <text x="32" y="34" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="16" font-weight="900" font-style="italic" letter-spacing="-0.3" fill="#111111">Nikon</text>
+  </svg>

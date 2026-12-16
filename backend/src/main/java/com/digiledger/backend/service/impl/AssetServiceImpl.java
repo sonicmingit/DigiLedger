@@ -26,6 +26,7 @@ import com.digiledger.backend.model.entity.Sale;
 import com.digiledger.backend.model.enums.SaleScope;
 import com.digiledger.backend.service.AssetService;
 import com.digiledger.backend.util.AssetSpecificationCodec;
+import com.digiledger.backend.util.DictIconHelper;
 import com.digiledger.backend.util.StoragePathHelper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -640,9 +641,16 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
             if (fallbackName == null || fallbackName.isBlank()) {
                 return null;
             }
-            return new BrandDTO(null, fallbackName, null, null, null);
+            return new BrandDTO(null, fallbackName, null, null, null, null);
         }
-        return new BrandDTO(brand.getId(), brand.getName(), brand.getAlias(), brand.getInitial(), brand.getSort());
+        return new BrandDTO(
+                brand.getId(),
+                brand.getName(),
+                brand.getAlias(),
+                brand.getInitial(),
+                DictIconHelper.toDisplayValue(brand.getIcon(), storagePathHelper),
+                brand.getSort()
+        );
     }
 
     private AssetMetrics calculateMetrics(DeviceAsset asset, List<Purchase> purchases, List<Sale> sales) {

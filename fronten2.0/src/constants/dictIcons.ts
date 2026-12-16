@@ -1,0 +1,248 @@
+import { buildOssUrl } from '@/utils/storage'
+
+export type DictIconKind = 'brand' | 'platform'
+
+export interface DictIconPreset {
+  /** 落库与接口传输使用的唯一标识，格式 preset:brand/<slug> 或 preset:platform/<slug> */
+  key: string
+  kind: DictIconKind
+  slug: string
+  label: string
+  /** 官方主色 HEX，用于预览提示与风格规范文档对照 */
+  brandColor: string
+  /** 匹配与搜索关键词（含中英文名称、常用别名、常见域名片段） */
+  keywords: string[]
+  /** 打包后的静态 SVG 资源地址 */
+  src: string
+}
+
+interface PresetSeed {
+  slug: string
+  label: string
+  brandColor: string
+  keywords: string[]
+}
+
+const BRAND_SVG_MODULES = import.meta.glob<string>('@/assets/dict-icons/brands/*.svg', {
+  eager: true,
+  import: 'default',
+})
+
+const PLATFORM_SVG_MODULES = import.meta.glob<string>('@/assets/dict-icons/platforms/*.svg', {
+  eager: true,
+  import: 'default',
+})
+
+const extractSlug = (filePath: string) => {
+  const filename = filePath.split('/').pop() || ''
+  return filename.replace(/\.svg$/i, '')
+}
+
+const buildSvgMap = (modules: Record<string, string>) => {
+  const map: Record<string, string> = {}
+  for (const [filePath, src] of Object.entries(modules)) {
+    map[extractSlug(filePath)] = src
+  }
+  return map
+}
+
+const BRAND_SVG_MAP = buildSvgMap(BRAND_SVG_MODULES)
+const PLATFORM_SVG_MAP = buildSvgMap(PLATFORM_SVG_MODULES)
+
+const BRAND_SEEDS: PresetSeed[] = [
+  { slug: 'apple', label: 'Apple 苹果', brandColor: '#111111', keywords: ['apple', '苹果', 'mac', 'iphone', 'ipad'] },
+  { slug: 'sony', label: 'Sony 索尼', brandColor: '#111111', keywords: ['sony', '索尼', '大法', 'alpha'] },
+  { slug: 'canon', label: 'Canon 佳能', brandColor: '#BC0024', keywords: ['canon', '佳能', 'eos'] },
+  { slug: 'nikon', label: 'Nikon 尼康', brandColor: '#FFE600', keywords: ['nikon', '尼康', 'nikkor'] },
+  { slug: 'fujifilm', label: 'Fujifilm 富士', brandColor: '#009B4D', keywords: ['fujifilm', 'fuji', '富士'] },
+  { slug: 'dji', label: 'DJI 大疆', brandColor: '#111111', keywords: ['dji', '大疆', '大疆创新'] },
+  { slug: 'xiaomi', label: 'Xiaomi 小米', brandColor: '#FF6900', keywords: ['xiaomi', 'mi', '小米', '米家', 'redmi', '红米'] },
+  { slug: 'huawei', label: 'Huawei 华为', brandColor: '#CF0A2C', keywords: ['huawei', '华为'] },
+  { slug: 'honor', label: 'HONOR 荣耀', brandColor: '#00A9E0', keywords: ['honor', '荣耀'] },
+  { slug: 'samsung', label: 'Samsung 三星', brandColor: '#1428A0', keywords: ['samsung', '三星', 'galaxy'] },
+  { slug: 'sigma', label: 'Sigma 适马', brandColor: '#111111', keywords: ['sigma', '适马'] },
+  { slug: 'tamron', label: 'Tamron 腾龙', brandColor: '#C6A253', keywords: ['tamron', '腾龙'] },
+  { slug: 'leica', label: 'Leica 徕卡', brandColor: '#E20612', keywords: ['leica', '徕卡'] },
+  { slug: 'bambulab', label: 'Bambu Lab 拓竹', brandColor: '#00AE42', keywords: ['bambu lab', 'bambulab', '拓竹', '拓竹科技'] },
+  { slug: 'logitech', label: 'Logitech 罗技', brandColor: '#00B8FC', keywords: ['logitech', 'logi', '罗技'] },
+  { slug: 'anker', label: 'Anker 安克', brandColor: '#00A7E1', keywords: ['anker', '安克', '安克创新'] },
+  { slug: 'nintendo', label: 'Nintendo 任天堂', brandColor: '#E60012', keywords: ['nintendo', '任天堂', 'switch'] },
+  { slug: 'lenovo', label: 'Lenovo 联想', brandColor: '#E2231A', keywords: ['lenovo', '联想', 'thinkpad'] },
+  { slug: 'asus', label: 'ASUS 华硕', brandColor: '#00539B', keywords: ['asus', '华硕', 'rog', '玩家国度'] },
+  { slug: 'dell', label: 'Dell 戴尔', brandColor: '#007DB8', keywords: ['dell', '戴尔', 'alienware'] },
+  { slug: 'hp', label: 'HP 惠普', brandColor: '#0096D6', keywords: ['hp', '惠普'] },
+  { slug: 'microsoft', label: 'Microsoft 微软', brandColor: '#00A4EF', keywords: ['microsoft', '微软', 'surface', 'xbox'] },
+  { slug: 'google', label: 'Google 谷歌', brandColor: '#4285F4', keywords: ['google', '谷歌', 'pixel'] },
+  { slug: 'bose', label: 'Bose 博士', brandColor: '#111111', keywords: ['bose', '博士'] },
+  { slug: 'sennheiser', label: 'Sennheiser 森海塞尔', brandColor: '#0093D0', keywords: ['sennheiser', '森海塞尔'] },
+  { slug: 'marshall', label: 'Marshall 马歇尔', brandColor: '#111111', keywords: ['marshall', '马歇尔'] },
+  { slug: 'audiotechnica', label: 'Audio-Technica 铁三角', brandColor: '#C8102E', keywords: ['audio-technica', 'audiotechnica', '铁三角'] },
+  { slug: 'gopro', label: 'GoPro', brandColor: '#009FDF', keywords: ['gopro', '狗牌'] },
+  { slug: 'insta360', label: 'Insta360 影石', brandColor: '#FFD100', keywords: ['insta360', '影石'] },
+  { slug: 'synology', label: 'Synology 群晖', brandColor: '#111111', keywords: ['synology', '群晖'] },
+  { slug: 'sandisk', label: 'SanDisk 闪迪', brandColor: '#E2231A', keywords: ['sandisk', '闪迪'] },
+  { slug: 'wd', label: 'Western Digital 西数', brandColor: '#0067B8', keywords: ['wd', 'western digital', '西数', '西部数据'] },
+  { slug: 'ugreen', label: 'UGREEN 绿联', brandColor: '#00C853', keywords: ['ugreen', '绿联'] },
+  { slug: 'baseus', label: 'Baseus 倍思', brandColor: '#FFD100', keywords: ['baseus', '倍思'] },
+  { slug: 'dyson', label: 'Dyson 戴森', brandColor: '#C81E78', keywords: ['dyson', '戴森'] },
+  { slug: 'garmin', label: 'Garmin 佳明', brandColor: '#007CC3', keywords: ['garmin', '佳明'] },
+  { slug: 'oppo', label: 'OPPO', brandColor: '#046A38', keywords: ['oppo', '欧珀'] },
+  { slug: 'vivo', label: 'vivo', brandColor: '#415FFF', keywords: ['vivo', '维沃', 'iqoo'] },
+  { slug: 'panasonic', label: 'Panasonic 松下', brandColor: '#0F58A8', keywords: ['panasonic', '松下', 'lumix'] },
+  { slug: 'hasselblad', label: 'Hasselblad 哈苏', brandColor: '#FF6A00', keywords: ['hasselblad', '哈苏'] },
+  { slug: 'razer', label: 'Razer 雷蛇', brandColor: '#44D62C', keywords: ['razer', '雷蛇'] },
+  { slug: 'shokz', label: 'Shokz 韶音', brandColor: '#FF5A00', keywords: ['shokz', '韶音', 'aftershokz'] },
+  { slug: 'keychron', label: 'Keychron 渴创', brandColor: '#FF6B00', keywords: ['keychron', '渴创'] },
+  { slug: 'godox', label: 'Godox 神牛', brandColor: '#E60012', keywords: ['godox', '神牛'] },
+]
+
+const PLATFORM_SEEDS: PresetSeed[] = [
+  { slug: 'jd', label: '京东', brandColor: '#E1251B', keywords: ['京东', 'jd', 'jd.com', '京东自营'] },
+  { slug: 'taobao', label: '淘宝', brandColor: '#FF5000', keywords: ['淘宝', 'taobao', 'taobao.com', '淘宝海外'] },
+  { slug: 'tmall', label: '天猫', brandColor: '#FF0036', keywords: ['天猫', 'tmall', 'tmall.com', '天猫国际'] },
+  { slug: 'pinduoduo', label: '拼多多', brandColor: '#E02E24', keywords: ['拼多多', 'pdd', 'pinduoduo'] },
+  { slug: 'xianyu', label: '闲鱼', brandColor: '#FFDA00', keywords: ['闲鱼', 'xianyu', 'goofish'] },
+  { slug: 'douyin', label: '抖音商城', brandColor: '#111111', keywords: ['抖音', 'douyin', '抖音商城'] },
+  { slug: 'xiaohongshu', label: '小红书', brandColor: '#FF2442', keywords: ['小红书', 'xiaohongshu', 'xhs'] },
+  { slug: 'dewu', label: '得物', brandColor: '#00C2C2', keywords: ['得物', 'poizon', 'dewu', '毒'] },
+  { slug: 'xiaomi-youpin', label: '小米有品', brandColor: '#845F3F', keywords: ['小米有品', '有品', 'xiaomiyoupin'] },
+  { slug: 'xiaomi-mall', label: '小米商城', brandColor: '#FF6900', keywords: ['小米商城', '小米', 'mi.com'] },
+  { slug: 'apple-store', label: 'Apple 官网', brandColor: '#111111', keywords: ['apple 官网', 'apple store', '苹果官网', 'apple.com'] },
+  { slug: 'huawei-vmall', label: '华为商城', brandColor: '#CF0A2C', keywords: ['华为商城', '华为', 'vmall', 'vmall.com'] },
+  { slug: 'amazon', label: '亚马逊', brandColor: '#FF9900', keywords: ['亚马逊', 'amazon', 'amazon.cn', 'amazon.com'] },
+  { slug: 'bhphoto', label: 'B&H', brandColor: '#B5121B', keywords: ['b&h', 'bhphoto', 'bhphotovideo'] },
+  { slug: 'suning', label: '苏宁易购', brandColor: '#FFAA00', keywords: ['苏宁', '苏宁易购', 'suning'] },
+  { slug: 'vip', label: '唯品会', brandColor: '#F10180', keywords: ['唯品会', 'vip.com', 'vip'] },
+  { slug: 'smzdm', label: '什么值得买', brandColor: '#D9232E', keywords: ['什么值得买', '值得买', 'smzdm'] },
+  { slug: 'zhuanzhuan', label: '转转', brandColor: '#FF4D4F', keywords: ['转转', 'zhuanzhuan'] },
+  { slug: 'samsclub', label: '山姆会员商店', brandColor: '#0067A0', keywords: ['山姆', "sam's", 'samsclub'] },
+  { slug: 'official-store', label: '品牌官网 / 官方店', brandColor: '#171915', keywords: ['官网', '官方', '官方店', '旗舰店'] },
+  { slug: 'offline-store', label: '线下门店 / 实体店', brandColor: '#2563EB', keywords: ['线下', '实体店', '门店', '专卖店'] },
+  { slug: 'overseas', label: '海淘 / 跨境', brandColor: '#0EA5E9', keywords: ['海淘', '跨境', '代购', '转运'] },
+]
+
+export const BRAND_ICON_PRESETS: DictIconPreset[] = BRAND_SEEDS
+  .filter((seed) => Boolean(BRAND_SVG_MAP[seed.slug]))
+  .map((seed) => ({
+    key: `preset:brand/${seed.slug}`,
+    kind: 'brand',
+    slug: seed.slug,
+    label: seed.label,
+    brandColor: seed.brandColor,
+    keywords: seed.keywords,
+    src: BRAND_SVG_MAP[seed.slug],
+  }))
+
+export const PLATFORM_ICON_PRESETS: DictIconPreset[] = PLATFORM_SEEDS
+  .filter((seed) => Boolean(PLATFORM_SVG_MAP[seed.slug]))
+  .map((seed) => ({
+    key: `preset:platform/${seed.slug}`,
+    kind: 'platform',
+    slug: seed.slug,
+    label: seed.label,
+    brandColor: seed.brandColor,
+    keywords: seed.keywords,
+    src: PLATFORM_SVG_MAP[seed.slug],
+  }))
+
+const PRESET_LOOKUP = new Map<string, DictIconPreset>(
+  [...BRAND_ICON_PRESETS, ...PLATFORM_ICON_PRESETS].map((preset) => [preset.key, preset]),
+)
+
+export const isPresetIcon = (icon?: string | null): boolean =>
+  Boolean(icon && icon.trim().toLowerCase().startsWith('preset:'))
+
+export const getDictIconPresets = (kind: DictIconKind): DictIconPreset[] =>
+  kind === 'brand' ? BRAND_ICON_PRESETS : PLATFORM_ICON_PRESETS
+
+export const findDictIconPreset = (icon?: string | null): DictIconPreset | undefined => {
+  if (!icon) return undefined
+  return PRESET_LOOKUP.get(icon.trim().toLowerCase())
+}
+
+/** 将 preset 标识或自定义 OSS 路径统一解析为浏览器可直接展示的图片 URL。 */
+export const resolveDictIconUrl = (icon?: string | null): string => {
+  if (!icon) return ''
+  const trimmed = icon.trim()
+  if (!trimmed) return ''
+  if (isPresetIcon(trimmed)) {
+    return findDictIconPreset(trimmed)?.src || ''
+  }
+  if (trimmed.startsWith('/oss/')) {
+    return trimmed
+  }
+  return buildOssUrl(trimmed)
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const normalizeExtraCandidate = (kind: DictIconKind, extra?: string | null): string => {
+  const raw = (extra || '').trim()
+  if (!raw) return ''
+  if (kind === 'platform' && /^https?:\/\//i.test(raw)) {
+    try {
+      return new URL(raw).hostname.toLowerCase()
+    } catch {
+      return ''
+    }
+  }
+  return raw.toLowerCase()
+}
+
+const matchesKeyword = (candidate: string, keyword: string): number => {
+  const kw = keyword.toLowerCase()
+  if (!kw) return 0
+  if (candidate === kw) return 1000 + kw.length
+  const isAscii = /^[a-z0-9.&'-]+$/.test(kw)
+  if (isAscii) {
+    // 域名关键词匹配主机名后缀（如 jd.com / www.jd.com / 2.taobao.com）
+    if (kw.includes('.')) {
+      if (candidate === kw || candidate.endsWith(`.${kw}`)) return 800 + kw.length
+      return 0
+    }
+    // 短英文关键词（如 mi/hp/wd/jd/pdd/rog）仅允许独立词边界匹配，避免 Microsoft 误中 mi
+    const boundary = new RegExp(`(^|[^a-z0-9])${escapeRegExp(kw)}($|[^a-z0-9])`)
+    if (boundary.test(candidate)) return 500 + kw.length
+    if (kw.length >= 4 && candidate.includes(kw)) return 200 + kw.length
+    return 0
+  }
+  if (kw.length >= 2 && candidate.includes(kw)) {
+    return 400 + kw.length
+  }
+  return 0
+}
+
+/** 根据名称、别名或链接，智能推荐最匹配的内置图标。 */
+export const suggestDictIconPreset = (
+  kind: DictIconKind,
+  name?: string | null,
+  extra?: string | null,
+): DictIconPreset | undefined => {
+  const nameCandidate = (name || '').trim().toLowerCase()
+  const extraCandidate = normalizeExtraCandidate(kind, extra)
+  if (!nameCandidate && !extraCandidate) return undefined
+
+  const presets = getDictIconPresets(kind)
+  let bestPreset: DictIconPreset | undefined
+  let bestScore = 0
+
+  for (const preset of presets) {
+    let presetBest = 0
+    for (const kw of preset.keywords) {
+      if (nameCandidate) {
+        const nameScore = matchesKeyword(nameCandidate, kw)
+        if (nameScore > 0) presetBest = Math.max(presetBest, nameScore + 100)
+      }
+      if (extraCandidate) {
+        const extraScore = matchesKeyword(extraCandidate, kw)
+        if (extraScore > 0) presetBest = Math.max(presetBest, extraScore)
+      }
+    }
+    if (presetBest > bestScore) {
+      bestScore = presetBest
+      bestPreset = preset
+    }
+  }
+
+  return bestPreset
+}

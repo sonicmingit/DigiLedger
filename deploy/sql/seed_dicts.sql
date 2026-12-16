@@ -17,16 +17,16 @@ VALUES
   (8, '稳定器与支架', NULL, 1, 80);
 
 -- 购物平台
-INSERT INTO dict_platform (id, name, link, sort)
+INSERT INTO dict_platform (id, name, link, icon, sort)
 VALUES
-  (1, '京东', 'https://www.jd.com', 10),
-  (2, '淘宝', 'https://www.taobao.com', 20),
-  (3, '天猫', 'https://www.tmall.com', 30),
-  (4, '拼多多', 'https://www.pinduoduo.com', 40),
-  (5, 'Apple 官网', 'https://www.apple.com/cn', 50),
-  (6, '小米商城', 'https://www.mi.com', 60),
-  (7, 'B&H', 'https://www.bhphotovideo.com', 70),
-  (8, '亚马逊中国', 'https://www.amazon.cn', 80);
+  (1, '京东', 'https://www.jd.com', 'preset:platform/jd', 10),
+  (2, '淘宝', 'https://www.taobao.com', 'preset:platform/taobao', 20),
+  (3, '天猫', 'https://www.tmall.com', 'preset:platform/tmall', 30),
+  (4, '拼多多', 'https://www.pinduoduo.com', 'preset:platform/pinduoduo', 40),
+  (5, 'Apple 官网', 'https://www.apple.com/cn', 'preset:platform/apple-store', 50),
+  (6, '小米商城', 'https://www.mi.com', 'preset:platform/xiaomi-mall', 60),
+  (7, 'B&H', 'https://www.bhphotovideo.com', 'preset:platform/bhphoto', 70),
+  (8, '亚马逊中国', 'https://www.amazon.cn', 'preset:platform/amazon', 80);
 
 -- 标签（用途 / 特性）
 INSERT INTO dict_tag (id, name, parent_id, color, icon, sort)
@@ -43,16 +43,16 @@ VALUES
   (10, 'APS-C', NULL, '#38bdf8', NULL, 100);
 
 -- 品牌
-INSERT INTO dict_brand (id, name, alias, initial, sort)
+INSERT INTO dict_brand (id, name, alias, initial, icon, sort)
 VALUES
-  (1, '索尼', 'Sony', 'S', 10),
-  (2, '佳能', 'Canon', 'J', 20),
-  (3, '尼康', 'Nikon', 'N', 30),
-  (4, '富士', 'Fujifilm', 'F', 40),
-  (5, '大疆', 'DJI', 'D', 50),
-  (6, '苹果', 'Apple', 'A', 60),
-  (7, '小米', 'Xiaomi', 'X', 70),
-  (8, '华为', 'HUAWEI', 'H', 80),
-  (9, '适马', 'Sigma', 'S', 90),
-  (10, '腾龙', 'Tamron', 'T', 100);
+  (1, '索尼', 'Sony', 'S', 'preset:brand/sony', 10),
+  (2, '佳能', 'Canon', 'J', 'preset:brand/canon', 20),
+  (3, '尼康', 'Nikon', 'N', 'preset:brand/nikon', 30),
+  (4, '富士', 'Fujifilm', 'F', 'preset:brand/fujifilm', 40),
+  (5, '大疆', 'DJI', 'D', 'preset:brand/dji', 50),
+  (6, '苹果', 'Apple', 'A', 'preset:brand/apple', 60),
+  (7, '小米', 'Xiaomi', 'X', 'preset:brand/xiaomi', 70),
+  (8, '华为', 'HUAWEI', 'H', 'preset:brand/huawei', 80),
+  (9, '适马', 'Sigma', 'S', 'preset:brand/sigma', 90),
+  (10, '腾龙', 'Tamron', 'T', 'preset:brand/tamron', 100);
 

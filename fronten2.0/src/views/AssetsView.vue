@@ -8,8 +8,28 @@
       <label class="search-box"><img :src="searchIcon" alt="" /><input v-model.trim="keyword" placeholder="搜索名称、品牌、标签或备注" @keyup.enter="load" /></label>
       <el-select v-model="status" class="dl-select" clearable placeholder="全部状态" @change="applyFilters"><el-option v-for="item in statuses" :key="item" :label="item" :value="item" /></el-select>
       <el-cascader v-model="categoryPath" class="dl-select dl-cascader" clearable :options="categories" :props="categoryProps" placeholder="全部分类" @change="applyFilters" />
-      <el-select v-model="brandId" class="dl-select" clearable filterable placeholder="全部品牌" @change="applyFilters"><el-option v-for="item in brands" :key="item.id" :label="item.name" :value="item.id" /></el-select>
-      <el-select v-model="platformId" class="dl-select" clearable filterable placeholder="全部平台" @change="applyFilters"><el-option v-for="item in platforms" :key="item.id" :label="item.name" :value="item.id" /></el-select>
+      <el-select v-model="brandId" class="dl-select" clearable filterable placeholder="全部品牌" @change="applyFilters">
+        <template v-if="selectedBrand" #prefix>
+          <DictIconBadge :icon="selectedBrand.icon" :name="selectedBrand.name" :initial="selectedBrand.initial" kind="brand" size="xs" />
+        </template>
+        <el-option v-for="item in brands" :key="item.id" :label="item.name" :value="item.id">
+          <span class="dl-icon-option">
+            <DictIconBadge :icon="item.icon" :name="item.name" :initial="item.initial" kind="brand" size="xs" />
+            <span>{{ item.name }}</span>
+          </span>
+        </el-option>
+      </el-select>
+      <el-select v-model="platformId" class="dl-select" clearable filterable placeholder="全部平台" @change="applyFilters">
+        <template v-if="selectedPlatform" #prefix>
+          <DictIconBadge :icon="selectedPlatform.icon" :name="selectedPlatform.name" kind="platform" size="xs" />
+        </template>
+        <el-option v-for="item in platforms" :key="item.id" :label="item.name" :value="item.id">
+          <span class="dl-icon-option">
+            <DictIconBadge :icon="item.icon" :name="item.name" kind="platform" size="xs" />
+            <span>{{ item.name }}</span>
+          </span>
+        </el-option>
+      </el-select>
       <el-select v-model="tagIds" class="dl-select tag-filter" clearable multiple collapse-tags :max-collapse-tags="1" placeholder="全部标签" @change="applyFilters"><el-option v-for="item in flatTags" :key="item.id" :label="item.name" :value="item.id" /></el-select>
       <div class="filter-actions"><button class="secondary-button search-button" @click="applyFilters">搜索</button><button class="secondary-button reset-button" @click="resetFilters">重置</button></div>
     </div>
@@ -56,6 +76,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import PrimaryButton from '@/components/PrimaryButton.vue'
 import AsyncState from '@/components/AsyncState.vue'
 import AssetPriceRecordDialog from '@/components/AssetPriceRecordDialog.vue'
+import DictIconBadge from '@/components/DictIconBadge.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 import searchIcon from '@/assets/icons/search.svg'
 
@@ -73,6 +94,8 @@ const status = ref('')
 const categoryPath = ref<number[]>([])
 const brandId = ref<number>()
 const platformId = ref<number>()
+const selectedBrand = computed(() => brands.value.find((item) => item.id === brandId.value))
+const selectedPlatform = computed(() => platforms.value.find((item) => item.id === platformId.value))
 const tagIds = ref<number[]>([])
 const viewMode = ref<'card' | 'list'>('card')
 const total = ref(0)

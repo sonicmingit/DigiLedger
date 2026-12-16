@@ -8,22 +8,31 @@
         <result column="name" property="name" />
         <result column="alias" property="alias" />
         <result column="initial" property="initial" />
+        <result column="icon" property="icon" />
         <result column="sort" property="sort" />
         <result column="created_at" property="createdAt" />
         <result column="updated_at" property="updatedAt" />
     </resultMap>
 
+    <sql id="baseColumns">
+        id, name, alias, initial, icon, sort, created_at, updated_at
+    </sql>
+
     <select id="findAll" resultMap="brandResultMap">
-        SELECT * FROM dict_brand ORDER BY sort ASC, name ASC
+        SELECT <include refid="baseColumns" />
+        FROM dict_brand
+        ORDER BY sort ASC, name ASC
     </select>
 
     <select id="findById" resultMap="brandResultMap">
-        SELECT * FROM dict_brand WHERE id = #{id}
+        SELECT <include refid="baseColumns" />
+        FROM dict_brand
+        WHERE id = #{id}
     </select>
 
     <insert id="insert" parameterType="com.digiledger.backend.model.entity.DictBrand" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO dict_brand (name, alias, initial, sort)
-        VALUES (#{name}, #{alias}, #{initial}, #{sort})
+        INSERT INTO dict_brand (name, alias, initial, icon, sort)
+        VALUES (#{name}, #{alias}, #{initial}, #{icon}, #{sort})
     </insert>
 
     <update id="update" parameterType="com.digiledger.backend.model.entity.DictBrand">
@@ -31,6 +40,7 @@
         SET name = #{name},
             alias = #{alias},
             initial = #{initial},
+            icon = #{icon},
             sort = #{sort},
             updated_at = CURRENT_TIMESTAMP
         WHERE id = #{id}
@@ -47,6 +57,12 @@
         <if test="excludeId != null">
             AND id != #{excludeId}
         </if>
+    </select>
+
+    <select id="findAllIcons" resultType="string">
+        SELECT icon
+        FROM dict_brand
+        WHERE icon IS NOT NULL AND TRIM(icon) != ''
     </select>
 
 </mapper>

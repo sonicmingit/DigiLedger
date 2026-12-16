@@ -8,17 +8,17 @@ INSERT INTO dict_category (id, name, parent_id, level, sort) VALUES
     (4, '摄影附件', 3, 2, 10),
     (5, '无人机', 3, 2, 20);
 
-INSERT INTO dict_brand (id, name, alias, initial, sort) VALUES
-    (1, 'Apple', '苹果', 'A', 10),
-    (2, 'Huawei', '华为', 'H', 20),
-    (3, 'DJI', '大疆', 'D', 30),
-    (4, 'Sony', '索尼', 'S', 40);
+INSERT INTO dict_brand (id, name, alias, initial, icon, sort) VALUES
+    (1, 'Apple', '苹果', 'A', 'preset:brand/apple', 10),
+    (2, 'Huawei', '华为', 'H', 'preset:brand/huawei', 20),
+    (3, 'DJI', '大疆', 'D', 'preset:brand/dji', 30),
+    (4, 'Sony', '索尼', 'S', 'preset:brand/sony', 40);
 
-INSERT INTO dict_platform (id, name, link, sort) VALUES
-    (1, 'Apple Store', 'https://www.apple.com/store', 10),
-    (2, '京东自营', 'https://www.jd.com', 20),
-    (3, '淘宝海外', 'https://www.taobao.com', 30),
-    (4, 'B&H Photo Video', 'https://www.bhphotovideo.com', 40);
+INSERT INTO dict_platform (id, name, link, icon, sort) VALUES
+    (1, 'Apple Store', 'https://www.apple.com/store', 'preset:platform/apple-store', 10),
+    (2, '京东自营', 'https://www.jd.com', 'preset:platform/jd', 20),
+    (3, '淘宝海外', 'https://www.taobao.com', 'preset:platform/taobao', 30),
+    (4, 'B&H Photo Video', 'https://www.bhphotovideo.com', 'preset:platform/bhphoto', 40);
 
 INSERT INTO dict_tag (id, name, parent_id, color, icon, sort) VALUES
     (1, '高端', NULL, '#FF5A5F', 'ri-diamond-fill', 10),
