@@ -10,7 +10,7 @@
    - 保留品牌与平台原本的标志图形/字标形态，以及官方标准辨识色（Brand Color HEX）。
    - 不将所有品牌强行改成单色，也不使用抽象几何图形代替原本可识别的官方标志。
 2. **统一徽章容器实现“风格一致”**：
-   - 无论内置矢量图标、自定义上传 OSS 图片，还是未配置图标时的首字降级徽章，前端**一律通过** `fronten2.0/src/components/DictIconBadge.vue` 渲染。
+   - 无论内置矢量图标、自定义上传 OSS 图片，还是未配置图标时的首字降级徽章，前端**一律通过** `frontend/src/components/DictIconBadge.vue` 渲染。
    - 统一底座规范：
      - 比例：`1:1` 正方形容器；
      - 表面：纯白 `#FFFFFF` 底色 + `1px solid rgba(23, 25, 21, 0.08)` 细描边（与 DigiLedger 暖灰白 `#f5f6f3` / `#eef0eb` 页面底色自然分层）；
@@ -32,7 +32,7 @@
   - 对于带官方满底色块的标志（如小米橙圆角方标、京东红标、淘宝橙标、闲鱼黄标、尼康黄标、徕卡红圆标等），色块统一使用居中圆角矩形 `x="4" y="4" width="56" height="56" rx="14"` 或居中正圆 `cx="32" cy="32" r="28"`，视觉体量严格一致。
   - 对于纯透明底的宽幅字标（如 Sony、Canon、DJI、Samsung、Fujifilm 等），水平宽度控制在 `52px ~ 56px`、垂直居中于 `y = 32`，保证在 `18px ~ 44px` 各档位都清晰锐利。
 - **线条与色彩**：
-  - 优先使用官方主色 HEX（见 `fronten2.0/src/constants/dictIcons.ts` 中的 `brandColor` 字段）。
+  - 优先使用官方主色 HEX（见 `frontend/src/constants/dictIcons.ts` 中的 `brandColor` 字段）。
   - 浅色/白色主体标志必须自带官方深色或彩色圆角底板（例如小米 `#FF6900`、华为 `#CF0A2C`、京东 `#E1251B`、天猫 `#FF0036`），禁止出现白底上看不清的浅灰/白字。
   - 尽量使用基础几何路径（`<path>`、`<rect>`、`<circle>`、`<polygon>`）；涉及字标且使用 `<text>` 时，必须指定跨平台无衬线/衬线回退字体栈并配合精确 `font-weight`、`letter-spacing`、`text-anchor="middle"` 与 `dominant-baseline="central"`。
 
@@ -47,8 +47,8 @@
 ## 3. 目录结构与标识约定
 
 ### 3.1 文件路径与命名
-- 品牌图标目录：`fronten2.0/src/assets/dict-icons/brands/<slug>.svg`
-- 平台图标目录：`fronten2.0/src/assets/dict-icons/platforms/<slug>.svg`
+- 品牌图标目录：`frontend/src/assets/dict-icons/brands/<slug>.svg`
+- 平台图标目录：`frontend/src/assets/dict-icons/platforms/<slug>.svg`
 - `<slug>` 命名规则：仅允许小写字母、数字和短横线（正则 `^[a-z0-9-]+$`），如 `apple`、`bambulab`、`xiaomi-mall`、`bhphoto`。
 
 ### 3.2 数据库存储格式（单字段兼容）
@@ -73,9 +73,9 @@
 
 1. **制作 SVG 文件**：
    - 核实该品牌/平台的真实官方 Logo 形态与官方主色 HEX；
-   - 按本规范第 2 节创建 `fronten2.0/src/assets/dict-icons/brands/<slug>.svg` 或 `platforms/<slug>.svg`。
+   - 按本规范第 2 节创建 `frontend/src/assets/dict-icons/brands/<slug>.svg` 或 `platforms/<slug>.svg`。
 2. **注册元数据**：
-   - 在 `fronten2.0/src/constants/dictIcons.ts` 的 `BRAND_ICON_PRESETS` 或 `PLATFORM_ICON_PRESETS` 中新增一条记录，包含：
+   - 在 `frontend/src/constants/dictIcons.ts` 的 `BRAND_ICON_PRESETS` 或 `PLATFORM_ICON_PRESETS` 中新增一条记录，包含：
      - `key`: `'preset:brand/<slug>'` 或 `'preset:platform/<slug>'`
      - `slug`: `'<slug>'`
      - `label`: 显示名称（如 `'拓竹 Bambu Lab'`）
@@ -85,5 +85,5 @@
 3. **（可选）历史数据回填**：
    - 如需为数据库已有记录自动补全该图标，新增下一个版本号的 Flyway 迁移脚本 `backend/src/main/resources/db/migration/V<next>__backfill_dict_icons.sql`，仅更新 `WHERE (icon IS NULL OR TRIM(icon) = '')` 的记录，确保幂等且绝不覆盖用户手动修改或已上传的自定义 OSS 图标。
 4. **验收检查**：
-   - 运行 `cd fronten2.0 && npm run build` 确认 TypeScript 类型检查与打包通过；
+   - 运行 `cd frontend && npm run build` 确认 TypeScript 类型检查与打包通过；
    - 检查新图标在系统设置（`SettingsView`）与下拉选择器（`xs`/`md`/`lg` 尺寸）中清晰、居中、无裁切。

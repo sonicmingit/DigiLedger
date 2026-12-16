@@ -1,4 +1,5 @@
 # Keep POSIX shell scripts and Git hooks on LF across Windows/macOS/Linux.
 .githooks/* text eol=lf
 scripts/*.sh text eol=lf
+deploy/*.sh text eol=lf
 VERSION text eol=lf

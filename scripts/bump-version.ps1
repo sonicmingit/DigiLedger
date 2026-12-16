@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-递增并同步 DigiLedger 版本号（根 VERSION + fronten2.0/package.json + package-lock.json）。
+递增并同步 DigiLedger 版本号（根 VERSION + frontend/package.json + package-lock.json）。
 
 .EXAMPLE
 .\scripts\bump-version.ps1 patch
@@ -20,8 +20,8 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $versionFile = Join-Path $repoRoot 'VERSION'
-$pkgFile = Join-Path $repoRoot 'fronten2.0\package.json'
-$lockFile = Join-Path $repoRoot 'fronten2.0\package-lock.json'
+$pkgFile = Join-Path $repoRoot 'frontend\package.json'
+$lockFile = Join-Path $repoRoot 'frontend\package-lock.json'
 
 function Test-SemVer([string]$Value) {
   return $Value -match '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
@@ -71,7 +71,7 @@ switch ($Target.Trim().ToLowerInvariant()) {
 # 1. 更新根目录 VERSION
 Write-Utf8NoBom -Path $versionFile -Content "$next`n"
 
-# 2. 更新 fronten2.0/package.json
+# 2. 更新 frontend/package.json
 if (Test-Path -LiteralPath $pkgFile) {
   $pkgContent = Get-Content -Raw -Encoding UTF8 -LiteralPath $pkgFile
   $pkgRegex = [regex]::new('("version"\s*:\s*")[^"]+(")')
@@ -82,7 +82,7 @@ if (Test-Path -LiteralPath $pkgFile) {
   Write-Utf8NoBom -Path $pkgFile -Content $pkgUpdated
 }
 
-# 3. 更新 fronten2.0/package-lock.json（顶层与 packages[""] 两处）
+# 3. 更新 frontend/package-lock.json（顶层与 packages[""] 两处）
 if (Test-Path -LiteralPath $lockFile) {
   $lockContent = Get-Content -Raw -Encoding UTF8 -LiteralPath $lockFile
   $topRegex = [regex]::new('(\A\s*\{\s*\r?\n\s*"name"\s*:\s*"[^"]+"\s*,\s*\r?\n\s*"version"\s*:\s*")[^"]+(")')
@@ -99,11 +99,11 @@ if (Test-Path -LiteralPath $lockFile) {
 Write-Host "版本号已更新: v$current -> v$next" -ForegroundColor Green
 Write-Host "已同步文件:"
 Write-Host "  - VERSION"
-Write-Host "  - fronten2.0/package.json"
+Write-Host "  - frontend/package.json"
 if (Test-Path -LiteralPath $lockFile) {
-  Write-Host "  - fronten2.0/package-lock.json"
+  Write-Host "  - frontend/package-lock.json"
 }
 Write-Host ""
 Write-Host "下一步建议:"
-Write-Host "  git add VERSION fronten2.0/package.json fronten2.0/package-lock.json"
+Write-Host "  git add VERSION frontend/package.json frontend/package-lock.json"
 Write-Host "  git commit -m `"chore(release): bump version to v$next`""

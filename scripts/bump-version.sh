@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# 递增并同步 DigiLedger 版本号（根 VERSION + fronten2.0/package.json + package-lock.json）
+# 递增并同步 DigiLedger 版本号（根 VERSION + frontend/package.json + package-lock.json）
 # 用法: ./scripts/bump-version.sh patch|minor|major|X.Y.Z [--force]
 set -eu
 
@@ -17,8 +17,8 @@ fi
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 VERSION_FILE="$REPO_ROOT/VERSION"
-PKG_FILE="$REPO_ROOT/fronten2.0/package.json"
-LOCK_FILE="$REPO_ROOT/fronten2.0/package-lock.json"
+PKG_FILE="$REPO_ROOT/frontend/package.json"
+LOCK_FILE="$REPO_ROOT/frontend/package-lock.json"
 
 is_semver() {
   printf '%s' "$1" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -87,10 +87,10 @@ if (fs.existsSync(lockFile)) {
 }
 ' "$PKG_FILE" "$LOCK_FILE" "$NEXT"
 else
-  echo "提示: 未检测到 node，请手动同步 fronten2.0/package.json 中的 version 字段。" >&2
+  echo "提示: 未检测到 node，请手动同步 frontend/package.json 中的 version 字段。" >&2
 fi
 
 echo "版本号已更新: v$CURRENT -> v$NEXT"
 echo "下一步建议:"
-echo "  git add VERSION fronten2.0/package.json fronten2.0/package-lock.json"
+echo "  git add VERSION frontend/package.json frontend/package-lock.json"
 echo "  git commit -m \"chore(release): bump version to v$NEXT\""
