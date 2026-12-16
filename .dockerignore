@@ -1,6 +1,7 @@
 # The deployment frontend images build from the repository root. Keep the
 # context ASCII-only: some BuildKit versions reject non-ASCII ignore patterns.
 *
+!VERSION
 !frontend/
 !frontend/**
 frontend/node_modules/

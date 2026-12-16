@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+# 合并到 main 分支前校验 VERSION 是否已按语义化版本号递增。
+set -eu
+
+BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+if [ "$BRANCH" != "main" ]; then
+  exit 0
+fi
+
+HOOK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=.githooks/_version-check.sh
+. "$HOOK_DIR/_version-check.sh"
+
+OLD_VER=$(read_git_version "HEAD:VERSION")
+NEW_VER=$(read_git_version ":VERSION")
+if [ -z "$NEW_VER" ] && [ -f "VERSION" ]; then
+  NEW_VER=$(tr -d '\r\n ' < "VERSION")
+fi
+
+PKG_VER=$(read_git_pkg_version ":fronten2.0/package.json")
+if [ -z "$PKG_VER" ] && [ -f "fronten2.0/package.json" ]; then
+  PKG_VER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "fronten2.0/package.json" | head -n 1 | tr -d '\r\n ')
+fi
+
+check_version_bump "$OLD_VER" "$NEW_VER" "$PKG_VER" "pre-merge-commit(main)"

@@ -3,7 +3,7 @@
     <section class="login-intro" aria-label="DigiLedger">
       <div class="login-brand"><img src="@/assets/digiledger-logo.png" alt="" /><span>DIGI LEDGER</span></div>
       <div class="login-story"><span class="login-eyebrow">YOUR PERSONAL COLLECTION</span><h1>每一件热爱，<br />都有迹可循。</h1><p>你的设备、投入与心愿，<br />收藏在自己的数字仓库。</p></div>
-      <span class="login-footnote">DigiLedger · 私人物品库</span>
+      <span class="login-footnote">DigiLedger · 私人物品库 · v{{ appVersion }}</span>
     </section>
     <section class="login-access">
       <form class="login-form" @submit.prevent="submit">
@@ -27,6 +27,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authError, checkLogin, login, safeRedirect } from '@/auth'
 const router = useRouter(), route = useRoute()
+const appVersion = __APP_VERSION__
 const password = ref(''), message = ref(''), busy = ref(false), checking = ref(true)
 const configured = ref(false), loadFailed = ref(false)
 async function load() {

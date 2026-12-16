@@ -14,7 +14,6 @@
             <span>我的数字仓库</span>
           </div>
         </RouterLink>
-
         <div class="nav-group">
           <span class="nav-group-label">WORKSPACE</span>
           <nav aria-label="主导航">
@@ -54,23 +53,29 @@
         </div>
       </div>
 
-      <div class="profile-dock">
-        <div class="profile-main">
-          <div class="avatar-ring">DL</div>
-          <div class="profile-copy">
-            <strong>私人物品库</strong>
-            <span>本地优先</span>
+      <div class="sidebar-footer">
+        <div class="profile-dock">
+          <div class="profile-main">
+            <div class="avatar-ring">DL</div>
+            <div class="profile-copy">
+              <strong>私人物品库</strong>
+              <span>本地优先</span>
+            </div>
           </div>
+          <button
+            type="button"
+            class="sign-out-btn"
+            :disabled="loggingOut"
+            :title="loggingOut ? '正在退出…' : '退出登录'"
+            @click="signOut"
+          >
+            <SidebarNavIcon name="logout" />
+          </button>
         </div>
-        <button
-          type="button"
-          class="sign-out-btn"
-          :disabled="loggingOut"
-          :title="loggingOut ? '正在退出…' : '退出登录'"
-          @click="signOut"
-        >
-          <SidebarNavIcon name="logout" />
-        </button>
+        <div class="app-version" :title="`DigiLedger v${appVersion}`">
+          <span>版本</span>
+          <span class="version-number">v{{ appVersion }}</span>
+        </div>
       </div>
     </aside>
 
@@ -89,7 +94,7 @@ import SidebarNavIcon from './SidebarNavIcon.vue'
 
 const route = useRoute()
 const loggingOut = ref(false)
-
+const appVersion = __APP_VERSION__
 async function signOut() {
   loggingOut.value = true
   try {
@@ -120,7 +125,8 @@ const isActive = (path: string) => (path === '/' ? route.path === '/' : route.pa
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 20px 14px 18px;
+  padding: 20px 14px 14px;
+  overflow-y: auto;
   background: #0f100e;
   border-right: 1px solid #1e221b;
 }
@@ -283,8 +289,13 @@ const isActive = (path: string) => (path === '/' ? route.path === '/' : route.pa
   background: var(--dl-black);
 }
 
-.profile-dock {
+.sidebar-footer {
   margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.profile-dock {
   padding: 10px 10px 10px 12px;
   border-radius: 18px;
   background: #151813;
@@ -351,5 +362,24 @@ const isActive = (path: string) => (path === '/' ? route.path === '/' : route.pa
 .sign-out-btn:disabled {
   opacity: .45;
   cursor: not-allowed;
+}
+
+.app-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 10px;
+  color: rgba(255, 255, 255, .4);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  transition: color .18s;
+}
+.app-version:hover {
+  color: rgba(255, 255, 255, .72);
+}
+.version-number {
+  font-family: var(--dl-font-mono);
+  letter-spacing: .02em;
 }
 </style>
