@@ -10,11 +10,11 @@
 
 ## 2. 目录边界
 
-- 新 PC：`fronten2.0/`
-- 新 H5 / Android：`uniapp/`
-- 后端扩展：`backend/`
-- 新部署资料：`deploy/v2/`（后端 + `fronten2.0`）
-- 禁止修改旧前端：`frontend/`、`uniapp/digiLeder/`
+- PC 前端：`frontend/`（原 `fronten2.0/`，现为默认前端）
+- 移动端 H5 / Android：`uniapp/`
+- 后端：`backend/`
+- 部署资料：`deploy/`（后端 + `frontend/`）
+- 旧版 1.0 前端与历史目录结构已归档至分支 `archive/v2.1.0-pre-reorg`
 
 ## 3. 设计变量
 

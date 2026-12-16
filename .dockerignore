@@ -1,4 +1,4 @@
-# The deployment frontend images build from the repository root. Keep the
+# The deployment frontend image builds from the repository root. Keep the
 # context ASCII-only: some BuildKit versions reject non-ASCII ignore patterns.
 *
 !VERSION
@@ -6,11 +6,8 @@
 !frontend/**
 frontend/node_modules/
 frontend/dist/
-!fronten2.0/
-!fronten2.0/**
-fronten2.0/node_modules/
-fronten2.0/dist/
-fronten2.0/.playwright-cli/
-fronten2.0/output/
+frontend/.playwright-cli/
+frontend/output/
+frontend/.hallmark/
 !deploy/
 !deploy/**

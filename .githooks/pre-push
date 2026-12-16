@@ -23,7 +23,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   fi
 
   NEW_VER=$(read_git_version "${local_sha}:VERSION")
-  PKG_VER=$(read_git_pkg_version "${local_sha}:fronten2.0/package.json")
+  PKG_VER=$(read_git_pkg_version "${local_sha}:frontend/package.json")
 
   check_version_bump "$OLD_VER" "$NEW_VER" "$PKG_VER" "pre-push(main)"
 done

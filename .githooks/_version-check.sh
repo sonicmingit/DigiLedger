@@ -33,7 +33,7 @@ print_bump_hint() {
   echo "请先更新版本号后再合并/推送 main：" >&2
   echo "  Windows: .\\scripts\\bump-version.ps1 patch   (或 minor / major)" >&2
   echo "  Linux/Mac: ./scripts/bump-version.sh patch   (或 minor / major)" >&2
-  echo "  然后执行: git add VERSION fronten2.0/package.json fronten2.0/package-lock.json" >&2
+  echo "  然后执行: git add VERSION frontend/package.json frontend/package-lock.json" >&2
 }
 
 check_version_bump() {
@@ -63,7 +63,7 @@ check_version_bump() {
   fi
 
   if [ -n "$pkg_ver" ] && [ "$pkg_ver" != "$new_ver" ]; then
-    echo "[版本校验失败 - $context_label] fronten2.0/package.json 版本 (v$pkg_ver) 与根目录 VERSION (v$new_ver) 不一致。" >&2
+    echo "[版本校验失败 - $context_label] frontend/package.json 版本 (v$pkg_ver) 与根目录 VERSION (v$new_ver) 不一致。" >&2
     print_bump_hint
     return 1
   fi

@@ -17,9 +17,9 @@ if [ -z "$NEW_VER" ] && [ -f "VERSION" ]; then
   NEW_VER=$(tr -d '\r\n ' < "VERSION")
 fi
 
-PKG_VER=$(read_git_pkg_version ":fronten2.0/package.json")
-if [ -z "$PKG_VER" ] && [ -f "fronten2.0/package.json" ]; then
-  PKG_VER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "fronten2.0/package.json" | head -n 1 | tr -d '\r\n ')
+PKG_VER=$(read_git_pkg_version ":frontend/package.json")
+if [ -z "$PKG_VER" ] && [ -f "frontend/package.json" ]; then
+  PKG_VER=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "frontend/package.json" | head -n 1 | tr -d '\r\n ')
 fi
 
 check_version_bump "$OLD_VER" "$NEW_VER" "$PKG_VER" "pre-merge-commit(main)"

@@ -1,23 +1,20 @@
 import { createApp } from 'vue'
-import App from './App.vue'
-import router from './router'
+import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import '@mdi/font/css/materialdesignicons.min.css'
+import '@fontsource/plus-jakarta-sans/400.css'
+import '@fontsource/plus-jakarta-sans/500.css'
+import '@fontsource/plus-jakarta-sans/600.css'
+import '@fontsource/plus-jakarta-sans/700.css'
+import '@fontsource/plus-jakarta-sans/800.css'
+import '@fontsource/noto-sans-sc/400.css'
+import '@fontsource/noto-sans-sc/500.css'
+import '@fontsource/noto-sans-sc/600.css'
+import '@fontsource/noto-sans-sc/700.css'
 import 'element-plus/dist/index.css'
-import './style.css'
-import './styles/tokens.css'
-import './styles/element-plus-overrides.css'
+import App from './App.vue'
+import router from './router'
+import './styles/global.css'
 
-const app = createApp(App)
-app.use(router)
-app.use(ElementPlus, { locale: zhCn })
+const app = createApp(App).use(createPinia()).use(router).use(ElementPlus, { locale: zhCn })
 router.isReady().then(() => app.mount('#app'))
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker
-      .register('/service-worker.js')
-      .catch(() => console.warn('Service Worker 注册失败'))
-  })
-}

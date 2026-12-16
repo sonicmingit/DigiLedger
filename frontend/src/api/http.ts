@@ -1,41 +1,56 @@
-import { type AxiosRequestConfig, type AxiosResponse } from 'axios'
-import { apiClient as axiosInstance } from '@/auth'
-import { ElMessage } from 'element-plus'
+import { AxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios'
+import { apiClient as client } from '@/auth'
+import type { ApiEnvelope } from '@/types'
 import { normalizeMediaUrls } from '@/utils/storage'
 
-interface ApiEnvelope<T> {
-  code: number
-  data: T
-  msg: string
+export class ApiError extends Error {
+  constructor(message: string, public readonly status?: number) { super(message); this.name = 'ApiError' }
 }
 
-// 统一创建 axios 实例，保持所有请求指向同一 API 前缀
 
-// 解包 `{code,data,msg}` 响应结构，统一处理业务错误
-const unwrap = async <T>(promise: Promise<AxiosResponse<ApiEnvelope<T>>>) => {
-  const resp = await promise
-  const { code, data, msg } = resp.data
-  if (code !== 200) {
-    const errMsg = msg || '请求失败'
-    ElMessage.error(errMsg)
-    throw new Error(errMsg)
-  }
-  return normalizeMediaUrls(data)
-}
-
-const http = {
-  get<T>(url: string, config?: AxiosRequestConfig) {
-    return unwrap<T>(axiosInstance.get<ApiEnvelope<T>>(url, config))
-  },
-  post<T>(url: string, data?: unknown, config?: AxiosRequestConfig) {
-    return unwrap<T>(axiosInstance.post<ApiEnvelope<T>>(url, data, config))
-  },
-  put<T>(url: string, data?: unknown, config?: AxiosRequestConfig) {
-    return unwrap<T>(axiosInstance.put<ApiEnvelope<T>>(url, data, config))
-  },
-  delete<T>(url: string, config?: AxiosRequestConfig) {
-    return unwrap<T>(axiosInstance.delete<ApiEnvelope<T>>(url, config))
+// Unwrap exactly once so every screen treats transport and business failures consistently.
+async function unwrap<T>(request: Promise<AxiosResponse<ApiEnvelope<T>>>): Promise<T> {
+  try {
+    const response = await request
+    if (response.data.code !== 200) throw new ApiError(response.data.msg || '服务暂时不可用', response.status)
+    return normalizeMediaUrls(response.data.data)
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    const axiosError = error as AxiosError<ApiEnvelope<unknown>>
+    throw new ApiError(axiosError.response?.data?.msg || axiosError.message || '网络连接失败', axiosError.response?.status)
   }
 }
 
-export default http
+export const http = {
+  get: <T>(url: string, config?: AxiosRequestConfig) => unwrap<T>(client.get(url, config)),
+  post: <T>(url: string, data?: unknown, config?: AxiosRequestConfig) => unwrap<T>(client.post(url, data, config)),
+  put: <T>(url: string, data?: unknown, config?: AxiosRequestConfig) => unwrap<T>(client.put(url, data, config)),
+  patch: <T>(url: string, data?: unknown, config?: AxiosRequestConfig) => unwrap<T>(client.patch(url, data, config)),
+  delete: <T>(url: string, config?: AxiosRequestConfig) => unwrap<T>(client.delete(url, config))
+}
+
+/** 用于图片等非 ApiEnvelope 二进制响应，同时保留统一的错误提示。 */
+export async function postBlob(url: string, data?: unknown): Promise<Blob> {
+  try {
+    const response = await client.post<ArrayBuffer>(url, data, { responseType: 'arraybuffer' })
+    const contentType = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
+    if (!contentType.startsWith('image/')) {
+      const message = new TextDecoder().decode(response.data)
+      throw new ApiError(message || '服务未返回图片', response.status)
+    }
+    return new Blob([response.data], { type: contentType })
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    const axiosError = error as AxiosError<Blob>
+    let message = axiosError.message || '网络连接失败'
+    if (axiosError.response?.data instanceof Blob) {
+      try {
+        const body = JSON.parse(await axiosError.response.data.text()) as { msg?: string }
+        message = body.msg || message
+      } catch {
+        // 非 JSON 错误体时保留网络错误描述。
+      }
+    }
+    throw new ApiError(message, axiosError.response?.status)
+  }
+}

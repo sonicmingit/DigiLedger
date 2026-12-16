@@ -3,9 +3,25 @@ backend/target/
 *.iml
 .idea/
 
-# Node
+# Node & Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/.playwright-cli/
+frontend/output/
+frontend/.hallmark/
+
+# Mobile (uni-app / Capacitor)
+uniapp/node_modules/
+uniapp/dist/
+uniapp/.playwright-cli/
+uniapp/output/
+uniapp/.hallmark/
+
+# Local Android SDK/JDK and downloaded tool archives
+uniapp/android/jdk/
+uniapp/android/sdk/
+uniapp/android/*.zip
+uniapp/android/local.properties
 
 # General
 .DS_Store
@@ -26,27 +42,6 @@ coverage/
 !.env.example
 !.env.*.example
 
-uniapp/digiLeder/node_modules
-uniapp/digiLeder/dist/
-
-# Figma rebuild clients
-fronten2.0/node_modules/
-fronten2.0/dist/
-fronten2.0/.playwright-cli/
-fronten2.0/output/
-fronten2.0/.hallmark/
-uniapp/node_modules/
-uniapp/dist/
-uniapp/.playwright-cli/
-uniapp/output/
-uniapp/.hallmark/
-
-# Local Android SDK/JDK and downloaded tool archives
-uniapp/android/jdk/
-uniapp/android/sdk/
-uniapp/android/*.zip
-uniapp/android/local.properties
-
 # Temporary logo variants generated during design exploration
 /logo/tmp*.png
 /logo/ChatGPT Image *.png
@@ -55,6 +50,10 @@ uniapp/android/local.properties
 /backend/api_configs.sql
 
 # Local deployment files are generated from committed templates and can hold secrets.
+/deploy/config.env
+/deploy/docker-compose.yml
+
+# Keep legacy v1/v2 local deployment files ignored so existing server configs are never committed.
 /deploy/v1/config.env
 /deploy/v1/docker-compose.yml
 /deploy/v2/config.env
