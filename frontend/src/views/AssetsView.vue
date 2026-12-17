@@ -40,7 +40,7 @@
         </el-select>
 
         <el-cascader
-          v-model="categoryPath"
+          v-model="categoryId"
           class="dark-filter-control dark-cascader"
           popper-class="assets-dark-popper assets-dark-cascader-popper"
           clearable
@@ -180,8 +180,8 @@
           :key="asset.id"
           class="card asset-card"
           tabindex="0"
-          @click="router.push(`/assets/${asset.id}`)"
-          @keyup.enter="router.push(`/assets/${asset.id}`)"
+          @click="openDetail(asset.id)"
+          @keyup.enter="openDetail(asset.id)"
         >
           <div class="asset-visual" :class="{ soft: index % 2 }">
             <img v-if="asset.coverImageUrl" :src="asset.coverImageUrl" :alt="asset.name" />
@@ -254,8 +254,8 @@
                 v-for="asset in assets"
                 :key="asset.id"
                 tabindex="0"
-                @click="router.push(`/assets/${asset.id}`)"
-                @keyup.enter="router.push(`/assets/${asset.id}`)"
+                @click="openDetail(asset.id)"
+                @keyup.enter="openDetail(asset.id)"
               >
                 <td>
                   <div class="list-item-name">
@@ -367,9 +367,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { deleteAsset, fetchAsset, fetchAssets, fetchAssetsPage } from '@/api/assets'
+import { deleteAsset, fetchAsset, fetchAssets, fetchAssetsPage, type AssetQuery } from '@/api/assets'
 import { fetchBrands, fetchCategories, fetchPlatforms, fetchTags } from '@/api/settings'
 import type { AssetStatus, AssetSummary, BrandItem, CategoryNode, PlatformItem, TagItem, TagNode } from '@/types'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -379,6 +379,7 @@ import AssetPriceRecordDialog from '@/components/AssetPriceRecordDialog.vue'
 import DictIconBadge from '@/components/DictIconBadge.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 
+const route = useRoute()
 const router = useRouter()
 const workspace = useWorkspaceStore()
 const assets = ref<AssetSummary[]>([])
@@ -390,7 +391,7 @@ const loading = ref(true)
 const error = ref('')
 const keyword = ref('')
 const status = ref('')
-const categoryPath = ref<number[]>([])
+const categoryId = ref<number>()
 const brandId = ref<number>()
 const platformId = ref<number>()
 const selectedBrand = computed(() => brands.value.find((item) => item.id === brandId.value))
@@ -407,17 +408,36 @@ const priceTargetAsset = ref<AssetSummary | null>(null)
 const deleteDialogOpen = ref(false)
 const deleteTarget = ref<AssetSummary | null>(null)
 const deleting = ref(false)
+let loadId = 0
 
 const statuses: AssetStatus[] = ['使用中', '已闲置', '待出售', '已出售', '已丢弃']
-const categoryProps = { value: 'id', label: 'name', children: 'children', checkStrictly: true, emitPath: true }
-const categoryId = computed(() => categoryPath.value.at(-1))
+const categoryProps = { value: 'id', label: 'name', children: 'children', checkStrictly: true, emitPath: false }
 const flatTags = computed(() => flattenTags(tags.value))
+
+function parseId(value: unknown) {
+  const id = typeof value === 'string' ? Number(value) : NaN
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
+const routeFilters = computed<AssetQuery>(() => {
+  const query = route.query
+  return {
+    keyword: typeof query.q === 'string' ? query.q.trim() : '',
+    status: statuses.find(item => item === query.status),
+    categoryId: parseId(query.category_id),
+    brandId: parseId(query.brand_id),
+    platformId: parseId(query.platform_id),
+    tagIds: typeof query.tag_ids === 'string'
+      ? query.tag_ids.split(',').map(parseId).filter(id => id !== undefined)
+      : []
+  }
+})
 
 const activeFilterCount = computed(() => {
   let n = 0
   if (keyword.value) n++
   if (status.value) n++
-  if (categoryPath.value.length) n++
+  if (categoryId.value) n++
   if (brandId.value) n++
   if (platformId.value) n++
   if (tagIds.value.length) n++
@@ -468,21 +488,19 @@ function categoryNamePath(nodes: CategoryNode[], id: number, parents: string[] =
 }
 
 async function load() {
+  const current = ++loadId
+  const filters = routeFilters.value
   loading.value = true
   error.value = ''
   try {
     const result = await fetchAssetsPage({
-      keyword: keyword.value,
-      status: status.value,
-      categoryId: categoryId.value,
-      brandId: brandId.value,
-      platformId: platformId.value,
-      tagIds: tagIds.value,
+      ...filters,
       page: currentPage.value,
       pageSize: pageSize.value,
       sortBy: sortBy.value,
       sortOrder: sortOrder.value
     })
+    if (current !== loadId) return
     assets.value = result.records
     total.value = result.total
     if (!assets.value.length && total.value && currentPage.value > 1) {
@@ -490,25 +508,20 @@ async function load() {
       await load()
     }
   } catch {
+    if (current !== loadId) return
     try {
-      const all = await fetchAssets({
-        keyword: keyword.value,
-        status: status.value,
-        categoryId: categoryId.value,
-        brandId: brandId.value,
-        platformId: platformId.value,
-        tagIds: tagIds.value
-      })
+      const all = await fetchAssets(filters)
+      if (current !== loadId) return
       const list = Array.isArray(all) ? all : []
       const sorted = sortFallback(list)
       total.value = sorted.length
       const start = (currentPage.value - 1) * pageSize.value
       assets.value = sorted.slice(start, start + pageSize.value)
     } catch (e) {
-      error.value = (e as Error).message
+      if (current === loadId) error.value = (e as Error).message
     }
   } finally {
-    loading.value = false
+    if (current === loadId) loading.value = false
   }
 }
 
@@ -531,13 +544,28 @@ function sortFallback(items: AssetSummary[]) {
 }
 
 function applyFilters() {
+  const to = {
+    name: 'assets',
+    query: {
+      q: keyword.value || undefined,
+      status: status.value || undefined,
+      category_id: categoryId.value || undefined,
+      brand_id: brandId.value || undefined,
+      platform_id: platformId.value || undefined,
+      tag_ids: tagIds.value.join(',') || undefined
+    }
+  }
+  if (router.resolve(to).fullPath !== route.fullPath) return router.replace(to)
   currentPage.value = 1
-  load()
+  return load()
+}
+function openDetail(id: number) {
+  return router.push({ name: 'asset-detail', params: { id }, query: route.query })
 }
 function resetFilters() {
   keyword.value = ''
   status.value = ''
-  categoryPath.value = []
+  categoryId.value = undefined
   brandId.value = undefined
   platformId.value = undefined
   tagIds.value = []
@@ -586,6 +614,17 @@ async function confirmDelete() {
   }
 }
 
+watch(() => route.name === 'assets' ? routeFilters.value : undefined, filters => {
+  if (!filters) return
+  keyword.value = filters.keyword ?? ''
+  status.value = filters.status ?? ''
+  categoryId.value = filters.categoryId
+  brandId.value = filters.brandId
+  platformId.value = filters.platformId
+  tagIds.value = filters.tagIds ?? []
+  currentPage.value = 1
+  load()
+}, { immediate: true })
 watch(() => workspace.refreshKey, load)
 
 onMounted(async () => {
@@ -599,7 +638,6 @@ onMounted(async () => {
   brands.value = Array.isArray(brandResult) ? brandResult : []
   platforms.value = Array.isArray(platformResult) ? platformResult : []
   tags.value = Array.isArray(tagResult) ? tagResult : []
-  await load()
 })
 </script>
 

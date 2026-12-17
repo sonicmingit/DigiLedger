@@ -2,11 +2,19 @@
   <div class="page detail-page">
     <header class="detail-topbar">
       <div class="detail-crumb">
-        <button type="button" class="back-pill" @click="router.push('/assets')">← 物品中心</button>
+        <RouterLink class="back-pill" :to="{ name: 'assets', query: route.query }">← 物品中心</RouterLink>
         <template v-if="asset">
-          <span class="crumb-sep">/</span>
-          <span class="crumb-cat">{{ displayCategoryPath }}</span>
-          <span class="crumb-sep">/</span>
+          <template v-for="category in categoryCrumbs" :key="category.id">
+            <span class="crumb-sep" aria-hidden="true">/</span>
+            <RouterLink class="crumb-cat crumb-link" :to="{ name: 'assets', query: { category_id: category.id } }">
+              {{ category.name }}
+            </RouterLink>
+          </template>
+          <template v-if="!categoryCrumbs.length">
+            <span class="crumb-sep" aria-hidden="true">/</span>
+            <span class="crumb-cat">{{ displayCategoryPath }}</span>
+          </template>
+          <span class="crumb-sep" aria-hidden="true">/</span>
           <span class="crumb-name">{{ asset.name }}</span>
         </template>
       </div>
@@ -685,7 +693,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   createPurchase,
@@ -717,7 +725,6 @@ type EditablePurchase = PurchaseRecord & { assetId?: number }
 type EditableSale = SellPayload & { id?: number; attachments: string[] }
 
 const route = useRoute()
-const router = useRouter()
 const workspace = useWorkspaceStore()
 const asset = ref<AssetDetail>()
 const categories = ref<CategoryNode[]>([])
@@ -844,18 +851,24 @@ const canEditAsMain = computed(() => canSellMain.value || (sale.id != null && ed
 const canStartSale = computed(() => Boolean(asset.value && (canSellMain.value || unsoldAccessories.value.length > 0)))
 const brandLabel = computed(() => asset.value?.brand?.alias || asset.value?.brand?.name || asset.value?.brandName || '未填品牌')
 
-const findCategoryPath = (nodes: CategoryNode[], id: number, parents: string[] = []): string[] | undefined => {
+const findCategoryPath = (nodes: CategoryNode[], id: number, parents: CategoryNode[] = []): CategoryNode[] | undefined => {
   for (const node of nodes) {
-    const current = [...parents, node.name]
+    const current = [...parents, node]
     if (node.id === id) return current
     const childPath = findCategoryPath(node.children || [], id, current)
     if (childPath) return childPath
   }
 }
-const displayCategoryPath = computed(() => {
-  const resolved = asset.value?.categoryId ? findCategoryPath(categories.value, asset.value.categoryId) : undefined
-  return resolved?.join(' / ') || asset.value?.categoryPath || '未分类'
+const categoryCrumbs = computed(() => {
+  const categoryId = asset.value?.categoryId
+  if (!categoryId) return []
+  const path = findCategoryPath(categories.value, categoryId)
+  if (path) return path
+  return asset.value?.categoryPath ? [{ id: categoryId, name: asset.value.categoryPath }] : []
 })
+const displayCategoryPath = computed(() =>
+  categoryCrumbs.value.map(category => category.name).join(' / ') || asset.value?.categoryPath || '未分类'
+)
 const categoryStyle = computed(() => colorStyle(seedColor(asset.value?.categoryId || displayCategoryPath.value.length)))
 
 const safeNumber = (value: unknown) => { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : 0 }
@@ -1102,6 +1115,8 @@ onMounted(load)
   color: var(--dl-text);
   font-size: 12.5px;
   font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
@@ -1114,6 +1129,15 @@ onMounted(load)
 }
 .crumb-cat {
   white-space: nowrap;
+}
+.crumb-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.crumb-link:hover,
+.crumb-link:focus-visible {
+  color: var(--dl-text);
 }
 .crumb-name {
   color: var(--dl-text-secondary);
