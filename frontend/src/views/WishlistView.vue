@@ -166,23 +166,52 @@
 
               <div class="row-actions" @click.stop>
                 <button
-                  v-if="item.status !== '已购买'"
                   type="button"
                   class="mini-action-pill"
                   @click="openPrice(item)"
                 >
                   记价
                 </button>
-                <el-dropdown trigger="click">
+                <el-dropdown trigger="click" popper-class="dl-dropdown" placement="bottom-end">
                   <button type="button" class="mini-more-btn" aria-label="更多操作">⋯</button>
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item @click="openEditor(item)">编辑心愿</el-dropdown-item>
-                      <el-dropdown-item v-if="item.status !== '已购买'" @click="openPrice(item)">更新关注价格</el-dropdown-item>
-                      <el-dropdown-item @click="openHistory(item)">价格历史</el-dropdown-item>
-                      <el-dropdown-item v-if="item.status !== '已购买'" @click="openPurchase(item)">标记已购买</el-dropdown-item>
-                      <el-dropdown-item v-if="item.convertedAssetId" @click="router.push(`/assets/${item.convertedAssetId}`)">查看已购物品</el-dropdown-item>
-                      <el-dropdown-item divided @click="remove(item)">删除心愿</el-dropdown-item>
+                      <el-dropdown-item @click="openEditor(item)">
+                        <span class="dl-dropdown-item-inner">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+                          编辑心愿
+                        </span>
+                      </el-dropdown-item>
+                      <el-dropdown-item @click="openPrice(item)">
+                        <span class="dl-dropdown-item-inner">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                          更新关注价格
+                        </span>
+                      </el-dropdown-item>
+                      <el-dropdown-item @click="openHistory(item)">
+                        <span class="dl-dropdown-item-inner">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                          价格历史
+                        </span>
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="item.status !== '已购买'" @click="openPurchase(item)">
+                        <span class="dl-dropdown-item-inner">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                          标记已购买
+                        </span>
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="item.convertedAssetId" @click="router.push(`/assets/${item.convertedAssetId}`)">
+                        <span class="dl-dropdown-item-inner">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                          查看已购物品
+                        </span>
+                      </el-dropdown-item>
+                      <el-dropdown-item divided class="dl-dropdown-danger" @click="remove(item)">
+                        <span class="dl-dropdown-item-inner">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                          删除心愿
+                        </span>
+                      </el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
@@ -239,7 +268,7 @@
                   <span v-else class="foot-hint">{{ item.source || '点击查看详情' }}</span>
 
                   <div class="foot-btns">
-                    <button v-if="item.status !== '已购买'" type="button" class="mini-action-pill" @click="openPrice(item)">记价</button>
+                    <button type="button" class="mini-action-pill" @click="openPrice(item)">记价</button>
                     <button type="button" class="mini-action-pill ghost" @click="openEditor(item)">编辑</button>
                   </div>
                 </div>
@@ -487,7 +516,7 @@
         <div class="dialog-footer-actions">
           <button type="button" class="dl-btn-cancel" @click="historyOpen = false">关闭</button>
           <button
-            v-if="selected && selected.status !== '已购买'"
+            v-if="selected"
             type="button"
             class="dl-btn-save"
             @click="historyOpen = false; openPrice(selected)"
@@ -731,7 +760,6 @@
           <div class="drawer-footer-left">
             <button type="button" class="dl-btn-cancel" @click="openHistory(selected)">价格历史</button>
             <button
-              v-if="selected.status !== '已购买'"
               type="button"
               class="dl-btn-cancel"
               @click="openPrice(selected)"
