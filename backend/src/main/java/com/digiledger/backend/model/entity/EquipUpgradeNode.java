@@ -20,12 +20,16 @@ public class EquipUpgradeNode {
     private Long wishlistId;
     /** 节点类型：ASSET 表示真实物品，PLANNED 表示计划物品。 */
     private String nodeType;
-    /** 同级节点中只有主物品参与上下级关系的时间和金额计算。 */
+    /** 兼容旧版主物品标记，关系测算按显式连线计算。 */
     private Boolean mainline;
     /** 层级 */
     private Integer level;
     /** 同层排序 */
     private Integer sort;
+    /** 稳定设备列标识。历史节点首次编辑拓扑时保存。 */
+    private Long laneId;
+    /** 设备列从左到右的顺序，从零开始。 */
+    private Integer laneOrder;
     /** 节点标签 */
     private String label;
     /** 同级备选或并行持有的用途说明。 */

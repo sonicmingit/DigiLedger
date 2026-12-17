@@ -38,6 +38,8 @@ public record UpgradeGraphNodeDTO(
         java.util.List<String> dataWarnings,
         String alternativePurpose,
         Long wishlistId,
-        boolean mainline
+        boolean mainline,
+        Long laneId,
+        Integer laneOrder
 ) {
 }

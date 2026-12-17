@@ -140,8 +140,9 @@
               popper-class="route-dark-popper"
               placeholder="关系：全部"
             >
-              <el-option label="主线前后代" value="SEQUENCE" />
-              <el-option label="同级备用" value="ALTERNATIVE" />
+              <el-option label="前后代升级" value="SEQUENCE" />
+              <el-option label="并行使用" value="PARALLEL" />
+              <el-option label="备用／对比" value="ALTERNATIVE" />
             </el-select>
 
             <el-select
@@ -180,6 +181,7 @@
         <section v-if="detailView === 'graph'" class="p2-split-workspace">
           <RouteTopologyCanvas
             :nodes="visibleNodes"
+            :all-nodes="graph.nodes"
             :links="graph.links"
             :selected-node-id="selectedNodeId"
             :main-asset-id="currentRoute?.mainAssetId"
@@ -190,14 +192,17 @@
           />
           <RouteNodeInspector
             :node="selectedNode"
-            :incoming-link="selectedNode ? nodeIncomingLink(selectedNode) : undefined"
+            :predecessors="selectedPredecessors"
+            :peers="selectedPeers"
+            :has-successor="Boolean(selectedNode && sequenceLinks(selectedNode.nodeId, 'AFTER').length)"
             :main-asset-id="currentRoute?.mainAssetId"
             @close="selectedNodeId = undefined"
             @preview-image="openImagePreview"
             @open-asset="openAssetDetail"
             @add-relative="openAddNode"
             @set-main-asset="setRouteMainAsset"
-            @set-mainline="setNodeMainline"
+            @change-predecessor="openMoveNode"
+            @edit-relation="openRelationEdit"
             @edit="openEditNode"
             @sell="openSell"
             @remove="node => openDeleteConfirm('node', node)"
@@ -208,6 +213,7 @@
         <RouteDetailTable
           v-else
           :nodes="visibleNodes"
+          :all-nodes="graph.nodes"
           :links="graph.links"
           :selected-node-id="selectedNodeId"
           :main-asset-id="currentRoute?.mainAssetId"
@@ -362,8 +368,7 @@
       <template #header>
         <div class="dark-drawer-header">
           <div>
-            <h3>{{ nodeAnchor ? '挂载关联物品' : '添加第一件物品' }}</h3>
-            <p>选择挂载方向与目标物品，系统自动重排主线并重算差值</p>
+            <h3>{{ nodeAnchor ? addActionLabel(nodeAnchor.nodeId, nodePosition) : '添加第一件物品' }}</h3>
           </div>
           <button type="button" class="dark-close-btn" aria-label="关闭" @click="nodeDrawer = false">×</button>
         </div>
@@ -379,21 +384,20 @@
             <span>锚点参考节点 · {{ generationCode(nodeGeneration(nodeAnchor)) }}</span>
             <strong>{{ nodeName(nodeAnchor) }} · {{ formatMoney(nodePrimaryAmount(nodeAnchor)) }}</strong>
           </div>
-          <span class="anchor-pill">{{ nodeAnchor.mainline ? '主线' : '备用' }}</span>
         </div>
 
         <!-- 方案 B 三方向胶囊按钮 -->
         <div v-if="nodeAnchor" class="pos-pills-row">
-          <button type="button" :class="{ active: nodePosition === 'BEFORE' }" @click="nodePosition = 'BEFORE'">← 添加上级</button>
-          <button type="button" :class="{ active: nodePosition === 'ALTERNATIVE' }" @click="nodePosition = 'ALTERNATIVE'">↓ 添加同级</button>
-          <button type="button" :class="{ active: nodePosition === 'AFTER' }" @click="nodePosition = 'AFTER'">→ 添加下级</button>
+          <button type="button" :class="{ active: nodePosition === 'BEFORE' }" @click="setAddPosition('BEFORE')">{{ addActionLabel(nodeAnchor.nodeId, 'BEFORE') }}</button>
+          <button type="button" :class="{ active: nodePosition === 'ALTERNATIVE' }" @click="setAddPosition('ALTERNATIVE')">添加同级</button>
+          <button type="button" :class="{ active: nodePosition === 'AFTER' }" @click="setAddPosition('AFTER')">{{ addActionLabel(nodeAnchor.nodeId, 'AFTER') }}</button>
         </div>
 
         <!-- 方案 A 来源切换 + 搜索 + 物品列表 -->
         <div class="dl-modal-card picker-card">
           <div class="source-switch">
-            <button type="button" :class="{ active: nodeForm.nodeType === 'ASSET' }" @click="nodeForm.nodeType = 'ASSET'">选择已有物品</button>
-            <button type="button" :class="{ active: nodeForm.nodeType === 'WISHLIST' }" @click="nodeForm.nodeType = 'WISHLIST'">从心愿单选择</button>
+            <button type="button" :class="{ active: nodeForm.nodeType === 'ASSET' }" @click="setNodeSource('ASSET')">选择已有物品</button>
+            <button type="button" :class="{ active: nodeForm.nodeType === 'WISHLIST' }" @click="setNodeSource('WISHLIST')">从心愿单选择</button>
           </div>
 
           <label class="picker-search compact">
@@ -450,10 +454,15 @@
 
           <el-form label-position="top" class="dl-form" style="margin-top: 8px">
             <el-form-item v-if="nodePosition === 'ALTERNATIVE'" label="同级角色">
-              <el-radio-group v-model="nodeForm.mainline">
-                <el-radio :value="false">备用物品（默认，仅计入总额）</el-radio>
-                <el-radio :value="true">同级主物品（参与上下级计算）</el-radio>
+              <el-radio-group v-model="nodeForm.relationType">
+                <el-radio value="PARALLEL">并行设备</el-radio>
+                <el-radio value="ALTERNATIVE">备用／对比</el-radio>
               </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="addInsertEdges.length > 1" label="选择要替换的升级关系" required>
+              <el-select v-model="nodeForm.insertLinkId" placeholder="选择一条路线连接">
+                <el-option v-for="link in addInsertEdges" :key="link.linkId" :value="link.linkId" :label="edgeLabel(link)" />
+              </el-select>
             </el-form-item>
             <el-form-item label="节点说明（选填）" style="margin-bottom: 0">
               <el-input v-model="nodeForm.remark" type="textarea" :rows="2" placeholder="例如：影像升级、通勤双机备用" />
@@ -461,11 +470,17 @@
           </el-form>
         </div>
 
+        <div v-if="addInsertEdge" class="dl-modal-card path-preview">
+          <strong>插入一代后</strong>
+          <span>移除 {{ edgeLabel(addInsertEdge) }}</span>
+          <span>新增 {{ nameForNode(addInsertEdge.fromNodeId) }} → {{ newNodeName }}</span>
+          <span>新增 {{ newNodeName }} → {{ nameForNode(addInsertEdge.toNodeId) }}</span>
+        </div>
+
         <!-- 方案 B 暗黑实时拓扑差值预览 HUD -->
         <div v-if="relationshipPreview" class="dark-preview-hud">
           <div class="hud-head">
-            <span>⚡ {{ nodePosition === 'ALTERNATIVE' ? '同级并行对比预览' : '实时拓扑差值预览' }}</span>
-            <small class="mono">AUTO-CALC</small>
+            <span>{{ relationshipPreview.path }}</span>
           </div>
           <div class="hud-grid">
             <div class="hud-cell">
@@ -477,8 +492,8 @@
               <strong class="mono">{{ relationshipPreview.price }}</strong>
             </div>
             <div class="hud-cell">
-              <span>{{ nodePosition === 'ALTERNATIVE' ? '核算口径' : '实际升级补款' }}</span>
-              <strong class="mono lime">{{ nodePosition === 'ALTERNATIVE' ? '仅计入总额' : relationshipPreview.outflow }}</strong>
+              <span>实际升级补款</span>
+              <strong class="mono lime">{{ relationshipPreview.outflow }}</strong>
             </div>
           </div>
         </div>
@@ -576,12 +591,6 @@
           <el-form-item label="自定义显示标签">
             <el-input v-model="editNodeForm.label" placeholder="留空则默认显示物品名称" />
           </el-form-item>
-          <el-form-item label="同级角色">
-            <el-radio-group v-model="editNodeForm.mainline">
-              <el-radio :value="true">主物品（参与上下级计算）</el-radio>
-              <el-radio :value="false">备用物品（仅计入总额）</el-radio>
-            </el-radio-group>
-          </el-form-item>
           <el-form-item label="节点说明">
             <el-input v-model="editNodeForm.remark" type="textarea" :rows="4" />
           </el-form-item>
@@ -666,6 +675,54 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="moveDialog.open" title="更换前代" width="min(540px, calc(100vw - 24px))" destroy-on-close>
+      <el-form label-position="top" class="dl-form">
+        <el-form-item v-if="moveOldEdges.length > 1" label="要替换的前代关系" required>
+          <el-select v-model="moveDialog.predecessorLinkId" placeholder="选择一条升级关系">
+            <el-option v-for="link in moveOldEdges" :key="link.linkId" :value="link.linkId" :label="edgeLabel(link)" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="新的前代设备" required>
+          <el-select v-model="moveDialog.targetId" filterable placeholder="在当前路线内选择设备" no-data-text="路线中没有可更换的前代" @change="resetMoveInsertion">
+            <el-option v-for="node in moveCandidates" :key="node.nodeId" :value="node.nodeId" :label="`${nodeName(node)} · ${generationLabel(nodeGeneration(node))}`" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="moveTargetEdges.length" label="所选设备已有下一代">
+          <el-checkbox v-model="moveDialog.insert" :disabled="moveTails.length !== 1">插入一代</el-checkbox>
+          <div v-if="moveTails.length !== 1">当前设备列存在多个后续端点，无法唯一确定插入后的连接。</div>
+        </el-form-item>
+        <el-form-item v-if="moveDialog.insert && moveTargetEdges.length > 1" label="要插入的升级关系" required>
+          <el-select v-model="moveDialog.successorLinkId" placeholder="选择一条升级关系">
+            <el-option v-for="link in moveTargetEdges" :key="link.linkId" :value="link.linkId" :label="edgeLabel(link)" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <div v-if="moveDialog.node" class="dl-modal-card path-preview">
+        <strong>连接预览</strong>
+        <span v-if="moveOldEdge">移除 {{ edgeLabel(moveOldEdge) }}</span>
+        <span v-if="moveInsertEdge">移除 {{ edgeLabel(moveInsertEdge) }}</span>
+        <span v-if="moveDialog.targetId">新增 {{ nameForNode(moveDialog.targetId) }} → {{ nodeName(moveDialog.node) }}</span>
+        <span v-if="moveInsertEdge && moveTails[0]">新增 {{ nameForNode(moveTails[0]) }} → {{ nameForNode(moveInsertEdge.toNodeId) }}</span>
+        <span v-if="moveSuffix.size > 1">随同调整的后续设备 · {{ [...moveSuffix].slice(1).map(nameForNode).join('、') }}</span>
+      </div>
+      <template #footer>
+        <button type="button" class="dl-btn-cancel" @click="moveDialog.open = false">取消</button>
+        <button type="button" class="dl-btn-save" :disabled="saving || !canSaveMove" @click="saveMove">确认更换</button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="relationDialog.open" title="修改同级关系" width="min(450px, calc(100vw - 24px))" destroy-on-close>
+      <p>与 {{ relationDialog.name }} 的同级关系</p>
+      <el-radio-group v-model="relationDialog.type">
+        <el-radio value="PARALLEL">并行使用</el-radio>
+        <el-radio value="ALTERNATIVE">备用／对比</el-radio>
+      </el-radio-group>
+      <template #footer>
+        <button type="button" class="dl-btn-cancel" @click="relationDialog.open = false">取消</button>
+        <button type="button" class="dl-btn-save" :disabled="saving || relationDialog.type === relationDialog.link?.relationType" @click="saveRelation">保存关系</button>
+      </template>
+    </el-dialog>
+
     <!-- 07 暗黑精简安全删除确认弹窗 -->
     <el-dialog
       v-model="deleteDialog.open"
@@ -695,15 +752,17 @@
           }}
         </strong>
         <ul>
-          <li>
-            {{
-              deleteDialog.mode === 'route'
-                ? `移除路线内全部 ${graph?.nodes.length || 0} 个节点与拓扑连线。`
-                : '仅解除该节点在当前路线中的上下级与同级关系。'
-            }}
-          </li>
-          <li><b class="safe-text">物品库不受影响：</b>真实物品、购买与出售记录均完整保留。</li>
+          <li v-if="deleteDialog.mode === 'route'">移除路线内全部 {{ graph?.nodes.length || 0 }} 个节点与拓扑连线。</li>
+          <li v-for="link in deleteEdges" :key="link.linkId">移除 {{ connectionLabel(link) }}</li>
+          <li>账本中的物品和交易记录会保留。</li>
         </ul>
+        <div v-if="deleteBridge" class="path-preview">
+          <el-radio-group v-model="deleteDialog.reconnect">
+            <el-radio :value="false">保留两段独立记录</el-radio>
+            <el-radio :value="true">连接前后两代</el-radio>
+          </el-radio-group>
+          <span v-if="deleteDialog.reconnect">新增 {{ edgeLabel(deleteBridge) }}</span>
+        </div>
       </div>
 
       <template #footer>
@@ -744,17 +803,21 @@ import {
   fetchRouteGraph,
   fetchRoutes,
   updateRoute,
+  updateRouteLinkRelation,
   updateRouteNode,
+  updateRouteNodePredecessor,
   type NodePayload,
   type RoutePayload
 } from '@/api/upgrade'
-import { fetchAssets, sellAsset, type SellPayload } from '@/api/assets'
+import { fetchAsset, fetchAssets, sellAsset, type SellPayload } from '@/api/assets'
 import { fetchWishlist } from '@/api/wishlist'
 import type {
   AssetSummary,
   UpgradeActualSummary,
   UpgradeGraphLink,
   UpgradeGraphNode,
+  UpgradeHorizontalRelation,
+  UpgradeNodeType,
   UpgradeRelationType,
   UpgradeRouteGraph,
   UpgradeRouteItem,
@@ -822,6 +885,7 @@ const nodeDrawer = ref(false)
 const nodeAnchor = ref<UpgradeGraphNode>()
 const nodePosition = ref<NodePosition>('AFTER')
 const nodeAssetKeyword = ref('')
+const newAssetSaleIncome = ref<number>()
 
 const editRouteDrawer = ref(false)
 const editNodeDrawer = ref(false)
@@ -833,10 +897,16 @@ const sellingNode = ref<UpgradeGraphNode>()
 const previewOpen = ref(false)
 const previewImage = ref('')
 
-const deleteDialog = reactive<{ open: boolean; mode: 'route' | 'node'; node?: UpgradeGraphNode }>({
+const deleteDialog = reactive<{ open: boolean; mode: 'route' | 'node'; node?: UpgradeGraphNode; reconnect: boolean }>({
   open: false,
   mode: 'route',
-  node: undefined
+  reconnect: false
+})
+const moveDialog = reactive<{
+  open: boolean; node?: UpgradeGraphNode; targetId?: number; predecessorLinkId?: number; insert: boolean; successorLinkId?: number
+}>({ open: false, insert: false })
+const relationDialog = reactive<{ open: boolean; link?: UpgradeGraphLink; name: string; type: UpgradeHorizontalRelation }>({
+  open: false, name: '', type: 'PARALLEL'
 })
 
 const createForm = reactive({
@@ -851,8 +921,7 @@ const nodeForm = reactive<NodePayload>({
   assetId: undefined,
   wishlistId: undefined,
   remark: '',
-  alternativePurpose: '',
-  mainline: false
+  relationType: 'PARALLEL'
 })
 const editRouteForm = reactive<RoutePayload>({
   name: '',
@@ -864,8 +933,7 @@ const editRouteForm = reactive<RoutePayload>({
 const editNodeForm = reactive({
   assetId: undefined as number | undefined,
   label: '',
-  remark: '',
-  mainline: true
+  remark: ''
 })
 const sellForm = reactive({
   saleDate: new Date().toISOString().slice(0, 10),
@@ -880,9 +948,17 @@ const screenTitle = computed(() => (pageMode.value === 'list' ? '升级路线' :
 const screenSubtitle = computed(() =>
   pageMode.value === 'list'
     ? '以真实物品为核心，追踪每一次设备换代周期、出售回血与净投入脉络。'
-    : '最新代位于上方，纵向依次回溯历代演进，同级备用向右展开；心愿预算独立核算。'
+    : '最新代位于上方，每列记录设备的历次升级。同级设备向右展开，心愿预算独立核算。'
 )
 const selectedNode = computed(() => graph.value?.nodes.find(node => node.nodeId === selectedNodeId.value))
+const selectedPredecessors = computed(() => selectedNode.value
+  ? sequenceLinks(selectedNode.value.nodeId, 'BEFORE').map(link => ({ link, name: nameForNode(link.fromNodeId) }))
+  : [])
+const selectedPeers = computed(() => selectedNode.value
+  ? incidentLinks(selectedNode.value.nodeId)
+    .filter(link => relationTypeOf(link) !== 'SEQUENCE')
+    .map(link => ({ link, name: nameForNode(link.fromNodeId === selectedNodeId.value ? link.toNodeId : link.fromNodeId) }))
+  : [])
 const actualSummary = computed<UpgradeActualSummary>(
   () =>
     graph.value?.actualSummary ||
@@ -917,12 +993,7 @@ const visibleNodes = computed(() =>
           ? isPlannedNode(node)
           : nodeStatusLabel(node) === nodeFilter.value)
     const generationMatched = !generationFilter.value || nodeGeneration(node) === generationFilter.value
-    const incoming = linksTo(node)
-    const relationMatched =
-      !relationFilter.value ||
-      incoming.some(link => relationTypeOf(link) === relationFilter.value) ||
-      (relationFilter.value === 'SEQUENCE' && incoming.length === 0 && Boolean(node.mainline)) ||
-      (relationFilter.value === 'ALTERNATIVE' && !node.mainline && !isPlannedNode(node))
+    const relationMatched = !relationFilter.value || incidentLinks(node.nodeId).some(link => relationTypeOf(link) === relationFilter.value)
     return statusMatched && generationMatched && relationMatched
   })
 )
@@ -934,6 +1005,39 @@ const filteredWishlists = computed(() => filterWishlists(nodeDrawer.value ? node
 
 const selectedNewAsset = computed(() => assets.value.find(asset => asset.id === nodeForm.assetId))
 const selectedNewWish = computed(() => wishlists.value.find(w => w.id === nodeForm.wishlistId))
+const newNodeName = computed(() =>
+  (nodeForm.nodeType === 'ASSET' ? selectedNewAsset.value?.name : selectedNewWish.value?.name) || '待添加物品'
+)
+const addInsertEdges = computed(() => nodeAnchor.value ? sequenceLinks(nodeAnchor.value.nodeId, nodePosition.value) : [])
+const addInsertEdge = computed(() => selectedEdge(addInsertEdges.value, nodeForm.insertLinkId))
+const moveOldEdges = computed(() => moveDialog.node ? sequenceLinks(moveDialog.node.nodeId, 'BEFORE') : [])
+const moveOldEdge = computed(() => selectedEdge(moveOldEdges.value, moveDialog.predecessorLinkId))
+const moveTargetEdges = computed(() => moveDialog.targetId === undefined ? [] : sequenceLinks(moveDialog.targetId, 'AFTER'))
+const moveInsertEdge = computed(() => moveDialog.insert ? selectedEdge(moveTargetEdges.value, moveDialog.successorLinkId) : undefined)
+const moveSuffix = computed(() => moveDialog.node ? downstreamNodeIds(moveDialog.node, true) : new Set<number>())
+const moveTails = computed(() => [...moveSuffix.value].filter(id =>
+  !sequenceLinks(id, 'AFTER').some(link => moveSuffix.value.has(link.toNodeId))
+))
+const moveCandidates = computed(() => {
+  if (!moveDialog.node) return []
+  const excluded = downstreamNodeIds(moveDialog.node)
+  moveOldEdges.value.forEach(link => excluded.add(link.fromNodeId))
+  return (graph.value?.nodes || []).filter(node => !excluded.has(node.nodeId))
+})
+const canSaveMove = computed(() => moveCandidates.value.some(node => node.nodeId === moveDialog.targetId) &&
+  (!moveOldEdges.value.length || Boolean(moveOldEdge.value)) &&
+  (!moveTargetEdges.value.length || (moveTails.value.length === 1 && Boolean(moveInsertEdge.value))))
+const deleteEdges = computed(() => deleteDialog.node ? incidentLinks(deleteDialog.node.nodeId) : [])
+const deleteBridge = computed(() => {
+  if (!deleteDialog.node) return undefined
+  const incoming = sequenceLinks(deleteDialog.node.nodeId, 'BEFORE')
+  const outgoing = sequenceLinks(deleteDialog.node.nodeId, 'AFTER')
+  if (incoming.length !== 1 || outgoing.length !== 1) return undefined
+  const { fromNodeId } = incoming[0]
+  const { toNodeId } = outgoing[0]
+  if (sequenceLinks(fromNodeId, 'AFTER').some(link => link.toNodeId === toNodeId)) return undefined
+  return { fromNodeId, toNodeId }
+})
 
 const creationFirstNodeLabel = computed(
   () =>
@@ -944,26 +1048,29 @@ const creationFirstNodeLabel = computed(
 const createStepTitle = computed(() => ['新建升级路线', '选择首件物品', '确认创建路线'][createStep.value])
 
 const relationshipPreview = computed(() => {
-  if (!nodeAnchor.value) return undefined
-  const anchorDate = nodeAnchor.value.purchaseDate
-  const childDate =
-    nodeForm.nodeType === 'ASSET'
-      ? selectedNewAsset.value?.primaryPurchaseDate || selectedNewAsset.value?.purchaseDate
-      : undefined
-  const anchorPrice = Number(nodePrimaryAmount(nodeAnchor.value) ?? 0)
-  const childPrice =
-    nodeForm.nodeType === 'ASSET'
-      ? Number(selectedNewAsset.value?.primaryPrice ?? selectedNewAsset.value?.totalInvest ?? 0)
-      : Number(selectedNewWish.value?.currentPrice ?? selectedNewWish.value?.expectedPrice ?? 0)
-  const hasSelection = Boolean(nodeForm.assetId || nodeForm.wishlistId)
-  if (!hasSelection) {
-    return { days: '待选择物品', price: '待选择物品', outflow: '待计算' }
+  const anchor = nodeAnchor.value
+  if (!anchor || nodePosition.value === 'ALTERNATIVE') return undefined
+  const before = nodePosition.value === 'BEFORE'
+  const path = before ? `${newNodeName.value} → ${nodeName(anchor)}` : `${nodeName(anchor)} → ${newNodeName.value}`
+  const asset = selectedNewAsset.value
+  if (nodeForm.nodeType === 'WISHLIST' || isPlannedNode(anchor)) {
+    return { path, days: '购入后计算', price: '购入后计算', outflow: '购入后计算' }
   }
-  const days = anchorDate && childDate ? formatDuration(daysBetweenDates(anchorDate, childDate)) : nodeForm.nodeType === 'WISHLIST' ? '购入后计算' : '购买日期待补'
-  const price = anchorPrice || childPrice ? formatSignedMoney(childPrice - anchorPrice) : '金额待补'
-  const saleIncome = nodeAnchor.value.mainSaleNetIncome
-  const outflow = saleIncome == null ? '出售后计算' : formatMoney(childPrice - saleIncome)
-  return { days, price, outflow }
+  if (!asset) return { path, days: '待选择物品', price: '待选择物品', outflow: '待选择物品' }
+  const assetDate = asset.primaryPurchaseDate || asset.purchaseDate
+  const fromDate = before ? assetDate : anchor.purchaseDate
+  const toDate = before ? anchor.purchaseDate : assetDate
+  const assetPrice = asset.primaryPrice ?? asset.totalInvest
+  const anchorPrice = nodePrimaryAmount(anchor)
+  const fromPrice = before ? assetPrice : anchorPrice
+  const toPrice = before ? anchorPrice : assetPrice
+  const days = fromDate && toDate
+    ? toDate < fromDate ? '请核对购买日期' : formatDuration(daysBetweenDates(fromDate, toDate))
+    : '购买日期待补'
+  const price = fromPrice == null || toPrice == null ? '金额待补' : formatSignedMoney(toPrice - fromPrice)
+  const saleIncome = before ? newAssetSaleIncome.value : anchor.mainSaleNetIncome
+  const outflow = saleIncome == null ? '出售后计算' : toPrice == null ? '金额待补' : formatMoney(toPrice - saleIncome)
+  return { path, days, price, outflow }
 })
 
 const liveSaleNetIncome = computed(() => {
@@ -975,11 +1082,48 @@ const liveSaleRecoveryRate = computed(() => {
   return calcRecoveryRate(base, liveSaleNetIncome.value)
 })
 
-function linksTo(node: UpgradeGraphNode): UpgradeGraphLink[] {
-  return (graph.value?.links || []).filter(link => link.toNodeId === node.nodeId)
+function nameForNode(nodeId: number): string {
+  const node = graph.value?.nodes.find(item => item.nodeId === nodeId)
+  return node ? nodeName(node) : `节点 ${nodeId}`
 }
-function nodeIncomingLink(node: UpgradeGraphNode): UpgradeGraphLink | undefined {
-  return linksTo(node)[0]
+function edgeLabel(link: Pick<UpgradeGraphLink, 'fromNodeId' | 'toNodeId'>): string {
+  return `${nameForNode(link.fromNodeId)} → ${nameForNode(link.toNodeId)}`
+}
+function connectionLabel(link: UpgradeGraphLink): string {
+  const type = relationTypeOf(link)
+  if (type === 'SEQUENCE') return edgeLabel(link)
+  const label = type === 'PARALLEL' ? '并行使用' : '备用／对比'
+  return `${nameForNode(link.fromNodeId)} — ${nameForNode(link.toNodeId)}（${label}）`
+}
+function incidentLinks(nodeId: number): UpgradeGraphLink[] {
+  return (graph.value?.links || []).filter(link => link.fromNodeId === nodeId || link.toNodeId === nodeId)
+}
+function sequenceLinks(nodeId: number, position: NodePosition): UpgradeGraphLink[] {
+  if (position === 'ALTERNATIVE') return []
+  return (graph.value?.links || []).filter(link =>
+    relationTypeOf(link) === 'SEQUENCE' && (position === 'BEFORE' ? link.toNodeId : link.fromNodeId) === nodeId
+  )
+}
+function selectedEdge(links: UpgradeGraphLink[], linkId?: number): UpgradeGraphLink | undefined {
+  return links.length === 1 ? links[0] : links.find(link => link.linkId === linkId)
+}
+function downstreamNodeIds(start: UpgradeGraphNode, sameLaneOnly = false): Set<number> {
+  const nodes = new Map(graph.value?.nodes.map(node => [node.nodeId, node]))
+  const seen = new Set([start.nodeId])
+  const pending = [start.nodeId]
+  for (const id of pending) {
+    for (const { toNodeId } of sequenceLinks(id, 'AFTER')) {
+      if (seen.has(toNodeId) || (sameLaneOnly && nodes.get(toNodeId)?.laneId !== start.laneId)) continue
+      seen.add(toNodeId)
+      pending.push(toNodeId)
+    }
+  }
+  return seen
+}
+function addActionLabel(nodeId: number, position: NodePosition): string {
+  if (position === 'ALTERNATIVE') return '添加同级'
+  if (sequenceLinks(nodeId, position).length) return position === 'BEFORE' ? '插入一代（前）' : '插入一代（后）'
+  return position === 'BEFORE' ? '添加前代' : '添加下一代'
 }
 function filterAssets(keyword: string, excludeCurrent: boolean): AssetSummary[] {
   const used = new Set((graph.value?.nodes || []).map(node => node.assetId).filter((id): id is number => Boolean(id)))
@@ -1042,7 +1186,7 @@ async function loadGraph() {
     const mainId = currentRoute.value?.mainAssetId
     const mainNode = mainId ? graph.value.nodes.find(n => n.assetId === mainId) : undefined
     const latestNode = graph.value.nodes.slice().sort((a, b) => nodeGeneration(b) - nodeGeneration(a))[0]
-    selectedNodeId.value = mainNode?.nodeId ?? latestNode?.nodeId
+    if (!graph.value.nodes.some(node => node.nodeId === selectedNodeId.value)) selectedNodeId.value = mainNode?.nodeId ?? latestNode?.nodeId
   } catch (e) {
     graphError.value = (e as Error).message
   } finally {
@@ -1051,6 +1195,7 @@ async function loadGraph() {
 }
 
 async function openRoute(id: number) {
+  selectedNodeId.value = undefined
   selectedRouteId.value = id
   pageMode.value = 'detail'
   detailView.value = 'graph'
@@ -1085,7 +1230,7 @@ function locateFirstWarning() {
 }
 function handleExportCsv() {
   if (!graph.value) return
-  exportRouteTableCsv(currentRoute.value?.name || graph.value.routeName, visibleNodes.value, graph.value.links)
+  exportRouteTableCsv(currentRoute.value?.name || graph.value.routeName, visibleNodes.value, graph.value.links, graph.value.nodes)
 }
 
 function openCreate() {
@@ -1137,10 +1282,10 @@ async function nextCreate() {
 }
 
 function openAddNode(anchor: UpgradeGraphNode | undefined, position: NodePosition) {
-  if (!selectedRouteId.value && anchor) return
+  if (!selectedRouteId.value) return
   resetNodeForm()
   nodeAnchor.value = anchor
-  nodePosition.value = position
+  setAddPosition(position)
   nodeDrawer.value = true
 }
 function resetNodeForm() {
@@ -1150,19 +1295,34 @@ function resetNodeForm() {
     assetId: undefined,
     wishlistId: undefined,
     remark: '',
-    alternativePurpose: '',
-    mainline: false
+    relationType: 'PARALLEL',
+    insertLinkId: undefined
   })
+}
+function setAddPosition(position: NodePosition) {
+  if (nodePosition.value !== position) nodeForm.insertLinkId = undefined
+  nodePosition.value = position
+}
+function setNodeSource(type: UpgradeNodeType) {
+  if (type === nodeForm.nodeType) return
+  nodeForm.nodeType = type
+  nodeForm.assetId = undefined
+  nodeForm.wishlistId = undefined
 }
 async function saveNode() {
   if (!selectedRouteId.value) return
   if (nodeForm.nodeType === 'ASSET' && !nodeForm.assetId) return ElMessage.warning('请选择一件已有物品')
   if (nodeForm.nodeType === 'WISHLIST' && !nodeForm.wishlistId) return ElMessage.warning('请选择一件心愿物品')
+  if (addInsertEdges.value.length && !addInsertEdge.value) return ElMessage.warning('请选择要插入的升级关系')
   const payload: NodePayload = {
-    ...nodeForm,
+    nodeType: nodeForm.nodeType,
+    assetId: nodeForm.assetId,
+    wishlistId: nodeForm.wishlistId,
+    remark: nodeForm.remark,
     anchorNodeId: nodeAnchor.value?.nodeId,
     position: nodeAnchor.value ? nodePosition.value : 'AFTER',
-    mainline: nodePosition.value === 'ALTERNATIVE' ? Boolean(nodeForm.mainline) : true
+    relationType: nodePosition.value === 'ALTERNATIVE' ? nodeForm.relationType : undefined,
+    insertLinkId: addInsertEdge.value?.linkId
   }
   saving.value = true
   try {
@@ -1170,7 +1330,7 @@ async function saveNode() {
     nodeDrawer.value = false
     await loadRoutes()
     await loadGraph()
-    ElMessage.success('关联物品已挂载')
+    ElMessage.success('物品已添加到路线')
   } catch (e) {
     ElMessage.error((e as Error).message)
   } finally {
@@ -1212,8 +1372,7 @@ function openEditNode(node: UpgradeGraphNode) {
   Object.assign(editNodeForm, {
     assetId: node.assetId,
     label: node.label || '',
-    remark: node.remark || '',
-    mainline: Boolean(node.mainline)
+    remark: node.remark || ''
   })
   editNodeDrawer.value = true
 }
@@ -1225,8 +1384,7 @@ async function saveNodeEdit() {
       assetId: editNodeForm.assetId,
       nodeType: 'ASSET',
       label: editNodeForm.label.trim() || undefined,
-      remark: editNodeForm.remark.trim() || undefined,
-      mainline: editNodeForm.mainline
+      remark: editNodeForm.remark.trim() || undefined
     })
     editNodeDrawer.value = false
     await loadGraph()
@@ -1271,19 +1429,45 @@ async function setRouteMainAsset(node: UpgradeGraphNode) {
   }
 }
 
-async function setNodeMainline(node: UpgradeGraphNode) {
-  if (!selectedRouteId.value || !node.assetId) return
+function openMoveNode(node: UpgradeGraphNode) {
+  Object.assign(moveDialog, { open: true, node, targetId: undefined, predecessorLinkId: undefined })
+  resetMoveInsertion()
+}
+function resetMoveInsertion() {
+  moveDialog.insert = false
+  moveDialog.successorLinkId = undefined
+}
+async function saveMove() {
+  if (!selectedRouteId.value || !moveDialog.node || moveDialog.targetId === undefined || !canSaveMove.value) return
   saving.value = true
   try {
-    await updateRouteNode(selectedRouteId.value, node.nodeId, {
-      assetId: node.assetId,
-      nodeType: 'ASSET',
-      label: node.label || undefined,
-      remark: node.remark || undefined,
-      mainline: true
+    await updateRouteNodePredecessor(selectedRouteId.value, moveDialog.node.nodeId, {
+      predecessorNodeId: moveDialog.targetId,
+      predecessorLinkId: moveOldEdge.value?.linkId,
+      insert: moveDialog.insert,
+      successorLinkId: moveInsertEdge.value?.linkId
     })
+    moveDialog.open = false
     await loadGraph()
-    ElMessage.success('已设为同级主物品并重新计算主线')
+    ElMessage.success('已更换前代')
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    saving.value = false
+  }
+}
+
+function openRelationEdit(link: UpgradeGraphLink, name: string) {
+  Object.assign(relationDialog, { open: true, link, name, type: link.relationType === 'PARALLEL' ? 'PARALLEL' : 'ALTERNATIVE' })
+}
+async function saveRelation() {
+  if (!selectedRouteId.value || !relationDialog.link) return
+  saving.value = true
+  try {
+    await updateRouteLinkRelation(selectedRouteId.value, relationDialog.link.linkId, relationDialog.type)
+    relationDialog.open = false
+    await loadGraph()
+    ElMessage.success('同级关系已更新')
   } catch (e) {
     ElMessage.error((e as Error).message)
   } finally {
@@ -1294,6 +1478,7 @@ async function setNodeMainline(node: UpgradeGraphNode) {
 function openDeleteConfirm(mode: 'route' | 'node', node?: UpgradeGraphNode) {
   deleteDialog.mode = mode
   deleteDialog.node = node
+  deleteDialog.reconnect = false
   deleteDialog.open = true
 }
 
@@ -1311,7 +1496,7 @@ async function executeDelete() {
       pageMode.value = 'list'
       ElMessage.success('路线已删除')
     } else if (deleteDialog.node) {
-      await deleteRouteNode(selectedRouteId.value, deleteDialog.node.nodeId)
+      await deleteRouteNode(selectedRouteId.value, deleteDialog.node.nodeId, deleteDialog.reconnect)
       deleteDialog.open = false
       selectedNodeId.value = undefined
       await loadRoutes()
@@ -1368,6 +1553,24 @@ watch([assetKeyword, nodeAssetKeyword], ([assetVal, nodeVal]) => {
   clearTimeout(searchTimer)
   searchTimer = setTimeout(() => loadAssets(nodeDrawer.value ? nodeVal : assetVal), 180)
 })
+watch(
+  () => nodeDrawer.value && nodePosition.value === 'BEFORE' ? nodeForm.assetId : undefined,
+  async (assetId, _, onCleanup) => {
+    newAssetSaleIncome.value = undefined
+    if (!assetId) return
+    let active = true
+    onCleanup(() => { active = false })
+    try {
+      const asset = await fetchAsset(assetId)
+      const sale = asset.sales
+        .filter(record => record.saleScope === 'ASSET')
+        .sort((a, b) => (b.saleDate || '9999-12-31').localeCompare(a.saleDate || '9999-12-31'))[0]
+      if (active) newAssetSaleIncome.value = sale?.netIncome
+    } catch {
+      // The saved edge will use the authoritative ledger calculation.
+    }
+  }
+)
 watch(
   () => workspace.refreshKey,
   async () => {
@@ -1759,16 +1962,6 @@ onMounted(async () => {
 .anchor-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .anchor-copy span { font-size: 10.5px; font-weight: 700; color: #4a6b00; }
 .anchor-copy strong { font-size: 13.5px; color: var(--dl-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.anchor-pill {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--dl-lime);
-  color: var(--dl-black);
-  font-size: 11px;
-  font-weight: 800;
-  flex: none;
-}
-
 .pos-pills-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1854,7 +2047,8 @@ onMounted(async () => {
 }
 .delete-body strong { display: block; font-size: 14px; color: var(--dl-text); margin-bottom: 10px; }
 .delete-body ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12.5px; color: var(--dl-text-secondary); line-height: 1.55; }
-.safe-text { color: #167a47; }
+.path-preview { display: grid; gap: 6px; font-size: 13px; color: var(--dl-text); }
+.delete-body .path-preview { margin-top: 12px; }
 
 .dl-btn-danger {
   height: 38px;

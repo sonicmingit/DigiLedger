@@ -13,7 +13,6 @@ export interface PositionedNode {
   node: UpgradeGraphNode
   generation: number
   rowIndex: number
-  isMainNode: boolean
   x: number
   y: number
   width: number
@@ -65,8 +64,6 @@ export const LAYOUT_CONST = {
   EPOCH_GAP: 22,
   MAIN_W: 392,
   MAIN_H: 138,
-  ALT_W: 300,
-  ALT_H: 118,
   ROW_GAP: 74,
   ALT_GAP: 134
 } as const
@@ -178,7 +175,8 @@ export function relationTypeOf(link: UpgradeGraphLink): UpgradeRelationType {
 
 export function gapLabel(link: UpgradeGraphLink): string {
   if (link.purchaseGapDays === null || link.purchaseGapDays === undefined) return '间隔待补充'
-  return `${formatCompactDuration(link.purchaseGapDays)}（${Math.max(0, Math.round(link.purchaseGapDays))}天）`
+  if (link.purchaseGapDays < 0) return `早于前代 ${Math.abs(link.purchaseGapDays)} 天`
+  return `${formatCompactDuration(link.purchaseGapDays)}（${link.purchaseGapDays}天）`
 }
 
 export function priceDeltaLabel(link: UpgradeGraphLink): string {
@@ -187,7 +185,11 @@ export function priceDeltaLabel(link: UpgradeGraphLink): string {
 }
 
 export function netOutflowLabel(link: UpgradeGraphLink): string {
-  if (link.replacementNetOutflow === null || link.replacementNetOutflow === undefined) return '出售后计算'
+  if (link.replacementNetOutflow == null) {
+    if (link.calculationStatus === 'PLAN_OR_DATA_INCOMPLETE') return '待物品入账'
+    if (link.calculationStatus === 'DATA_INCOMPLETE') return '数据待补充'
+    return '出售后计算'
+  }
   return `实补 ${formatMoney(link.replacementNetOutflow)}`
 }
 
@@ -225,229 +227,78 @@ export function fallbackCoverSvg(gen: number, dark = false): string {
   )}`
 }
 
-/**
- * 纵向主线 + 横向同级分支布局引擎：
- * - 最新一代位于最上方，向下依次递减至第 1 代，天然适配 10~20+ 代长链路且保持 100% 清晰大字号；
- * - 同代备用节点沿该代右侧横向展开，使用虚线分支与行内对比标签清晰区分主线与旁支。
- */
+/** Stable device columns and generations are calculated before filtering. */
 export function computeTopologyLayout(
   visibleNodes: UpgradeGraphNode[],
   links: UpgradeGraphLink[],
-  mainAssetId?: number | null
+  mainAssetId?: number | null,
+  allNodes: UpgradeGraphNode[] = visibleNodes
 ): TopologyLayout {
-  const { PAD_X, PAD_TOP, PAD_BOTTOM, EPOCH_W, EPOCH_GAP, MAIN_W, MAIN_H, ALT_W, ALT_H, ROW_GAP, ALT_GAP } = LAYOUT_CONST
+  const { PAD_X, PAD_TOP, PAD_BOTTOM, EPOCH_W, EPOCH_GAP, MAIN_W, MAIN_H, ROW_GAP, ALT_GAP } = LAYOUT_CONST
   const mainX = PAD_X + EPOCH_W + EPOCH_GAP
-
-  const genMap = new Map<number, UpgradeGraphNode[]>()
-  for (const node of visibleNodes) {
-    const gen = nodeGeneration(node)
-    const bucket = genMap.get(gen) || []
-    bucket.push(node)
-    genMap.set(gen, bucket)
-  }
-
-  // 最新代在最上方，第 1 代在最下方
-  const sortedGens = Array.from(genMap.keys()).sort((a, b) => b - a)
-  const epochs: EpochRowMeta[] = []
-  const positioned: PositionedNode[] = []
-  const posById = new Map<number, PositionedNode>()
-
-  let maxRight = mainX + MAIN_W
-  let currentY = PAD_TOP
-
-  sortedGens.forEach((gen, rowIndex) => {
-    const bucket = (genMap.get(gen) || []).slice().sort((a, b) => {
-      const aMain = a.mainline ? 1 : 0
-      const bMain = b.mainline ? 1 : 0
-      if (aMain !== bMain) return bMain - aMain
-      return Number(a.sort || 0) - Number(b.sort || 0)
-    })
-
+  const source = [...allNodes].sort((a, b) => (a.laneOrder ?? 0) - (b.laneOrder ?? 0) || Number(a.sort || 0) - Number(b.sort || 0) || a.nodeId - b.nodeId)
+  // Missing legacy lane metadata remains deterministic without inventing relationships.
+  const laneKey = (n: UpgradeGraphNode) => n.laneId != null ? `lane-${n.laneId}` : `legacy-${n.mainline ? 'main' : n.nodeId}`
+  const lanes = [...new Set(source.map(laneKey))]
+  const generations = [...new Set(source.map(nodeGeneration))].sort((a, b) => b - a)
+  const maxGen = generations[0] ?? 1
+  const visible = new Set(visibleNodes.map(n => n.nodeId))
+  const epochs = generations.map(gen => {
+    const bucket = source.filter(n => nodeGeneration(n) === gen)
     const dates = bucket.map(n => n.purchaseDate || n.periodLabel).filter(Boolean).sort() as string[]
-    const isCurrent = bucket.some(n => mainAssetId && n.assetId === mainAssetId)
-    const isPlannedOnly = bucket.every(n => isPlannedNode(n))
-
-    const rowY = currentY
-    const centerY = rowY + Math.round(MAIN_H / 2)
-
-    epochs.push({
-      generation: gen,
-      code: generationCode(gen),
-      label: generationLabel(gen),
-      period: dates[0] ? formatYearMonth(dates[0]) : '待定',
-      y: rowY,
-      height: MAIN_H,
-      centerY,
-      isCurrent,
-      isPlannedOnly
-    })
-
-    let nextAltX = mainX + MAIN_W + ALT_GAP
-
-    bucket.forEach((node, idx) => {
-      const isMainNode = idx === 0
-      const w = isMainNode ? MAIN_W : ALT_W
-      const h = isMainNode ? MAIN_H : ALT_H
-      const x = isMainNode ? mainX : nextAltX
-      const y = isMainNode ? rowY : rowY + Math.round((MAIN_H - ALT_H) / 2)
-
-      if (!isMainNode) {
-        nextAltX += ALT_W + 44
-      }
-      if (x + w > maxRight) maxRight = x + w
-
-      const item: PositionedNode = {
-        node,
-        generation: gen,
-        rowIndex,
-        isMainNode,
-        x,
-        y,
-        width: w,
-        height: h
-      }
-      positioned.push(item)
-      posById.set(node.nodeId, item)
-    })
-
-    currentY += MAIN_H + (rowIndex < sortedGens.length - 1 ? ROW_GAP : 0)
+    const y = PAD_TOP + (maxGen - gen) * (MAIN_H + ROW_GAP)
+    return { generation: gen, code: generationCode(gen), label: generationLabel(gen), period: dates[0] ? formatYearMonth(dates[0]) : '待定', y, height: MAIN_H, centerY: y + MAIN_H / 2, isCurrent: bucket.some(n => Boolean(mainAssetId && n.assetId === mainAssetId)), isPlannedOnly: bucket.every(isPlannedNode) }
   })
-
+  const nodes: PositionedNode[] = source.filter(n => visible.has(n.nodeId)).map(node => ({
+    node, generation: nodeGeneration(node), rowIndex: maxGen - nodeGeneration(node),
+    x: mainX + lanes.indexOf(laneKey(node)) * (MAIN_W + ALT_GAP),
+    y: PAD_TOP + (maxGen - nodeGeneration(node)) * (MAIN_H + ROW_GAP), width: MAIN_W, height: MAIN_H
+  }))
+  const byId = new Map(nodes.map(n => [n.node.nodeId, n]))
   const edges: PositionedEdge[] = []
-  const seenKeys = new Set<string>()
-
-  // 1. 按后端真实 links 生成纵向主线连线 & 横向同级分支连线
   for (const link of links) {
-    const from = posById.get(link.fromNodeId)
-    const to = posById.get(link.toNodeId)
+    const from = byId.get(link.fromNodeId)
+    const to = byId.get(link.toNodeId)
     if (!from || !to) continue
-
     const type = relationTypeOf(link)
-    const key = `${from.node.nodeId}->${to.node.nodeId}`
-    if (seenKeys.has(key)) continue
-    seenKeys.add(key)
-
-    if (type === 'ALTERNATIVE' || from.rowIndex === to.rowIndex) {
-      // 同代横向虚线分支（从左侧主节点指向右侧备用节点）
-      const leftNode = from.x <= to.x ? from : to
-      const rightNode = from.x <= to.x ? to : from
-      const startX = leftNode.x + leftNode.width
-      const endX = rightNode.x
-      const midY = Math.round(rightNode.y + rightNode.height / 2)
-      edges.push({
-        id: `link-${link.linkId}`,
-        link,
-        type: 'ALTERNATIVE',
-        isPlanned: isPlannedNode(rightNode.node),
-        fromX: startX,
-        fromY: midY,
-        toX: endX,
-        toY: midY,
-        chipX: Math.round((startX + endX) / 2),
-        chipY: midY,
-        gapText: '同级备用',
-        deltaText: link.purchasePriceDelta != null ? formatSignedMoney(link.purchasePriceDelta) : '并行对比',
-        outflowText: ''
-      })
-    } else {
-      // 跨代纵向主线连线（旧代在下方 from，新代在上方 to）
-      const topNode = from.y < to.y ? from : to
-      const bottomNode = from.y < to.y ? to : from
-      const busX = Math.round(mainX + MAIN_W / 2)
-      const startY = bottomNode.y
-      const endY = topNode.y + topNode.height
-      const midY = Math.round((startY + endY) / 2)
-      edges.push({
-        id: `link-${link.linkId}`,
-        link,
-        type: 'SEQUENCE',
-        isPlanned: isPlannedNode(to.node) || isPlannedNode(from.node),
-        fromX: busX,
-        fromY: startY,
-        toX: busX,
-        toY: endY,
-        chipX: busX,
-        chipY: midY,
-        gapText: gapLabel(link),
-        deltaText: priceDeltaLabel(link),
-        outflowText: netOutflowLabel(link)
-      })
-    }
+    const horizontal = type !== 'SEQUENCE'
+    const left = from.x < to.x ? from : to
+    const right = from.x < to.x ? to : from
+    const fromX = horizontal ? left.x + left.width : from.x + from.width / 2
+    const toX = horizontal ? right.x : to.x + to.width / 2
+    const fromY = horizontal ? left.y + left.height / 2 : from.y
+    const toY = horizontal ? right.y + right.height / 2 : to.y + to.height
+    edges.push({ id: `link-${link.linkId}`, link, type, isPlanned: isPlannedNode(from.node) || isPlannedNode(to.node), fromX, fromY, toX, toY,
+      chipX: (fromX + toX) / 2, chipY: (fromY + toY) / 2,
+      gapText: horizontal ? type === 'PARALLEL' ? '并行使用' : '备用／对比' : gapLabel(link),
+      deltaText: horizontal ? '' : priceDeltaLabel(link), outflowText: horizontal ? '' : netOutflowLabel(link) })
   }
-
-  // 2. 补绘同代隐式横向分支虚线，确保无显式 link 时仍直观体现从属关系
-  for (const gen of sortedGens) {
-    const rowNodes = positioned.filter(p => p.generation === gen)
-    if (rowNodes.length > 1) {
-      const main = rowNodes[0]
-      for (let i = 1; i < rowNodes.length; i++) {
-        const alt = rowNodes[i]
-        const exists = edges.some(
-          e =>
-            (e.link.fromNodeId === main.node.nodeId && e.link.toNodeId === alt.node.nodeId) ||
-            (e.link.fromNodeId === alt.node.nodeId && e.link.toNodeId === main.node.nodeId)
-        )
-        if (!exists) {
-          const prev = rowNodes[i - 1]
-          const startX = prev.x + prev.width
-          const endX = alt.x
-          const midY = Math.round(alt.y + alt.height / 2)
-          edges.push({
-            id: `implicit-alt-${prev.node.nodeId}-${alt.node.nodeId}`,
-            link: { linkId: -i, fromNodeId: main.node.nodeId, toNodeId: alt.node.nodeId, relationType: 'ALTERNATIVE' },
-            type: 'ALTERNATIVE',
-            isPlanned: isPlannedNode(alt.node),
-            fromX: startX,
-            fromY: midY,
-            toX: endX,
-            toY: midY,
-            chipX: Math.round((startX + endX) / 2),
-            chipY: midY,
-            gapText: '同级备用',
-            deltaText: '仅计总额',
-            outflowText: ''
-          })
-        }
-      }
-    }
-  }
-
-  const width = maxRight + PAD_X
-  const height = Math.max(240, currentY + PAD_BOTTOM)
-
-  return {
-    width,
-    height,
-    epochRailX: PAD_X + EPOCH_W - 8,
-    epochs,
-    nodes: positioned,
-    edges
-  }
+  return { width: mainX + Math.max(1, lanes.length) * (MAIN_W + ALT_GAP) - ALT_GAP + PAD_X,
+    height: Math.max(240, PAD_TOP + (maxGen - (generations[generations.length - 1] ?? 1)) * (MAIN_H + ROW_GAP) + MAIN_H + PAD_BOTTOM),
+    epochRailX: PAD_X + EPOCH_W - 8, epochs, nodes, edges }
 }
 
 /** 导出当前路线明细表为 UTF-8 BOM CSV */
-export function exportRouteTableCsv(routeName: string, nodes: UpgradeGraphNode[], links: UpgradeGraphLink[]): void {
-  const linkByTo = new Map<number, UpgradeGraphLink>()
-  for (const l of links) {
-    if (!linkByTo.has(l.toNodeId)) linkByTo.set(l.toNodeId, l)
-  }
-  const headers = ['代际', '物品名称', '状态', '节点角色', '购买日期', '主商品金额', '总投入', '使用时长', '出售净收入', '与上级间隔', '购买价差', '实际升级补款']
+export function exportRouteTableCsv(routeName: string, nodes: UpgradeGraphNode[], links: UpgradeGraphLink[], allNodes = nodes): void {
+  const headers = ['代际', '物品名称', '状态', '直接前代', '购买日期', '主商品金额', '总投入', '使用时长', '出售净收入', '与前代间隔', '购买价差', '实际升级补款']
+  const namesById = new Map(allNodes.map(node => [node.nodeId, nodeName(node)]))
+  const predecessorName = (link: UpgradeGraphLink) => namesById.get(link.fromNodeId) || `节点 #${link.fromNodeId}`
   const rows = nodes.map(n => {
-    const incoming = linkByTo.get(n.nodeId)
-    const role = isPlannedNode(n) ? '心愿规划' : n.mainline ? '主线物品' : '同级备用'
+    const predecessors = links.filter(l => l.toNodeId === n.nodeId && relationTypeOf(l) === 'SEQUENCE')
+    const render = (fn: (l: UpgradeGraphLink) => string) => predecessors.map(l => `${predecessorName(l)} ${fn(l)}`).join('；')
     return [
       generationLabel(nodeGeneration(n)),
       nodeName(n),
       nodeStatusLabel(n),
-      role,
+      predecessors.map(predecessorName).join('；') || '无',
       formatFullDate(n.purchaseDate || n.periodLabel),
       nodePrimaryAmount(n) ?? '',
       n.totalInvest ?? n.plannedBudget ?? '',
       formatDuration(n.useDays),
       hasMainSale(n) ? n.mainSaleNetIncome ?? '' : '',
-      incoming && relationTypeOf(incoming) === 'SEQUENCE' ? gapLabel(incoming) : '',
-      incoming && relationTypeOf(incoming) === 'SEQUENCE' ? priceDeltaLabel(incoming) : '',
-      incoming && relationTypeOf(incoming) === 'SEQUENCE' ? netOutflowLabel(incoming) : ''
+      render(gapLabel),
+      render(priceDeltaLabel),
+      render(netOutflowLabel)
     ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')
   })
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n')

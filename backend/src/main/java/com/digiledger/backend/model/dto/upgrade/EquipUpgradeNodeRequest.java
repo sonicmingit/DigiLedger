@@ -20,7 +20,7 @@ public class EquipUpgradeNodeRequest {
     @Min(value = 1, message = "心愿单ID必须大于0")
     private Long wishlistId;
 
-    /** 同级节点是否作为该层主物品参与上下级计算。 */
+    /** 兼容旧版主物品标记。 */
     private Boolean mainline;
 
     /** 锚点节点；传入后由后端在同一事务中创建节点与关系。 */
@@ -30,9 +30,17 @@ public class EquipUpgradeNodeRequest {
     @Pattern(regexp = "BEFORE|ALTERNATIVE|AFTER", message = "添加位置仅支持 BEFORE、ALTERNATIVE 或 AFTER")
     private String position;
 
-    /** 当锚点已有前代时，BEFORE 必须明确选择 INSERT（插入）或 BRANCH（新分支）。 */
+    /** 兼容旧版添加前代时的插入与分支选择。 */
     @Pattern(regexp = "INSERT|BRANCH", message = "上级关系处理仅支持 INSERT 或 BRANCH")
     private String beforeMode;
+
+    /** 添加同级设备时选择横向关系，省略时使用备用关系。 */
+    @Pattern(regexp = "PARALLEL|ALTERNATIVE", message = "同级关系仅支持 PARALLEL 或 ALTERNATIVE")
+    private String relationType;
+
+    /** 插入一代时明确选择要替换的原始关系。 */
+    @Min(value = 1, message = "被替换关系的 ID 必须大于0")
+    private Long insertLinkId;
 
     @Min(value = 1, message = "层级至少为1")
     /**
@@ -78,6 +86,11 @@ public class EquipUpgradeNodeRequest {
     public void setPosition(String position) { this.position = position; }
     public String getBeforeMode() { return beforeMode; }
     public void setBeforeMode(String beforeMode) { this.beforeMode = beforeMode; }
+
+    public String getRelationType() { return relationType; }
+    public void setRelationType(String relationType) { this.relationType = relationType; }
+    public Long getInsertLinkId() { return insertLinkId; }
+    public void setInsertLinkId(Long insertLinkId) { this.insertLinkId = insertLinkId; }
 
     public Integer getLevel() {
         return level;

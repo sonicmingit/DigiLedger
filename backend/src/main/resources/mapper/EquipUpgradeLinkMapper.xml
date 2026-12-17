@@ -16,17 +16,10 @@
     </resultMap>
 
     <select id="findByRouteId" parameterType="long" resultMap="linkResultMap">
-        SELECT *
+        SELECT id, route_id, from_node_id, to_node_id, relation_type, remark, is_deleted, created_at, updated_at
         FROM equip_upgrade_link
         WHERE route_id = #{routeId} AND is_deleted = 0
         ORDER BY id ASC
-    </select>
-
-    <select id="findById" parameterType="long" resultMap="linkResultMap">
-        SELECT *
-        FROM equip_upgrade_link
-        WHERE id = #{id} AND is_deleted = 0
-        LIMIT 1
     </select>
 
     <insert id="insert" parameterType="com.digiledger.backend.model.entity.EquipUpgradeLink" useGeneratedKeys="true" keyProperty="id">
@@ -41,13 +34,6 @@
         WHERE id = #{id}
     </update>
 
-    <update id="softDeleteByNodeId" parameterType="long">
-        UPDATE equip_upgrade_link
-        SET is_deleted = 1,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE from_node_id = #{nodeId} OR to_node_id = #{nodeId}
-    </update>
-
     <update id="softDeleteByRoute" parameterType="long">
         UPDATE equip_upgrade_link
         SET is_deleted = 1,
@@ -55,13 +41,9 @@
         WHERE route_id = #{routeId}
     </update>
 
-    <update id="retargetSequenceLinks">
+    <update id="updateRelationType">
         UPDATE equip_upgrade_link
-        SET to_node_id = #{newToNodeId},
-            updated_at = CURRENT_TIMESTAMP
-        WHERE route_id = #{routeId}
-          AND to_node_id = #{oldToNodeId}
-          AND relation_type = 'SEQUENCE'
-          AND is_deleted = 0
+        SET relation_type = #{relationType}, updated_at = CURRENT_TIMESTAMP
+        WHERE route_id = #{routeId} AND id = #{id} AND is_deleted = 0
     </update>
 </mapper>

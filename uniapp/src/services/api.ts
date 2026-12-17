@@ -157,6 +157,7 @@ export type UpgradeRoute = {
   name: string;
   remark?: string | null;
   rootAssetName?: string | null;
+  mainAssetId?: number | null;
   periodStart?: string | null;
   periodEnd?: string | null;
   coverImageUrls?: string[];
@@ -197,6 +198,8 @@ export type UpgradeNode = {
   useDays?: number;
   level?: number;
   sort?: number;
+  laneId?: number;
+  laneOrder?: number;
   mainline?: boolean;
   alternativePurpose?: string;
   remark?: string | null;
@@ -205,10 +208,11 @@ export type UpgradeLink = {
   linkId: number;
   fromNodeId: number;
   toNodeId: number;
-  relationType?: "SEQUENCE" | "ALTERNATIVE";
+  relationType?: "SEQUENCE" | "PARALLEL" | "ALTERNATIVE";
   purchaseGapDays?: number | null;
   purchasePriceDelta?: number | null;
   replacementNetOutflow?: number | null;
+  calculationStatus?: string;
 };
 export type UpgradeGraph = {
   routeId: number;

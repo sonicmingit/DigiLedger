@@ -9,7 +9,8 @@ export type UpgradeRouteStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED'
 /** 节点来源：真实物品或尚未购买的心愿物品；旧 PLANNED 仅为历史数据兼容。 */
 export type UpgradeNodeType = 'ASSET' | 'WISHLIST' | 'PLANNED'
 /** 路线边的业务语义。 */
-export type UpgradeRelationType = 'SEQUENCE' | 'ALTERNATIVE'
+export type UpgradeRelationType = 'SEQUENCE' | 'PARALLEL' | 'ALTERNATIVE'
+export type UpgradeHorizontalRelation = Exclude<UpgradeRelationType, 'SEQUENCE'>
 
 export interface ApiEnvelope<T> { code: number; data: T; msg: string }
 export interface TagItem { id: number; name: string; color?: string; icon?: string }
@@ -127,6 +128,7 @@ export interface UpgradeGraphNode {
   purchaseDate?: string; primaryPurchaseAmount?: number; totalInvest?: number; useDays?: number
   mainSaleDate?: string; mainSalePrice?: number; mainSaleNetIncome?: number; dataWarnings?: string[]
   wishlistId?: number; mainline?: boolean; alternativePurpose?: string
+  laneId?: number; laneOrder?: number
 }
 export interface UpgradeGraphLink {
   linkId: number; fromNodeId: number; toNodeId: number; stepCost?: number; remark?: string | null

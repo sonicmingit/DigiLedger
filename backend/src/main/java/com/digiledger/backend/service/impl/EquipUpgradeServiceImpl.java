@@ -9,7 +9,17 @@ import com.digiledger.backend.mapper.EquipUpgradeRouteMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
-import com.digiledger.backend.model.dto.upgrade.*;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeLinkRequest;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeNodeRequest;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeRouteDTO;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeRouteRequest;
+import com.digiledger.backend.model.dto.upgrade.UpgradeActualSummaryDTO;
+import com.digiledger.backend.model.dto.upgrade.UpgradeGraphLinkDTO;
+import com.digiledger.backend.model.dto.upgrade.UpgradeGraphNodeDTO;
+import com.digiledger.backend.model.dto.upgrade.UpgradePlanSummaryDTO;
+import com.digiledger.backend.model.dto.upgrade.UpgradePredecessorRequest;
+import com.digiledger.backend.model.dto.upgrade.UpgradeRelationTypeRequest;
+import com.digiledger.backend.model.dto.upgrade.UpgradeRouteGraphDTO;
 import com.digiledger.backend.model.entity.DeviceAsset;
 import com.digiledger.backend.model.entity.EquipUpgradeLink;
 import com.digiledger.backend.model.entity.EquipUpgradeNode;
@@ -27,19 +37,22 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+
+import static com.digiledger.backend.service.impl.UpgradeRouteTopology.ALTERNATIVE;
+import static com.digiledger.backend.service.impl.UpgradeRouteTopology.SEQUENCE;
+import static com.digiledger.backend.service.impl.UpgradeRouteTopology.invalid;
+import static com.digiledger.backend.service.impl.UpgradeRouteTopology.isHorizontal;
 
 /**
  * 升级路线领域服务。
@@ -53,8 +66,6 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     private static final String NODE_ASSET = "ASSET";
     private static final String NODE_PLANNED = "PLANNED";
     private static final String NODE_WISHLIST = "WISHLIST";
-    private static final String RELATION_SEQUENCE = "SEQUENCE";
-    private static final String RELATION_ALTERNATIVE = "ALTERNATIVE";
     private static final String SALE_SCOPE_ASSET = "ASSET";
 
     private final EquipUpgradeRouteMapper routeMapper;
@@ -98,6 +109,9 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     @Transactional
     public Long createRoute(EquipUpgradeRouteRequest request) {
         EquipUpgradeNodeRequest firstNode = request.getFirstNode();
+        if (firstNode != null) {
+            lockSelectedWishlist(firstNode);
+        }
         Long rootAssetId = request.getRootAssetId();
         if (firstNode != null && NODE_ASSET.equals(resolveNodeType(firstNode)) && firstNode.getAssetId() != null) {
             if (rootAssetId != null && !Objects.equals(rootAssetId, firstNode.getAssetId())) {
@@ -124,13 +138,14 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
         if (firstNode != null) {
             EquipUpgradeNode node = new EquipUpgradeNode();
             node.setRouteId(route.getId());
-            applyNodeRequest(node, firstNode, null);
+            applyNodeRequest(node, firstNode);
             node.setLevel(1);
             node.setSort(0);
             node.setIsDeleted(0);
-            ensureAssetIsNotDuplicated(route.getId(), node.getAssetId(), null);
             nodeMapper.insert(node);
-            rebuildMainline(route.getId());
+            node.setLaneId(node.getId());
+            node.setLaneOrder(0);
+            nodeMapper.updateLayout(node);
         }
         return route.getId();
     }
@@ -139,7 +154,7 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     @Override
     @Transactional
     public void updateRoute(Long id, EquipUpgradeRouteRequest request) {
-        EquipUpgradeRoute route = requireRoute(id);
+        EquipUpgradeRoute route = lockRoute(id);
         if (request.getRootAssetId() != null) {
             requireAsset(request.getRootAssetId());
         }
@@ -165,98 +180,102 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     @Override
     @Transactional
     public void deleteRoute(Long id) {
-        requireRoute(id);
+        lockRoute(id);
         linkMapper.softDeleteByRoute(id);
         nodeMapper.softDeleteByRoute(id);
         routeMapper.softDelete(id);
     }
 
-    /**
-     * 创建节点。带锚点参数时会自动产生相应 SEQUENCE/ALTERNATIVE 关系；
-     * 未带锚点时保留旧版独立节点创建语义。
-     */
+    /** 在锚点的列添加前后代，或为同级设备建立新列。 */
     @Override
     @Transactional
     public Long addNode(Long routeId, EquipUpgradeNodeRequest request) {
-        EquipUpgradeRoute route = requireEditableRoute(routeId);
-        EquipUpgradeNode anchor = request.getAnchorNodeId() == null
-                ? null : requireNodeInRoute(request.getAnchorNodeId(), routeId);
-        if (anchor != null && !StringUtils.hasText(request.getPosition())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "基于已有物品添加时必须选择上级、同级或下级位置");
+        lockSelectedWishlist(request);
+        requireEditableRoute(routeId);
+        UpgradeRouteTopology topology = loadTopology(routeId);
+        EquipUpgradeNode anchor = request.getAnchorNodeId() == null ? null : topology.node(request.getAnchorNodeId());
+        String position = request.getPosition();
+        boolean horizontal = "ALTERNATIVE".equals(position);
+        boolean before = anchor != null && "BEFORE".equals(position);
+        boolean branch = before && "BRANCH".equals(request.getBeforeMode());
+        if (anchor != null && !horizontal && !before && !"AFTER".equals(position)) {
+            throw invalid("基于已有设备添加时必须选择前代、同级或下一代");
+        }
+        if (request.getRelationType() != null && (anchor == null || !horizontal)) {
+            throw invalid("仅添加同级设备时可以选择横向关系类型");
+        }
+        if (request.getInsertLinkId() != null && (anchor == null || horizontal || branch)) {
+            throw invalid("仅插入前后代时可以指定要替换的关系");
+        }
+
+        EquipUpgradeLink replaced = null;
+        if (anchor != null && !horizontal && !branch) {
+            List<EquipUpgradeLink> candidates = before ? topology.incoming(anchor.getId()) : topology.outgoing(anchor.getId());
+            List<EquipUpgradeLink> sameLane = candidates.stream().filter(link ->
+                    topology.sameLane(link.getFromNodeId(), link.getToNodeId())).toList();
+            List<EquipUpgradeLink> eligible = request.getInsertLinkId() == null ? sameLane : candidates;
+            replaced = chooseLink(eligible, request.getInsertLinkId(), "请明确选择需要插入的升级关系");
+            if (replaced == null && (!candidates.isEmpty() || "INSERT".equals(request.getBeforeMode()))) {
+                throw invalid("请选择要替换的升级关系后再插入一代");
+            }
         }
 
         EquipUpgradeNode node = new EquipUpgradeNode();
-        node.setRouteId(route.getId());
-        applyNodeRequest(node, request, anchor);
+        node.setRouteId(routeId);
         node.setIsDeleted(0);
-        ensureAssetIsNotDuplicated(routeId, node.getAssetId(), null);
-
-        boolean insertBefore = anchor != null && "BEFORE".equals(request.getPosition());
-        if (anchor != null && "BEFORE".equals(request.getPosition())) {
-            if (insertBefore || Optional.ofNullable(anchor.getLevel()).orElse(1) <= 1) {
-                nodeMapper.increaseLevelFrom(routeId, Optional.ofNullable(anchor.getLevel()).orElse(1));
-                node.setLevel(Optional.ofNullable(anchor.getLevel()).orElse(1));
-            } else {
-                node.setLevel(Math.max(1, Optional.ofNullable(anchor.getLevel()).orElse(1) - 1));
-            }
-        }
-        if (anchor != null && "AFTER".equals(request.getPosition())) {
-            // 下级插入到锚点后方，已有的后续代际整体顺延，避免与新节点落在同一列。
-            int insertedLevel = Optional.ofNullable(anchor.getLevel()).orElse(1) + 1;
-            nodeMapper.increaseLevelFrom(routeId, insertedLevel);
-            node.setLevel(insertedLevel);
-        }
+        applyNodeRequest(node, request);
+        ensureReferenceIsUnique(topology.nodes(), node);
+        int level = anchor == null ? Objects.requireNonNullElse(request.getLevel(), 1) : anchor.getLevel();
+        node.setLevel(before ? Math.max(1, level - 1) : level);
+        node.setSort(Objects.requireNonNullElse(request.getSort(), 0));
         nodeMapper.insert(node);
-
-        if (anchor != null) {
-            createAutomaticRelation(routeId, anchor, node, request.getPosition());
+        topology.addNode(node, horizontal || branch ? null : anchor);
+        if (replaced != null) {
+            topology.removeLink(replaced);
+            topology.addLink(replaced.getFromNodeId(), node.getId(), SEQUENCE, null);
+            topology.addLink(node.getId(), replaced.getToNodeId(), SEQUENCE, null);
+        } else if (anchor != null && before) {
+            topology.addLink(node.getId(), anchor.getId(), SEQUENCE, null);
+        } else if (anchor != null) {
+            String type = horizontal ? defaultValue(request.getRelationType(), ALTERNATIVE) : SEQUENCE;
+            topology.addLink(anchor.getId(), node.getId(), type, null);
         }
-        // 每次新增上、同、下级后按结构层级重建主线，并刷新相邻代际的价差。
-        rebuildMainline(routeId);
+        saveTopology(topology, true);
         return node.getId();
     }
 
+    /** 更新节点信息及旧版主物品字段，保留原有连接和位置。 */
     @Override
     @Transactional
     public void updateNode(Long routeId, Long nodeId, EquipUpgradeNodeRequest request) {
+        lockSelectedWishlist(request);
         requireEditableRoute(routeId);
-        EquipUpgradeNode node = requireNodeInRoute(nodeId, routeId);
-        Integer originalLevel = Optional.ofNullable(node.getLevel()).orElse(1);
-        Integer originalSort = Optional.ofNullable(node.getSort()).orElse(0);
-        applyNodeRequest(node, request, null);
-        // 节点编辑和主物品切换都不属于移动代际操作，无论客户端是否携带旧默认值都保留原布局。
-        node.setLevel(originalLevel);
-        node.setSort(originalSort);
-        ensureAssetIsNotDuplicated(routeId, node.getAssetId(), nodeId);
+        UpgradeRouteTopology topology = loadTopology(routeId);
+        EquipUpgradeNode node = topology.node(nodeId);
+        applyNodeRequest(node, request);
+        ensureReferenceIsUnique(topology.nodes(), node);
         nodeMapper.update(node);
-        if (Boolean.TRUE.equals(node.getMainline())) {
-            nodeMapper.setMainlineAtLevelExcept(routeId, node.getLevel(), node.getId());
-        }
-        rebuildMainline(routeId);
+        saveTopology(topology, false);
     }
 
-    private void applyNodeRequest(EquipUpgradeNode node, EquipUpgradeNodeRequest request, EquipUpgradeNode anchor) {
+    private void applyNodeRequest(EquipUpgradeNode node, EquipUpgradeNodeRequest request) {
         String nodeType = resolveNodeType(request);
         if (NODE_ASSET.equals(nodeType)) {
             if (request.getAssetId() == null) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "真实物品节点必须选择已有物品");
+                throw invalid("真实物品节点必须选择已有物品");
             }
             requireAsset(request.getAssetId());
-        } else if (NODE_WISHLIST.equals(nodeType)) {
-            if (request.getWishlistId() == null || wishlistMapper.findById(request.getWishlistId()) == null) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "请选择有效的心愿物品");
-            }
-        } else if (!StringUtils.hasText(request.getTargetName())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "旧计划节点必须填写目标物品名称");
+        } else if (NODE_PLANNED.equals(nodeType) && !StringUtils.hasText(request.getTargetName())) {
+            throw invalid("旧计划节点必须填写目标物品名称");
         }
-        node.setAssetId(request.getAssetId());
-        node.setWishlistId(request.getWishlistId());
+        node.setAssetId(NODE_ASSET.equals(nodeType) ? request.getAssetId() : null);
+        node.setWishlistId(NODE_WISHLIST.equals(nodeType) ? request.getWishlistId() : null);
         node.setNodeType(nodeType);
-        // 独立创建请求可提供 level/sort；更新入口会在调用后再次锁定原布局。
-        node.setLevel(anchor == null ? Optional.ofNullable(request.getLevel()).orElse(Optional.ofNullable(node.getLevel()).orElse(1)) : calculateLevel(anchor, request.getPosition()));
-        node.setSort(anchor == null ? Optional.ofNullable(request.getSort()).orElse(Optional.ofNullable(node.getSort()).orElse(0))
-                : "ALTERNATIVE".equals(request.getPosition()) ? Optional.ofNullable(anchor.getSort()).orElse(0) + 1 : 0);
-        node.setMainline(request.getMainline() == null ? !"ALTERNATIVE".equals(request.getPosition()) : request.getMainline());
+        if (request.getMainline() != null) {
+            node.setMainline(request.getMainline());
+        } else if (node.getMainline() == null) {
+            node.setMainline(!"ALTERNATIVE".equals(request.getPosition()));
+        }
         node.setLabel(request.getLabel());
         node.setAlternativePurpose(request.getAlternativePurpose());
         node.setRemark(request.getRemark());
@@ -268,91 +287,179 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
         node.setStatus(defaultValue(request.getStatus(), NODE_WISHLIST.equals(nodeType) ? "READY" : "PLANNED"));
     }
 
-    /** 删除节点仅移除路线引用和关系，不会删除物品中心中的真实物品。 */
+    /** 删除节点及关联边。可选重连唯一的前代和后继。 */
     @Override
     @Transactional
-    public void deleteNode(Long routeId, Long nodeId) {
+    public void deleteNode(Long routeId, Long nodeId, boolean reconnect) {
         requireEditableRoute(routeId);
-        requireNodeInRoute(nodeId, routeId);
-        linkMapper.softDeleteByNodeId(nodeId);
+        UpgradeRouteTopology topology = loadTopology(routeId);
+        EquipUpgradeNode node = topology.node(nodeId);
+        List<EquipUpgradeLink> predecessors = topology.incoming(nodeId);
+        List<EquipUpgradeLink> successors = topology.outgoing(nodeId);
+        if (reconnect && (predecessors.size() != 1 || successors.size() != 1)) {
+            throw invalid("只有具备唯一直接前代和后继的节点可以重连");
+        }
+        if (!reconnect && predecessors.stream().anyMatch(link ->
+                topology.sameLane(link.getFromNodeId(), nodeId))) {
+            for (EquipUpgradeLink successor : successors) {
+                splitLaneAfter(topology, successor);
+            }
+        }
+        topology.removeNode(node);
+        if (reconnect) {
+            Long from = predecessors.get(0).getFromNodeId();
+            Long to = successors.get(0).getToNodeId();
+            if (!topology.hasSequence(from, to)) {
+                topology.addLink(from, to, SEQUENCE, null);
+            }
+        }
+        saveTopology(topology, reconnect);
         nodeMapper.softDelete(nodeId);
     }
 
-    /**
-     * 兼容旧版独立连线入口，同时对 SEQUENCE 执行防环校验。
-     */
+    /** 改接已有节点及其同列后继，必要时插入目标前代已有的后续升级路径。 */
+    @Override
+    @Transactional
+    public void changePredecessor(Long routeId, Long nodeId, UpgradePredecessorRequest request) {
+        requireEditableRoute(routeId);
+        UpgradeRouteTopology topology = loadTopology(routeId);
+        EquipUpgradeNode node = topology.node(nodeId);
+        EquipUpgradeNode predecessor = topology.node(request.predecessorNodeId());
+        List<EquipUpgradeNode> moved = topology.sameLaneSuffix(node);
+        if (moved.contains(predecessor)) {
+            throw invalid("不能将设备改接到自身或同列后继");
+        }
+
+        EquipUpgradeLink old = chooseLink(topology.incoming(nodeId), request.predecessorLinkId(), "请明确选择要更换的原前代关系");
+        boolean alreadyLinked = topology.hasSequence(predecessor.getId(), nodeId);
+        if (alreadyLinked && old != null && !predecessor.getId().equals(old.getFromNodeId())) {
+            topology.removeLink(old);
+        }
+        if (alreadyLinked && !request.insert() && request.successorLinkId() == null
+                && topology.sameLane(predecessor.getId(), nodeId)) {
+            saveTopology(topology, false);
+            return;
+        }
+        List<EquipUpgradeLink> successors = topology.outgoing(predecessor.getId()).stream()
+                .filter(link -> !nodeId.equals(link.getToNodeId())).toList();
+        List<EquipUpgradeLink> sameLane = successors.stream()
+                .filter(link -> topology.sameLane(predecessor.getId(), link.getToNodeId())).toList();
+        List<EquipUpgradeLink> eligible = !sameLane.isEmpty() && request.successorLinkId() == null ? sameLane : successors;
+        EquipUpgradeLink successor = chooseLink(eligible, request.successorLinkId(), "请明确选择目标前代要插入的关系");
+        if (request.insert() != (successor != null)) {
+            throw invalid(successor == null ? "目标前代已无选定的后继，请刷新后重试" : "目标前代已有后继，请确认插入一代");
+        }
+        if (!alreadyLinked && old != null) {
+            topology.removeLink(old);
+        }
+        if (successor != null) {
+            EquipUpgradeNode tail = topology.tail(moved);
+            topology.removeLink(successor);
+            topology.addLink(tail.getId(), successor.getToNodeId(), SEQUENCE, null);
+        }
+        if (!alreadyLinked) {
+            topology.addLink(predecessor.getId(), nodeId, SEQUENCE, null);
+        }
+        topology.assignLane(moved, predecessor);
+        moved.forEach(member -> member.setLevel(1));
+        saveTopology(topology, true);
+    }
+
+    /** 新增显式关系并验证前后代与同级约束可以同时满足。 */
     @Override
     @Transactional
     public Long addLink(Long routeId, EquipUpgradeLinkRequest request) {
         requireEditableRoute(routeId);
-        EquipUpgradeNode fromNode = requireNodeInRoute(request.getFromNodeId(), routeId);
-        EquipUpgradeNode toNode = requireNodeInRoute(request.getToNodeId(), routeId);
-        if (Objects.equals(fromNode.getId(), toNode.getId())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "关联节点不能连接自身");
+        UpgradeRouteTopology topology = loadTopology(routeId);
+        EquipUpgradeNode from = topology.node(request.getFromNodeId());
+        EquipUpgradeNode to = topology.node(request.getToNodeId());
+        String type = defaultValue(request.getRelationType(), SEQUENCE);
+        if (!SEQUENCE.equals(type) && !isHorizontal(type)) {
+            throw invalid("关系类型仅支持 SEQUENCE、PARALLEL 或 ALTERNATIVE");
         }
-        String relationType = defaultValue(request.getRelationType(), RELATION_SEQUENCE);
-        List<EquipUpgradeLink> links = linkMapper.findByRouteId(routeId);
-        boolean exists = links.stream().anyMatch(link -> Objects.equals(link.getFromNodeId(), fromNode.getId())
-                && Objects.equals(link.getToNodeId(), toNode.getId())
-                && Objects.equals(link.getRelationType(), relationType));
-        if (exists) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "升级关系已存在");
+        if (SEQUENCE.equals(type) && !topology.sameLane(from.getId(), to.getId())
+                && topology.outgoing(from.getId()).stream().noneMatch(link -> topology.sameLane(from.getId(), link.getToNodeId()))
+                && topology.incoming(to.getId()).stream().noneMatch(link -> topology.sameLane(link.getFromNodeId(), to.getId()))) {
+            topology.assignLane(topology.sameLaneSuffix(to), from);
         }
-        if (RELATION_SEQUENCE.equals(relationType) && wouldCreateSequenceCycle(links, fromNode.getId(), toNode.getId())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "前后代关系不能形成环");
-        }
-        EquipUpgradeLink link = new EquipUpgradeLink();
-        link.setRouteId(routeId);
-        link.setFromNodeId(fromNode.getId());
-        link.setToNodeId(toNode.getId());
-        link.setRelationType(relationType);
-        link.setRemark(request.getRemark());
-        link.setIsDeleted(0);
-        linkMapper.insert(link);
-        return link.getId();
+        EquipUpgradeLink created = topology.addLink(from.getId(), to.getId(), type, request.getRemark());
+        saveTopology(topology, true);
+        return created.getId();
     }
 
+    /** 原地变更横向关系类型及保留其 ID。 */
+    @Override
+    @Transactional
+    public void changeRelationType(Long routeId, Long linkId, UpgradeRelationTypeRequest request) {
+        requireEditableRoute(routeId);
+        UpgradeRouteTopology topology = loadTopology(routeId);
+        EquipUpgradeLink link = topology.link(linkId);
+        if (!isHorizontal(link.getRelationType()) || !isHorizontal(request.relationType())) {
+            throw invalid("仅能在并行关系与备用关系之间切换");
+        }
+        if (!request.relationType().equals(link.getRelationType())) {
+            linkMapper.updateRelationType(routeId, linkId, request.relationType());
+        }
+    }
+
+    /** 删除指定关系并保留其余连线。 */
     @Override
     @Transactional
     public void deleteLink(Long routeId, Long linkId) {
         requireEditableRoute(routeId);
-        EquipUpgradeLink link = Optional.ofNullable(linkMapper.findById(linkId))
-                .orElseThrow(() -> new BizException(ErrorCode.UPGRADE_LINK_NOT_FOUND));
-        if (!Objects.equals(routeId, link.getRouteId())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "升级关系不属于当前路线");
+        UpgradeRouteTopology topology = loadTopology(routeId);
+        EquipUpgradeLink link = topology.link(linkId);
+        if (UpgradeRouteTopology.isSequence(link) && topology.hasNode(link.getFromNodeId())
+                && topology.hasNode(link.getToNodeId())) {
+            splitLaneAfter(topology, link);
         }
-        linkMapper.softDelete(linkId);
+        topology.removeLink(link);
+        saveTopology(topology, false);
+    }
+
+    private void splitLaneAfter(UpgradeRouteTopology topology, EquipUpgradeLink link) {
+        if (topology.sameLane(link.getFromNodeId(), link.getToNodeId())) {
+            EquipUpgradeNode start = topology.node(link.getToNodeId());
+            topology.assignNewLane(topology.sameLaneSuffix(start), start.getId());
+        }
+    }
+
+    private EquipUpgradeLink chooseLink(List<EquipUpgradeLink> candidates, Long expectedId, String ambiguousMessage) {
+        if (expectedId != null) {
+            return candidates.stream().filter(link -> expectedId.equals(link.getId())).findFirst()
+                    .orElseThrow(() -> invalid("所选升级关系已变更，请刷新路线并重新预览"));
+        }
+        if (candidates.size() > 1) {
+            throw invalid(ambiguousMessage);
+        }
+        return candidates.isEmpty() ? null : candidates.get(0);
+    }
+
+    private UpgradeRouteTopology loadTopology(Long routeId) {
+        UpgradeRouteTopology topology = new UpgradeRouteTopology(nodeMapper.findByRouteId(routeId), linkMapper.findByRouteId(routeId));
+        topology.layout(false);
+        return topology;
+    }
+
+    private void saveTopology(UpgradeRouteTopology topology, boolean strict) {
+        topology.layout(strict);
+        topology.deletedLinks().forEach(linkMapper::softDelete);
+        topology.addedLinks().forEach(linkMapper::insert);
+        topology.updatedNodes().forEach(nodeMapper::updateLayout);
     }
 
     /** 读取路线图并按需求文档输出节点、关系计算、真实汇总、计划汇总和数据告警。 */
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public UpgradeRouteGraphDTO getRouteGraph(Long routeId) {
         EquipUpgradeRoute route = requireRoute(routeId);
-        List<EquipUpgradeNode> nodes = nodeMapper.findByRouteId(routeId);
-        List<EquipUpgradeLink> links = linkMapper.findByRouteId(routeId);
-        // 旧 DTO 的 level=1 缺省值可能在“设为同级主物品”时覆盖原代际；命中特征后自动复原。
-        if (repairLegacyLevelOneOverwrite(routeId, nodes, links)) {
-            nodes = nodeMapper.findByRouteId(routeId);
-            links = linkMapper.findByRouteId(routeId);
-        }
-        // 兼容此前“同级被排成下一代”的存量数据：首次读取时即可恢复正确列布局，无需用户手工编辑。
-        if (needsAlternativeLayoutRepair(nodes, links)) {
-            rebuildMainline(routeId);
-            nodes = nodeMapper.findByRouteId(routeId);
-            links = linkMapper.findByRouteId(routeId);
-        }
+        UpgradeRouteTopology topology = new UpgradeRouteTopology(nodeMapper.findByRouteId(routeId), linkMapper.findByRouteId(routeId));
+        List<String> layoutWarnings = topology.layout(false);
+        List<EquipUpgradeNode> nodes = topology.nodes();
+        List<EquipUpgradeLink> links = topology.links();
         Map<Long, DeviceAsset> assets = loadAssets(nodes.stream().map(EquipUpgradeNode::getAssetId)
                 .filter(Objects::nonNull).collect(Collectors.toSet()));
-        Map<Long, WishlistItem> wishlists = new HashMap<>();
-        for (EquipUpgradeNode node : nodes) {
-            if (node.getWishlistId() != null) {
-                WishlistItem item = wishlistMapper.findById(node.getWishlistId());
-                if (item != null) {
-                    wishlists.put(item.getId(), item);
-                }
-            }
-        }
+        Map<Long, WishlistItem> wishlists = loadWishlists(nodes);
         Map<Long, AssetFinancials> financials = buildFinancials(assets.keySet());
         Map<Long, EquipUpgradeNode> nodeMap = nodes.stream()
                 .collect(Collectors.toMap(EquipUpgradeNode::getId, item -> item));
@@ -364,54 +471,15 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
                 .map(link -> toLinkDTO(link, nodeMap, assets, financials))
                 .toList();
         UpgradeActualSummaryDTO actualSummary = buildActualSummary(nodes, financials);
-        UpgradePlanSummaryDTO planSummary = buildPlanSummary(nodes);
-        List<String> warnings = nodeDTOs.stream().flatMap(node -> node.dataWarnings().stream())
-                .distinct().toList();
+        UpgradePlanSummaryDTO planSummary = buildPlanSummary(nodes, wishlists);
+        List<String> warnings = new ArrayList<>(layoutWarnings);
+        if (nodes.stream().map(EquipUpgradeNode::getAssetId).filter(Objects::nonNull)
+                .collect(Collectors.groupingBy(id -> id, Collectors.counting())).values().stream().anyMatch(count -> count > 1)) {
+            warnings.add("路线中存在重复关联的历史物品，请检查对应节点");
+        }
+        nodeDTOs.stream().flatMap(node -> node.dataWarnings().stream()).distinct().forEach(warnings::add);
         return new UpgradeRouteGraphDTO(route.getId(), route.getName(), route.getRemark(), route.getPlanYear(),
-                route.getAnnualBudget(), nodeDTOs, linkDTOs, toRouteDTO(route), actualSummary, planSummary, warnings);
-    }
-
-    /** 根据点击的添加位置创建关系，前后代关系会再次执行防环检查。 */
-    private void createAutomaticRelation(Long routeId, EquipUpgradeNode anchor, EquipUpgradeNode node, String position) {
-        EquipUpgradeLinkRequest request = new EquipUpgradeLinkRequest();
-        if ("BEFORE".equals(position)) {
-            request.setFromNodeId(node.getId());
-            request.setToNodeId(anchor.getId());
-            request.setRelationType(RELATION_SEQUENCE);
-        } else if ("AFTER".equals(position)) {
-            request.setFromNodeId(anchor.getId());
-            request.setToNodeId(node.getId());
-            request.setRelationType(RELATION_SEQUENCE);
-        } else {
-            request.setFromNodeId(anchor.getId());
-            request.setToNodeId(node.getId());
-            request.setRelationType(RELATION_ALTERNATIVE);
-        }
-        addLink(routeId, request);
-    }
-
-    /** 判断新增 from -> to 是否会使 to 通过已有前后代关系回到 from。 */
-    private boolean wouldCreateSequenceCycle(List<EquipUpgradeLink> links, Long fromNodeId, Long toNodeId) {
-        Map<Long, List<Long>> outgoing = new HashMap<>();
-        for (EquipUpgradeLink link : links) {
-            if (RELATION_SEQUENCE.equals(link.getRelationType())) {
-                outgoing.computeIfAbsent(link.getFromNodeId(), ignored -> new ArrayList<>()).add(link.getToNodeId());
-            }
-        }
-        ArrayDeque<Long> queue = new ArrayDeque<>();
-        Set<Long> visited = new HashSet<>();
-        queue.add(toNodeId);
-        while (!queue.isEmpty()) {
-            Long current = queue.removeFirst();
-            if (!visited.add(current)) {
-                continue;
-            }
-            if (Objects.equals(current, fromNodeId)) {
-                return true;
-            }
-            queue.addAll(outgoing.getOrDefault(current, Collections.emptyList()));
-        }
-        return false;
+                route.getAnnualBudget(), nodeDTOs, linkDTOs, toRouteDTO(route, nodes, planSummary), actualSummary, planSummary, warnings);
     }
 
     private UpgradeGraphNodeDTO toNodeDTO(EquipUpgradeNode node, DeviceAsset asset, AssetFinancials financials, WishlistItem wishlist) {
@@ -422,20 +490,20 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
                     null, storagePathHelper.toBrowserUrl(wishlist.getImageUrl()), node.getLevel(), node.getSort(), node.getLabel(), node.getRemark(),
                     null, wishlist.getName(), null, wishlist.getExpectedPrice(), null, wishlist.getStatus(), nodeType,
                     wishlist.getBrandId() == null ? null : "心愿物品", wishlist.getModel(), null, null, null, null, null, null, List.of(),
-                    node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()));
+                    node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()), node.getLaneId(), node.getLaneOrder());
         }
         if (NODE_PLANNED.equals(nodeType)) {
             return new UpgradeGraphNodeDTO(node.getId(), null, node.getTargetName(), null, zero(), zero(), false,
                     null, null, node.getLevel(), node.getSort(), node.getLabel(), node.getRemark(), node.getTitle(),
                     node.getTargetName(), node.getPeriodLabel(), node.getPlannedBudget(), node.getExpectedRecovery(),
-                    node.getStatus(), nodeType, null, null, null, null, null, null, null, null, List.<String>of(), node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()));
+                    node.getStatus(), nodeType, null, null, null, null, null, null, null, null, List.<String>of(), node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()), node.getLaneId(), node.getLaneOrder());
         }
         if (asset == null || financials == null) {
             warnings.add("关联物品已不可用");
             return new UpgradeGraphNodeDTO(node.getId(), node.getAssetId(), node.getTargetName(), null, zero(), zero(), false,
                     null, null, node.getLevel(), node.getSort(), node.getLabel(), node.getRemark(), node.getTitle(),
                     node.getTargetName(), node.getPeriodLabel(), node.getPlannedBudget(), node.getExpectedRecovery(),
-                    node.getStatus(), nodeType, null, null, null, null, null, null, null, null, warnings, node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()));
+                    node.getStatus(), nodeType, null, null, null, null, null, null, null, null, warnings, node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()), node.getLaneId(), node.getLaneOrder());
         }
         LocalDate purchaseDate = financials.primaryPurchaseDate();
         if (purchaseDate == null) {
@@ -457,19 +525,19 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
                 node.getPlannedBudget(), node.getExpectedRecovery(), node.getStatus(), nodeType, asset.getBrand(), asset.getModel(),
                 financials.primarySpend(), financials.totalSpend(), useDays, mainSale == null ? null : mainSale.getSaleDate(),
                 mainSale == null ? null : safe(mainSale.getSalePrice()), mainSale == null ? null : netIncome(mainSale), warnings,
-                node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()));
+                node.getAlternativePurpose(), node.getWishlistId(), Boolean.TRUE.equals(node.getMainline()), node.getLaneId(), node.getLaneOrder());
     }
 
     private UpgradeGraphLinkDTO toLinkDTO(EquipUpgradeLink link, Map<Long, EquipUpgradeNode> nodeMap,
                                            Map<Long, DeviceAsset> assets, Map<Long, AssetFinancials> financials) {
-        String relationType = defaultValue(link.getRelationType(), RELATION_SEQUENCE);
-        if (RELATION_ALTERNATIVE.equals(relationType)) {
+        String relationType = defaultValue(link.getRelationType(), SEQUENCE);
+        if (isHorizontal(relationType)) {
             return new UpgradeGraphLinkDTO(link.getId(), link.getFromNodeId(), link.getToNodeId(), null, link.getRemark(),
                     relationType, null, null, null, "NOT_APPLICABLE");
         }
         EquipUpgradeNode from = nodeMap.get(link.getFromNodeId());
         EquipUpgradeNode to = nodeMap.get(link.getToNodeId());
-        if (from == null || to == null || from.getAssetId() == null || to.getAssetId() == null) {
+        if (!isActualNode(from) || !isActualNode(to)) {
             return new UpgradeGraphLinkDTO(link.getId(), link.getFromNodeId(), link.getToNodeId(), null, link.getRemark(),
                     relationType, null, null, null, "PLAN_OR_DATA_INCOMPLETE");
         }
@@ -501,6 +569,11 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
 
     private EquipUpgradeRouteDTO toRouteDTO(EquipUpgradeRoute route) {
         List<EquipUpgradeNode> nodes = nodeMapper.findByRouteId(route.getId());
+        return toRouteDTO(route, nodes, buildPlanSummary(nodes, loadWishlists(nodes)));
+    }
+
+    private EquipUpgradeRouteDTO toRouteDTO(EquipUpgradeRoute route, List<EquipUpgradeNode> nodes,
+                                            UpgradePlanSummaryDTO planSummary) {
         Set<Long> assetIds = nodes.stream().map(EquipUpgradeNode::getAssetId).filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         // 旧版路线可能只有 rootAssetId 而尚未创建节点，列表仍需能显示起点物品名称。
@@ -520,14 +593,18 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
                 .distinct().limit(3).toList();
         return new EquipUpgradeRouteDTO(route.getId(), route.getName(), route.getRootAssetId(), route.getMainAssetId(),
                 root == null ? null : root.getName(), route.getRemark(), route.getPlanYear(), route.getAnnualBudget(),
-                buildPlanSummary(nodes).plannedBudget(), buildPlanSummary(nodes).expectedRecovery(), statuses, route.getUpdatedAt(),
+                planSummary.plannedBudget(), planSummary.expectedRecovery(), statuses, route.getUpdatedAt(),
                 defaultValue(route.getRouteType(), "MIXED"), defaultValue(route.getStatus(), "ACTIVE"),
-                buildActualSummary(nodes, financials), buildPlanSummary(nodes),
+                buildActualSummary(nodes, financials), planSummary,
                 purchaseDates.isEmpty() ? null : purchaseDates.get(0), purchaseDates.isEmpty() ? null : purchaseDates.get(purchaseDates.size() - 1), covers);
     }
 
+    private boolean isActualNode(EquipUpgradeNode node) {
+        return node != null && node.getAssetId() != null && NODE_ASSET.equals(defaultValue(node.getNodeType(), NODE_ASSET));
+    }
+
     private UpgradeActualSummaryDTO buildActualSummary(List<EquipUpgradeNode> nodes, Map<Long, AssetFinancials> financials) {
-        Set<Long> assetIds = nodes.stream().filter(node -> NODE_ASSET.equals(defaultValue(node.getNodeType(), node.getAssetId() == null ? NODE_PLANNED : NODE_ASSET)))
+        Set<Long> assetIds = nodes.stream().filter(this::isActualNode)
                 .map(EquipUpgradeNode::getAssetId).filter(Objects::nonNull).collect(Collectors.toSet());
         BigDecimal total = zero();
         BigDecimal primary = zero();
@@ -562,242 +639,23 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
                 money(income), money(net), daily);
     }
 
-    private UpgradePlanSummaryDTO buildPlanSummary(List<EquipUpgradeNode> nodes) {
+    private UpgradePlanSummaryDTO buildPlanSummary(List<EquipUpgradeNode> nodes, Map<Long, WishlistItem> wishlists) {
+        BigDecimal wishlistBudget = wishlists.values().stream().map(WishlistItem::getExpectedPrice)
+                .filter(Objects::nonNull).reduce(zero(), BigDecimal::add);
         BigDecimal budget = nodes.stream().filter(node -> NODE_PLANNED.equals(defaultValue(node.getNodeType(), node.getAssetId() == null ? NODE_PLANNED : NODE_ASSET)))
-                .map(EquipUpgradeNode::getPlannedBudget).filter(Objects::nonNull).reduce(zero(), BigDecimal::add);
+                .map(EquipUpgradeNode::getPlannedBudget).filter(Objects::nonNull).reduce(wishlistBudget, BigDecimal::add);
         BigDecimal recovery = nodes.stream().filter(node -> NODE_PLANNED.equals(defaultValue(node.getNodeType(), node.getAssetId() == null ? NODE_PLANNED : NODE_ASSET)))
                 .map(EquipUpgradeNode::getExpectedRecovery).filter(Objects::nonNull).reduce(zero(), BigDecimal::add);
         return new UpgradePlanSummaryDTO(money(budget), money(recovery), money(budget.subtract(recovery)));
     }
 
-    /**
-     * 主线只保留每一层标记为主物品的节点。每次变更后按结构层级重新串联，
-     * 让“中途补录上级/下级”无需手工调整连线和价差；同级备用节点仍保留在总收支中。
-     */
-    private void rebuildMainline(Long routeId) {
-        List<EquipUpgradeNode> allNodes = nodeMapper.findByRouteId(routeId);
-        List<EquipUpgradeLink> alternatives = linkMapper.findByRouteId(routeId).stream()
-                .filter(link -> RELATION_ALTERNATIVE.equals(link.getRelationType())).toList();
-        normalizeAlternativeMainline(allNodes, alternatives);
-        collapseAlternativeLevels(allNodes, alternatives);
-        List<EquipUpgradeNode> mainline = allNodes.stream().filter(node -> Boolean.TRUE.equals(node.getMainline()))
-                // 代际由“添加上/下/同级”的结构关系决定；购买时间仅用于显示间隔，不能把同级推到下一代。
-                .sorted(Comparator.comparing(EquipUpgradeNode::getLevel, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(EquipUpgradeNode::getSort, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparing(EquipUpgradeNode::getId))
-                .toList();
-        nodeMapper.softDeleteSequenceLinksByRoute(routeId);
-        for (int index = 0; index < mainline.size(); index++) {
-            EquipUpgradeNode node = mainline.get(index);
-            nodeMapper.updateLayout(node.getId(), index + 1, 0);
-            // 后续同级对齐直接读取实体对象，须同步内存状态，不能继续使用数据库更新前的旧层级。
-            node.setLevel(index + 1);
-            node.setSort(0);
-            if (index > 0) {
-                EquipUpgradeLink link = new EquipUpgradeLink();
-                link.setRouteId(routeId);
-                link.setFromNodeId(mainline.get(index - 1).getId());
-                link.setToNodeId(node.getId());
-                link.setRelationType(RELATION_SEQUENCE);
-                link.setIsDeleted(0);
-                linkMapper.insert(link);
-            }
-        }
-        // 备用同级沿用其 ALTERNATIVE 锚点所在代际，不参与主线的顺序关系。
-        Map<Long, EquipUpgradeNode> mainlineMap = mainline.stream().collect(Collectors.toMap(EquipUpgradeNode::getId, node -> node));
-        alignAlternativeLayouts(allNodes, alternatives, mainlineMap);
+    private Map<Long, WishlistItem> loadWishlists(List<EquipUpgradeNode> nodes) {
+        return nodes.stream().filter(node -> NODE_WISHLIST.equals(node.getNodeType()))
+                .map(EquipUpgradeNode::getWishlistId).filter(Objects::nonNull).distinct()
+                .map(wishlistMapper::findById).filter(Objects::nonNull)
+                .collect(Collectors.toMap(WishlistItem::getId, item -> item));
     }
 
-    /**
-     * 同级关系中仅允许一个主物品参与前后代计算。
-     * 历史数据可能因旧逻辑把同一组节点都标记为主物品；此处选择最近一次修改的节点作为主物品，
-     * 使随后重建的 SEQUENCE 关系不会再把同级误拆成下一代。
-     */
-    private void normalizeAlternativeMainline(List<EquipUpgradeNode> nodes, List<EquipUpgradeLink> alternatives) {
-        Map<Long, EquipUpgradeNode> nodeMap = nodes.stream().collect(Collectors.toMap(EquipUpgradeNode::getId, node -> node));
-        Comparator<EquipUpgradeNode> mostRecent = Comparator
-                .comparing(EquipUpgradeNode::getUpdatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparing(EquipUpgradeNode::getId);
-        for (List<EquipUpgradeNode> group : alternativeGroups(nodes, alternatives, nodeMap)) {
-            List<EquipUpgradeNode> mains = group.stream().filter(node -> Boolean.TRUE.equals(node.getMainline())).toList();
-            if (mains.size() <= 1) {
-                continue;
-            }
-            EquipUpgradeNode retained = mains.stream().max(mostRecent).orElseThrow();
-            for (EquipUpgradeNode candidate : mains) {
-                if (!Objects.equals(candidate.getId(), retained.getId())) {
-                    nodeMapper.updateMainline(candidate.getId(), false);
-                    candidate.setMainline(false);
-                }
-            }
-        }
-    }
-
-    /**
-     * 将一整组同级节点对齐到主物品所在代际。支持“从备用物品继续添加同级”的链式关系，
-     * 不依赖关系的 from/to 方向，避免同级节点被排到新的一列。
-     */
-    private void alignAlternativeLayouts(List<EquipUpgradeNode> nodes, List<EquipUpgradeLink> alternatives,
-                                         Map<Long, EquipUpgradeNode> mainlineMap) {
-        Map<Long, EquipUpgradeNode> nodeMap = nodes.stream().collect(Collectors.toMap(EquipUpgradeNode::getId, node -> node));
-        for (List<EquipUpgradeNode> group : alternativeGroups(nodes, alternatives, nodeMap)) {
-            EquipUpgradeNode primary = group.stream()
-                    .filter(node -> mainlineMap.containsKey(node.getId()))
-                    .findFirst().orElse(null);
-            if (primary == null) {
-                continue;
-            }
-            int level = Optional.ofNullable(primary.getLevel()).orElse(1);
-            int sort = 0;
-            // 主物品始终放在同级列顶部，备用物品按稳定 ID 顺序纵向排列。
-            for (EquipUpgradeNode node : group.stream().sorted(Comparator.comparing(EquipUpgradeNode::getId)).toList()) {
-                int nodeSort = Objects.equals(node.getId(), primary.getId()) ? 0 : ++sort;
-                nodeMapper.updateLayout(node.getId(), level, nodeSort);
-                node.setLevel(level);
-                node.setSort(nodeSort);
-            }
-        }
-    }
-
-    /**
-     * 同级组以最早已有层级作为锚点。这样旧版本已把新增同级错误放到下一代时，
-     * 在下一次重建便会回到原列；新写入的同级节点也天然继承被点击物品的层级。
-     */
-    private void collapseAlternativeLevels(List<EquipUpgradeNode> nodes, List<EquipUpgradeLink> alternatives) {
-        Map<Long, EquipUpgradeNode> nodeMap = nodes.stream().collect(Collectors.toMap(EquipUpgradeNode::getId, node -> node));
-        for (List<EquipUpgradeNode> group : alternativeGroups(nodes, alternatives, nodeMap)) {
-            int anchorLevel = group.stream().map(EquipUpgradeNode::getLevel).filter(Objects::nonNull)
-                    .min(Comparator.naturalOrder()).orElse(1);
-            int sort = 0;
-            for (EquipUpgradeNode node : group.stream().sorted(Comparator.comparing(EquipUpgradeNode::getId)).toList()) {
-                int nodeSort = Boolean.TRUE.equals(node.getMainline()) ? 0 : ++sort;
-                nodeMapper.updateLayout(node.getId(), anchorLevel, nodeSort);
-                node.setLevel(anchorLevel);
-                node.setSort(nodeSort);
-            }
-        }
-    }
-
-    /** 构造 ALTERNATIVE 的无向连通分组，供主物品冲突修复和纵向排布共用。 */
-    private List<List<EquipUpgradeNode>> alternativeGroups(List<EquipUpgradeNode> nodes, List<EquipUpgradeLink> alternatives,
-                                                            Map<Long, EquipUpgradeNode> nodeMap) {
-        Map<Long, List<Long>> adjacent = new HashMap<>();
-        for (EquipUpgradeLink link : alternatives) {
-            adjacent.computeIfAbsent(link.getFromNodeId(), ignored -> new ArrayList<>()).add(link.getToNodeId());
-            adjacent.computeIfAbsent(link.getToNodeId(), ignored -> new ArrayList<>()).add(link.getFromNodeId());
-        }
-        List<List<EquipUpgradeNode>> groups = new ArrayList<>();
-        Set<Long> visited = new HashSet<>();
-        for (EquipUpgradeNode node : nodes) {
-            if (!adjacent.containsKey(node.getId()) || !visited.add(node.getId())) {
-                continue;
-            }
-            List<EquipUpgradeNode> group = new ArrayList<>();
-            ArrayDeque<Long> queue = new ArrayDeque<>();
-            queue.add(node.getId());
-            while (!queue.isEmpty()) {
-                Long currentId = queue.removeFirst();
-                EquipUpgradeNode current = nodeMap.get(currentId);
-                if (current != null) {
-                    group.add(current);
-                }
-                for (Long nextId : adjacent.getOrDefault(currentId, Collections.emptyList())) {
-                    if (visited.add(nextId)) {
-                        queue.add(nextId);
-                    }
-                }
-            }
-            groups.add(group);
-        }
-        return groups;
-    }
-
-    /** 判断同级组是否发生跨代或双主物品错位，仅命中历史异常数据时才触发读取期修复。 */
-    private boolean needsAlternativeLayoutRepair(List<EquipUpgradeNode> nodes, List<EquipUpgradeLink> links) {
-        List<EquipUpgradeLink> alternatives = links.stream()
-                .filter(link -> RELATION_ALTERNATIVE.equals(link.getRelationType())).toList();
-        if (alternatives.isEmpty()) {
-            return false;
-        }
-        Map<Long, EquipUpgradeNode> nodeMap = nodes.stream().collect(Collectors.toMap(EquipUpgradeNode::getId, node -> node));
-        for (EquipUpgradeLink link : alternatives) {
-            EquipUpgradeNode from = nodeMap.get(link.getFromNodeId());
-            EquipUpgradeNode to = nodeMap.get(link.getToNodeId());
-            if (from != null && to != null && !Objects.equals(from.getLevel(), to.getLevel())) {
-                return true;
-            }
-        }
-        return alternativeGroups(nodes, alternatives, nodeMap).stream()
-                .anyMatch(group -> group.stream().filter(node -> Boolean.TRUE.equals(node.getMainline())).count() > 1);
-    }
-
-    /**
-     * 修复旧请求模型把被编辑节点写入第一代的特定数据形态。
-     * <p>安全条件必须同时满足：第一代存在一个无同级关系且被误标为备用的原节点、
-     * 一个主物品及其可选同级组，并且该主物品按购买时间应位于后续代际。
-     * 命中后恢复原第一代，并把整个错位同级组插回目标位置。</p>
-     */
-    private boolean repairLegacyLevelOneOverwrite(Long routeId, List<EquipUpgradeNode> nodes,
-                                                   List<EquipUpgradeLink> links) {
-        List<EquipUpgradeNode> levelOne = nodes.stream()
-                .filter(node -> Optional.ofNullable(node.getLevel()).orElse(1) == 1)
-                .toList();
-        if (levelOne.size() < 2) {
-            return false;
-        }
-        EquipUpgradeNode displaced = levelOne.stream()
-                .filter(node -> Boolean.TRUE.equals(node.getMainline())).findFirst().orElse(null);
-        if (displaced == null) {
-            return false;
-        }
-        List<EquipUpgradeLink> alternatives = links.stream()
-                .filter(link -> RELATION_ALTERNATIVE.equals(link.getRelationType())).toList();
-        Map<Long, EquipUpgradeNode> nodeMap = nodes.stream().collect(Collectors.toMap(EquipUpgradeNode::getId, node -> node));
-        List<EquipUpgradeNode> displacedGroup = alternativeGroups(nodes, alternatives, nodeMap).stream()
-                .filter(group -> group.stream().anyMatch(node -> Objects.equals(node.getId(), displaced.getId())))
-                .findFirst().orElse(List.of(displaced));
-        Set<Long> displacedGroupIds = displacedGroup.stream().map(EquipUpgradeNode::getId).collect(Collectors.toSet());
-        EquipUpgradeNode original = levelOne.stream()
-                .filter(node -> !Boolean.TRUE.equals(node.getMainline()))
-                .filter(node -> !displacedGroupIds.contains(node.getId()))
-                .findFirst().orElse(null);
-        if (original == null || levelOne.stream().anyMatch(node -> !Objects.equals(node.getId(), original.getId())
-                && !displacedGroupIds.contains(node.getId()))) {
-            return false;
-        }
-
-        Map<Long, AssetFinancials> financials = buildFinancials(nodes.stream()
-                .map(EquipUpgradeNode::getAssetId).filter(Objects::nonNull).collect(Collectors.toSet()));
-        List<EquipUpgradeNode> chronologicalMainline = nodes.stream()
-                .filter(node -> Boolean.TRUE.equals(node.getMainline()) || Objects.equals(node.getId(), original.getId()))
-                .filter(node -> Optional.ofNullable(financials.get(node.getAssetId()))
-                        .map(AssetFinancials::primaryPurchaseDate).isPresent())
-                .sorted(Comparator
-                        .comparing((EquipUpgradeNode node) -> financials.get(node.getAssetId()).primaryPurchaseDate())
-                        .thenComparing(EquipUpgradeNode::getId))
-                .toList();
-        if (chronologicalMainline.isEmpty()
-                || !Objects.equals(chronologicalMainline.get(0).getId(), original.getId())) {
-            return false;
-        }
-        int targetLevel = chronologicalMainline.indexOf(displaced) + 1;
-        if (targetLevel <= 1) {
-            return false;
-        }
-
-        // 为目标代际腾出位置，再恢复被误伤的第一代主物品；随后统一重建 SEQUENCE 关系。
-        nodeMapper.increaseLevelFrom(routeId, targetLevel);
-        for (EquipUpgradeNode groupNode : displacedGroup) {
-            nodeMapper.updateLayout(groupNode.getId(), targetLevel,
-                    Boolean.TRUE.equals(groupNode.getMainline()) ? 0 : Optional.ofNullable(groupNode.getSort()).orElse(1));
-        }
-        nodeMapper.updateLayout(original.getId(), 1, 0);
-        nodeMapper.updateMainline(original.getId(), true);
-        rebuildMainline(routeId);
-        return true;
-    }
-
-    /** 汇总购买与出售数据；主商品出售仅选择 sale_scope=ASSET，配件出售只进入路线总收入。 */
     private Map<Long, AssetFinancials> buildFinancials(Collection<Long> assetIds) {
         Map<Long, AssetFinancials> result = new HashMap<>();
         for (Long assetId : assetIds) {
@@ -839,14 +697,37 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
         return Math.max(0, days);
     }
 
-    private void ensureAssetIsNotDuplicated(Long routeId, Long assetId, Long currentNodeId) {
-        if (assetId == null) {
+    private void ensureReferenceIsUnique(List<EquipUpgradeNode> nodes, EquipUpgradeNode candidate) {
+        for (EquipUpgradeNode existing : nodes) {
+            if (Objects.equals(existing.getId(), candidate.getId())) {
+                continue;
+            }
+            if (candidate.getAssetId() != null && candidate.getAssetId().equals(existing.getAssetId())) {
+                throw invalid("同一物品不能在同一路线中重复添加");
+            }
+            if (candidate.getWishlistId() != null && candidate.getWishlistId().equals(existing.getWishlistId())) {
+                throw invalid("同一心愿不能在同一路线中重复添加");
+            }
+        }
+    }
+
+    /** 心愿写入与购买转换均先锁心愿，再锁路线。 */
+    private void lockSelectedWishlist(EquipUpgradeNodeRequest request) {
+        if (!NODE_WISHLIST.equals(resolveNodeType(request))) {
             return;
         }
-        EquipUpgradeNode existing = nodeMapper.findActiveByRouteAndAsset(routeId, assetId);
-        if (existing != null && !Objects.equals(existing.getId(), currentNodeId)) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "同一物品不能在同一路线中重复添加");
+        WishlistItem item = request.getWishlistId() == null ? null : wishlistMapper.findByIdForUpdate(request.getWishlistId());
+        if (item == null) {
+            throw invalid("请选择有效的心愿物品");
         }
+        if (item.getConvertedAssetId() != null) {
+            throw invalid("该心愿已转为物品，请选择对应物品");
+        }
+    }
+
+    private EquipUpgradeRoute lockRoute(Long id) {
+        return Optional.ofNullable(routeMapper.findByIdForUpdate(id))
+                .orElseThrow(() -> new BizException(ErrorCode.UPGRADE_ROUTE_NOT_FOUND));
     }
 
     private EquipUpgradeRoute requireRoute(Long id) {
@@ -855,7 +736,7 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     }
 
     private EquipUpgradeRoute requireEditableRoute(Long id) {
-        EquipUpgradeRoute route = requireRoute(id);
+        EquipUpgradeRoute route = lockRoute(id);
         if (ROUTE_ARCHIVED.equals(route.getStatus())) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "已归档路线只读，请先恢复为进行中");
         }
@@ -874,30 +755,12 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
         }
     }
 
-    private EquipUpgradeNode requireNodeInRoute(Long nodeId, Long routeId) {
-        EquipUpgradeNode node = Optional.ofNullable(nodeMapper.findById(nodeId))
-                .orElseThrow(() -> new BizException(ErrorCode.UPGRADE_NODE_NOT_FOUND));
-        if (!Objects.equals(routeId, node.getRouteId())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "节点不属于当前路线");
-        }
-        return node;
-    }
-
     private Map<Long, DeviceAsset> loadAssets(Set<Long> assetIds) {
         if (assetIds.isEmpty()) {
             return Collections.emptyMap();
         }
         return assetMapper.findByIds(new ArrayList<>(assetIds)).stream()
                 .collect(Collectors.toMap(DeviceAsset::getId, item -> item));
-    }
-
-    private int calculateLevel(EquipUpgradeNode anchor, String position) {
-        int anchorLevel = Optional.ofNullable(anchor.getLevel()).orElse(1);
-        return switch (position) {
-            case "BEFORE" -> Math.max(1, anchorLevel - 1);
-            case "AFTER" -> anchorLevel + 1;
-            default -> anchorLevel;
-        };
     }
 
     private String resolveNodeType(EquipUpgradeNodeRequest request) {

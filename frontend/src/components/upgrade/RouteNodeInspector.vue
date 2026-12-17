@@ -5,7 +5,7 @@
         <span class="mono">HUD // <b>{{ generationCode(nodeGeneration(node)) }}</b></span>
         <div class="insp-top-right">
           <span class="insp-status-pill" :class="statusPillClass">
-            {{ isCurrentMain ? '★ 当前主力' : nodeStatusLabel(node) }}
+            {{ nodeStatusLabel(node) }}
           </span>
           <button type="button" class="insp-close" aria-label="关闭检查器" @click="$emit('close')">×</button>
         </div>
@@ -32,7 +32,7 @@
           <strong>{{ nodeName(node) }}</strong>
           <span v-if="node.assetId">详情 ↗</span>
         </button>
-        <p>{{ node.brandName || node.model || '未填写品牌 / 型号' }} · {{ roleText }}</p>
+        <p>{{ node.brandName || node.model || '未填写品牌 / 型号' }}<template v-if="isCurrentMain"> · ★ 当前主物品</template></p>
       </div>
 
       <div class="insp-metrics-grid">
@@ -62,22 +62,29 @@
         <strong v-else>{{ isPlannedNode(node) ? '尚未购入' : '未出售' }}</strong>
       </div>
 
-      <!-- 与直接上级的计算结果 -->
-      <div v-if="incomingLink" class="insp-delta-box">
-        <div class="delta-title">
-          {{ relationTypeOf(incomingLink) === 'ALTERNATIVE' ? '同级并行对比' : '与直接上级测算' }}
-        </div>
+      <div v-for="{ link, name } in predecessors" :key="link.linkId" class="insp-delta-box">
+        <div class="delta-title">前代 · {{ name }}</div>
         <div class="delta-row">
           <span>购买间隔</span>
-          <b class="mono">{{ relationTypeOf(incomingLink) === 'ALTERNATIVE' ? '同级并行' : gapLabel(incomingLink) }}</b>
+          <b class="mono">{{ link.calculationStatus === 'DATE_ANOMALY' ? '请核对购买日期' : gapLabel(link) }}</b>
         </div>
         <div class="delta-row">
           <span>购买价差</span>
-          <b class="mono">{{ priceDeltaLabel(incomingLink) }}</b>
+          <b class="mono">{{ priceDeltaLabel(link) }}</b>
         </div>
-        <div v-if="relationTypeOf(incomingLink) === 'SEQUENCE'" class="delta-row">
+        <div class="delta-row">
           <span>实际升级补款</span>
-          <b class="mono">{{ netOutflowLabel(incomingLink) }}</b>
+          <b class="mono">{{ netOutflowLabel(link) }}</b>
+        </div>
+      </div>
+
+      <div v-if="peers.length" class="insp-delta-box">
+        <div class="delta-title">同级关系</div>
+        <div v-for="{ link, name } in peers" :key="link.linkId" class="insp-peer">
+          <strong>{{ name }}</strong>
+          <button type="button" class="insp-dark-btn" @click="$emit('edit-relation', link, name)">
+            {{ link.relationType === 'PARALLEL' ? '并行使用' : '备用／对比' }} · 修改
+          </button>
         </div>
       </div>
 
@@ -95,9 +102,9 @@
 
       <!-- 操作区 -->
       <div class="insp-actions-primary">
-        <button type="button" class="insp-lime-btn" @click="$emit('add-relative', node, 'BEFORE')">＋上级</button>
-        <button type="button" class="insp-lime-btn" @click="$emit('add-relative', node, 'ALTERNATIVE')">＋同级</button>
-        <button type="button" class="insp-lime-btn" @click="$emit('add-relative', node, 'AFTER')">＋下级</button>
+        <button type="button" class="insp-lime-btn" @click="$emit('add-relative', node, 'BEFORE')">{{ predecessors.length ? '插入一代（前）' : '添加前代' }}</button>
+        <button type="button" class="insp-lime-btn" @click="$emit('add-relative', node, 'ALTERNATIVE')">添加同级</button>
+        <button type="button" class="insp-lime-btn" @click="$emit('add-relative', node, 'AFTER')">{{ hasSuccessor ? '插入一代（后）' : '添加下一代' }}</button>
       </div>
 
       <div class="insp-actions-secondary">
@@ -118,14 +125,7 @@
         >
           设为当前主物品
         </button>
-        <button
-          v-if="!node.mainline && !isPlannedNode(node)"
-          type="button"
-          class="insp-dark-btn full"
-          @click="$emit('set-mainline', node)"
-        >
-          设为同级主物品
-        </button>
+        <button type="button" class="insp-dark-btn full" @click="$emit('change-predecessor', node)">更换前代</button>
       </div>
 
       <button type="button" class="insp-remove-btn" @click="$emit('remove', node)">从路线移除</button>
@@ -158,13 +158,14 @@ import {
   nodePrimaryAmount,
   nodeStatusLabel,
   priceDeltaLabel,
-  relationTypeOf,
   type NodePosition
 } from '@/utils/upgradeRoute'
 
 const props = defineProps<{
   node?: UpgradeGraphNode
-  incomingLink?: UpgradeGraphLink
+  predecessors: { link: UpgradeGraphLink; name: string }[]
+  peers: { link: UpgradeGraphLink; name: string }[]
+  hasSuccessor: boolean
   mainAssetId?: number | null
 }>()
 
@@ -174,7 +175,8 @@ defineEmits<{
   'open-asset': [node: UpgradeGraphNode]
   'add-relative': [node: UpgradeGraphNode, pos: NodePosition]
   'set-main-asset': [node: UpgradeGraphNode]
-  'set-mainline': [node: UpgradeGraphNode]
+  'change-predecessor': [node: UpgradeGraphNode]
+  'edit-relation': [link: UpgradeGraphLink, name: string]
   edit: [node: UpgradeGraphNode]
   sell: [node: UpgradeGraphNode]
   remove: [node: UpgradeGraphNode]
@@ -185,12 +187,6 @@ const isCurrentMain = computed(() => Boolean(props.node?.assetId && props.mainAs
 const coverSrc = computed(() => {
   if (!props.node) return ''
   return props.node.coverImageUrl || fallbackCoverSvg(nodeGeneration(props.node), isPlannedNode(props.node))
-})
-
-const roleText = computed(() => {
-  if (!props.node) return ''
-  if (isPlannedNode(props.node)) return '心愿规划'
-  return props.node.mainline ? '同级主物品' : '备用物品'
 })
 
 const statusPillClass = computed(() => {
@@ -204,6 +200,7 @@ const statusPillClass = computed(() => {
 
 <style scoped>
 .mono { font-family: var(--dl-font-mono); }
+.insp-peer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; font-size: 12px; }
 
 .dark-inspector-card {
   position: sticky;

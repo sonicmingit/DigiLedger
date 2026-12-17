@@ -13,6 +13,9 @@ public interface EquipUpgradeRouteMapper {
 
     EquipUpgradeRoute findById(@Param("id") Long id);
 
+    /** 按路线串行化拓扑写入。 */
+    EquipUpgradeRoute findByIdForUpdate(@Param("id") Long id);
+
     int insert(EquipUpgradeRoute route);
 
     int update(EquipUpgradeRoute route);

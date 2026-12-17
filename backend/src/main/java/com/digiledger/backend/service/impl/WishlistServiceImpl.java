@@ -8,6 +8,7 @@ import com.digiledger.backend.mapper.DictCategoryMapper;
 import com.digiledger.backend.mapper.DictTagMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
 import com.digiledger.backend.mapper.EquipUpgradeNodeMapper;
+import com.digiledger.backend.mapper.EquipUpgradeRouteMapper;
 import com.digiledger.backend.mapper.WishlistTagMapMapper;
 import com.digiledger.backend.mapper.WishlistPriceHistoryMapper;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
@@ -58,6 +59,7 @@ public class WishlistServiceImpl implements WishlistService {
 
     private final WishlistMapper wishlistMapper;
     private final EquipUpgradeNodeMapper upgradeNodeMapper;
+    private final EquipUpgradeRouteMapper upgradeRouteMapper;
     private final DictCategoryMapper dictCategoryMapper;
     private final DictBrandMapper dictBrandMapper;
     private final DictTagMapper dictTagMapper;
@@ -76,9 +78,11 @@ public class WishlistServiceImpl implements WishlistService {
                                StoragePathHelper storagePathHelper,
                                AssetMapper assetMapper,
                                WishlistPriceHistoryMapper priceHistoryMapper,
-                               EquipUpgradeNodeMapper upgradeNodeMapper) {
+                               EquipUpgradeNodeMapper upgradeNodeMapper,
+                               EquipUpgradeRouteMapper upgradeRouteMapper) {
         this.wishlistMapper = wishlistMapper;
         this.upgradeNodeMapper = upgradeNodeMapper;
+        this.upgradeRouteMapper = upgradeRouteMapper;
         this.dictCategoryMapper = dictCategoryMapper;
         this.dictBrandMapper = dictBrandMapper;
         this.dictTagMapper = dictTagMapper;
@@ -211,10 +215,19 @@ public class WishlistServiceImpl implements WishlistService {
         if (request.getStatus() == null || request.getStatus().isBlank()) {
             request.setStatus("使用中");
         }
+        List<Long> routeIds = upgradeNodeMapper.findActiveRouteIdsByWishlist(id);
+        for (Long routeId : routeIds) {
+            upgradeRouteMapper.findByIdForUpdate(routeId);
+            if (upgradeNodeMapper.findWishlistNodeIdsForUpdate(routeId, id).size() > 1) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "该心愿在升级路线 " + routeId + " 有重复节点，请移除重复节点后重试");
+            }
+        }
         Long assetId = assetService.createAsset(request);
         wishlistMapper.markConverted(id, assetId);
         // 路线节点保留原有 ID 与关系，心愿购买完成后仅替换其数据来源。
-        upgradeNodeMapper.bindWishlistNodesToAsset(id, assetId);
+        for (Long routeId : routeIds) {
+            upgradeNodeMapper.bindWishlistNodesToAsset(routeId, id, assetId);
+        }
         return assetId;
     }
 
@@ -254,7 +267,7 @@ public class WishlistServiceImpl implements WishlistService {
     @Transactional
     public Long markPurchased(Long id, AssetCreateRequest request) {
         // 购买确认复用转物品逻辑，主购买记录由前端仅填写的时间、价格和平台组成。
-        WishlistItem item = Optional.ofNullable(wishlistMapper.findById(id))
+        WishlistItem item = Optional.ofNullable(wishlistMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.WISHLIST_NOT_FOUND));
         Long assetId = convertToAsset(id, request);
         BigDecimal purchasedPrice = request.getPurchases() == null || request.getPurchases().isEmpty()

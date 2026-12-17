@@ -584,6 +584,25 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpgradeRouteRequest' } } } }
       responses:
         '200': { description: 更新成功 }
+  /api/upgrade-routes/{routeId}/graph:
+    get:
+      summary: 获取升级路线、设备列与连线测算
+      parameters:
+        - { name: routeId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        '200':
+          description: 路线图
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiResponseUpgradeRouteGraph' }
+  /api/upgrade-routes/{routeId}/nodes:
+    post:
+      summary: 添加或插入升级节点
+      parameters:
+        - { name: routeId, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpgradeNodeRequest' } } } }
+      responses:
+        '200': { description: 节点 ID, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseLong' } } } }
   /api/upgrade-routes/{routeId}/nodes/{nodeId}:
     put:
       summary: 更新升级节点
@@ -591,6 +610,51 @@ paths:
         - { name: routeId, in: path, required: true, schema: { type: integer, format: int64 } }
         - { name: nodeId, in: path, required: true, schema: { type: integer, format: int64 } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/UpgradeNodeRequest' } } } }
+      responses:
+        '200': { description: 更新成功 }
+    delete:
+      summary: 从路线移除节点
+      parameters:
+        - { name: routeId, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: nodeId, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: reconnect, in: query, schema: { type: boolean, default: false }, description: 连接唯一的直接前代和后继 }
+      responses:
+        '200': { description: 移除成功 }
+  /api/upgrade-routes/{routeId}/nodes/{nodeId}/predecessor:
+    put:
+      summary: 更换前代并移动同列后续设备
+      parameters:
+        - { name: routeId, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: nodeId, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [predecessorNodeId]
+              properties:
+                predecessorNodeId: { type: integer, format: int64, minimum: 1 }
+                predecessorLinkId: { type: integer, format: int64, minimum: 1 }
+                insert: { type: boolean, default: false }
+                successorLinkId: { type: integer, format: int64, minimum: 1 }
+      responses:
+        '200': { description: 改接成功 }
+  /api/upgrade-routes/{routeId}/links/{linkId}/relation-type:
+    put:
+      summary: 修改同级关系类型
+      parameters:
+        - { name: routeId, in: path, required: true, schema: { type: integer, format: int64 } }
+        - { name: linkId, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [relationType]
+              properties:
+                relationType: { type: string, enum: [PARALLEL, ALTERNATIVE] }
       responses:
         '200': { description: 更新成功 }
   /api/settings/preferences:
@@ -1441,6 +1505,12 @@ components:
       type: object
       properties:
         assetId: { type: integer, format: int64, nullable: true }
+        wishlistId: { type: integer, format: int64, nullable: true }
+        nodeType: { type: string, enum: [ASSET, WISHLIST, PLANNED] }
+        anchorNodeId: { type: integer, format: int64, minimum: 1 }
+        position: { type: string, enum: [BEFORE, AFTER, ALTERNATIVE] }
+        relationType: { type: string, enum: [PARALLEL, ALTERNATIVE] }
+        insertLinkId: { type: integer, format: int64, minimum: 1 }
         title: { type: string, nullable: true }
         targetName: { type: string, nullable: true }
         periodLabel: { type: string, nullable: true }
@@ -1451,6 +1521,37 @@ components:
         sort: { type: integer }
         label: { type: string, nullable: true }
         remark: { type: string, nullable: true }
+    ApiResponseUpgradeRouteGraph:
+      type: object
+      properties:
+        code: { type: integer, example: 200 }
+        msg: { type: string }
+        data:
+          type: object
+          properties:
+            routeId: { type: integer, format: int64 }
+            routeName: { type: string }
+            nodes:
+              type: array
+              items:
+                type: object
+                properties:
+                  nodeId: { type: integer, format: int64 }
+                  level: { type: integer, minimum: 1 }
+                  laneId: { type: integer, format: int64 }
+                  laneOrder: { type: integer, minimum: 0 }
+            links:
+              type: array
+              items:
+                type: object
+                properties:
+                  linkId: { type: integer, format: int64 }
+                  fromNodeId: { type: integer, format: int64 }
+                  toNodeId: { type: integer, format: int64 }
+                  relationType: { type: string, enum: [SEQUENCE, PARALLEL, ALTERNATIVE] }
+                  purchaseGapDays: { type: integer, format: int64, nullable: true }
+                  purchasePriceDelta: { type: number, nullable: true }
+                  replacementNetOutflow: { type: number, nullable: true }
     Preferences:
       type: object
       required: [currency, dateFormat, autoBackupEnabled, autoBackupTime]

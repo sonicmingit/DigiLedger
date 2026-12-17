@@ -1,5 +1,5 @@
 import { http } from './http'
-import type { UpgradeNodeStatus, UpgradeNodeType, UpgradeRelationType, UpgradeRouteGraph, UpgradeRouteItem, UpgradeRouteStatus, UpgradeRouteType } from '@/types'
+import type { UpgradeHorizontalRelation, UpgradeNodeStatus, UpgradeNodeType, UpgradeRelationType, UpgradeRouteGraph, UpgradeRouteItem, UpgradeRouteStatus, UpgradeRouteType } from '@/types'
 
 /**
  * 升级路线写入模型。firstNode 是新版原子创建流程的唯一入口；rootAssetId
@@ -14,6 +14,13 @@ export interface NodePayload {
   assetId?: number; wishlistId?: number; title?: string; targetName?: string; periodLabel?: string; plannedBudget?: number; expectedRecovery?: number
   status?: UpgradeNodeStatus; level?: number; sort?: number; label?: string; remark?: string
   anchorNodeId?: number; position?: 'BEFORE' | 'ALTERNATIVE' | 'AFTER'; nodeType?: UpgradeNodeType; alternativePurpose?: string; mainline?: boolean
+  relationType?: UpgradeHorizontalRelation; insertLinkId?: number
+}
+export interface PredecessorPayload {
+  predecessorNodeId: number
+  insert?: boolean
+  predecessorLinkId?: number
+  successorLinkId?: number
 }
 /** 新版锚点接口的原子写入结果；graph 可立即用于刷新局部画布。 */
 export interface CreateRouteNodeResult { nodeId: number; linkId?: number; graph?: UpgradeRouteGraph }
@@ -24,6 +31,8 @@ export const updateRoute = (id: number, payload: RoutePayload) => http.put<void>
 export const deleteRoute = (id: number) => http.delete<void>(`/upgrade-routes/${id}`)
 export const createRouteNode = (routeId: number, payload: NodePayload) => http.post<number | CreateRouteNodeResult>(`/upgrade-routes/${routeId}/nodes`, payload)
 export const updateRouteNode = (routeId: number, nodeId: number, payload: NodePayload) => http.put<void>(`/upgrade-routes/${routeId}/nodes/${nodeId}`, payload)
-export const deleteRouteNode = (routeId: number, nodeId: number) => http.delete<void>(`/upgrade-routes/${routeId}/nodes/${nodeId}`)
+export const updateRouteNodePredecessor = (routeId: number, nodeId: number, payload: PredecessorPayload) => http.put<void>(`/upgrade-routes/${routeId}/nodes/${nodeId}/predecessor`, payload)
+export const deleteRouteNode = (routeId: number, nodeId: number, reconnect = false) => http.delete<void>(`/upgrade-routes/${routeId}/nodes/${nodeId}`, reconnect ? { params: { reconnect: true } } : undefined)
 export const createRouteLink = (routeId: number, payload: { fromNodeId: number; toNodeId: number; remark?: string; relationType?: UpgradeRelationType }) => http.post<number>(`/upgrade-routes/${routeId}/links`, payload)
 export const deleteRouteLink = (routeId: number, linkId: number) => http.delete<void>(`/upgrade-routes/${routeId}/links/${linkId}`)
+export const updateRouteLinkRelation = (routeId: number, linkId: number, relationType: UpgradeHorizontalRelation) => http.put<void>(`/upgrade-routes/${routeId}/links/${linkId}/relation-type`, { relationType })

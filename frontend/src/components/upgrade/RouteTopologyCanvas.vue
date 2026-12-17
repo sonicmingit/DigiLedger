@@ -8,14 +8,14 @@
       </div>
       <div class="roadmap-controls">
         <div class="roadmap-legend">
-          <span><i class="line-main" />主线迭代</span>
-          <span><i class="line-dash" />同级备用 / 心愿规划</span>
+          <span><i class="line-main" />设备升级</span>
+          <span><i class="line-dash" />并行 / 备用 / 心愿</span>
         </div>
         <div class="zoom-hud" aria-label="画布缩放控制">
-          <button type="button" title="缩小" :disabled="zoomPercent <= 60" @click="stepZoom(-10)">−</button>
+          <button type="button" title="缩小" :disabled="zoomPercent <= 10" @click="stepZoom(-10)">−</button>
           <button type="button" class="pct mono" title="重置为 100%" @click="setZoom(100)">{{ zoomPercent }}%</button>
           <button type="button" title="放大" :disabled="zoomPercent >= 140" @click="stepZoom(10)">＋</button>
-          <button type="button" class="fit-btn" @click="fitToWidth">适应画布</button>
+          <button type="button" class="fit-btn" @click="fitToWidth(true)">适应画布</button>
         </div>
         <button v-if="selectedNodeId" type="button" class="roadmap-clear-btn" @click="$emit('select', undefined)">取消选中</button>
       </div>
@@ -33,7 +33,7 @@
     </div>
 
     <!-- 纵向暗核坐标栅格画布（向下自然延伸，横向按需滚动） -->
-    <div v-else ref="viewportRef" class="roadmap-viewport">
+    <div v-else ref="viewportRef" class="roadmap-viewport" @pointerdown="startPan" @pointermove="movePan" @pointerup="stopPan" @pointercancel="stopPan">
       <div class="roadmap-sizer" :style="sizerStyle">
         <div class="roadmap-zoom-layer" :style="zoomLayerStyle">
           <div class="roadmap-board" :style="{ width: `${layout.width}px`, height: `${layout.height}px` }">
@@ -73,7 +73,7 @@
               <template v-for="edge in layout.edges" :key="edge.id">
                 <template v-if="edge.type === 'SEQUENCE'">
                   <path
-                    :d="`M ${edge.fromX} ${edge.fromY} L ${edge.toX} ${edge.toY}`"
+                    :d="edgePath(edge)"
                     :stroke="edge.isPlanned ? 'rgba(183, 255, 60, 0.55)' : '#3d4736'"
                     :stroke-width="edge.isPlanned ? 2.2 : 4"
                     :stroke-dasharray="edge.isPlanned ? '6 5' : undefined"
@@ -81,7 +81,7 @@
                   />
                   <path
                     v-if="!edge.isPlanned"
-                    :d="`M ${edge.fromX} ${edge.fromY} L ${edge.toX} ${edge.toY}`"
+                    :d="edgePath(edge)"
                     stroke="#b7ff3c"
                     stroke-width="2.2"
                     fill="none"
@@ -92,7 +92,7 @@
                 </template>
                 <template v-else>
                   <path
-                    :d="`M ${edge.fromX} ${edge.fromY} L ${edge.toX} ${edge.toY}`"
+                    :d="edgePath(edge)"
                     stroke="#6a7562"
                     stroke-width="2"
                     stroke-dasharray="5 4"
@@ -120,7 +120,7 @@
               v-for="edge in layout.edges"
               :key="`chip-${edge.id}`"
               class="edge-telemetry-pill"
-              :class="{ wish: edge.isPlanned, alt: edge.type === 'ALTERNATIVE' }"
+              :class="{ wish: edge.isPlanned, alt: edge.type !== 'SEQUENCE' }"
               :style="{ left: `${edge.chipX}px`, top: `${edge.chipY}px` }"
             >
               <template v-if="edge.type === 'SEQUENCE'">
@@ -150,59 +150,33 @@
                 :style="{ height: `${item.height}px` }"
                 @click="$emit('select', item.node.nodeId)"
               >
-                <!-- 主线大号横排卡片 -->
-                <template v-if="item.isMainNode">
-                  <div class="main-node-plinth" :class="{ dark: isPlannedNode(item.node) }">
-                    <img
-                      :src="item.node.coverImageUrl || fallbackCoverSvg(item.generation, isPlannedNode(item.node))"
-                      :alt="nodeName(item.node)"
-                    />
+                <div class="main-node-plinth" :class="{ dark: isPlannedNode(item.node) }">
+                  <img
+                    :src="item.node.coverImageUrl || fallbackCoverSvg(item.generation, isPlannedNode(item.node))"
+                    :alt="nodeName(item.node)"
+                  />
+                </div>
+                <div class="main-node-body">
+                  <div class="node-card-top">
+                    <span class="node-badge" :class="badgeClass(item.node)">
+                      {{ nodeStatusLabel(item.node) }}
+                    </span>
+                    <span class="node-role-code mono">{{ roleCode(item.node) }}</span>
                   </div>
-                  <div class="main-node-body">
-                    <div class="node-card-top">
-                      <span class="node-badge" :class="badgeClass(item.node)">
-                        {{ item.node.assetId && item.node.assetId === mainAssetId ? '★ 当前主力' : nodeStatusLabel(item.node) }}
-                      </span>
-                      <span class="node-role-code mono">{{ roleCode(item.node) }}</span>
-                    </div>
-                    <div class="node-title" :title="nodeName(item.node)">{{ nodeName(item.node) }}</div>
-                    <div class="node-meta-line">
-                      <span>{{ item.node.brandName || item.node.model || '未填写品牌 / 型号' }}</span>
-                      <span class="mono">{{ formatYearMonth(item.node.purchaseDate || item.node.periodLabel) }}</span>
-                    </div>
-                    <div class="node-price-row">
-                      <strong class="node-price mono">{{ formatMoney(nodePrimaryAmount(item.node)) }}</strong>
-                      <div class="node-right-tags">
-                        <span class="node-use">{{ formatCompactDuration(item.node.useDays) }}</span>
-                        <span v-if="hasMainSale(item.node)" class="sold-pill mono">售 {{ formatMoney(item.node.mainSaleNetIncome ?? item.node.salePrice) }}</span>
-                        <span v-else-if="isPlannedNode(item.node)" class="wish-hint">不计实支</span>
-                      </div>
+                  <div class="node-title" :title="nodeName(item.node)">{{ nodeName(item.node) }}</div>
+                  <div class="node-meta-line">
+                    <span>{{ item.node.brandName || item.node.model || '未填写品牌 / 型号' }}</span>
+                    <span class="mono">{{ formatYearMonth(item.node.purchaseDate || item.node.periodLabel) }}</span>
+                  </div>
+                  <div class="node-price-row">
+                    <strong class="node-price mono">{{ formatMoney(nodePrimaryAmount(item.node)) }}</strong>
+                    <div class="node-right-tags">
+                      <span class="node-use">{{ formatCompactDuration(item.node.useDays) }}</span>
+                      <span v-if="hasMainSale(item.node)" class="sold-pill mono">售 {{ formatMoney(item.node.mainSaleNetIncome ?? item.node.salePrice) }}</span>
+                      <span v-else-if="isPlannedNode(item.node)" class="wish-hint">不计实支</span>
                     </div>
                   </div>
-                </template>
-
-                <!-- 右侧同级备用横排卡片 -->
-                <template v-else>
-                  <div class="alt-node-plinth">
-                    <img
-                      :src="item.node.coverImageUrl || fallbackCoverSvg(item.generation, isPlannedNode(item.node))"
-                      :alt="nodeName(item.node)"
-                    />
-                  </div>
-                  <div class="alt-node-body">
-                    <div class="node-card-top">
-                      <span class="node-badge muted">同级备用</span>
-                      <span class="alt-state" :class="{ live: item.node.assetStatus === '使用中', sold: isSoldNode(item.node) }">
-                        {{ nodeStatusLabel(item.node) }}
-                      </span>
-                    </div>
-                    <div class="node-title compact" :title="nodeName(item.node)">{{ nodeName(item.node) }}</div>
-                    <div class="node-price-row compact">
-                      <strong class="node-price compact mono">{{ formatMoney(nodePrimaryAmount(item.node)) }}</strong>
-                      <span class="node-use mono">{{ formatYearMonth(item.node.purchaseDate || item.node.periodLabel) }}</span>
-                    </div>
-                  </div>
-                </template>
+                </div>
               </button>
             </div>
           </div>
@@ -229,12 +203,14 @@ import {
   nodeName,
   nodePrimaryAmount,
   nodeStatusLabel,
+  type PositionedEdge,
   type PositionedNode
 } from '@/utils/upgradeRoute'
 
 const props = defineProps<{
   nodes: UpgradeGraphNode[]
   links: UpgradeGraphLink[]
+  allNodes?: UpgradeGraphNode[]
   selectedNodeId?: number
   mainAssetId?: number | null
   isFiltered?: boolean
@@ -251,7 +227,7 @@ const zoomPercent = ref(100)
 const userLockedZoom = ref(false)
 let observer: ResizeObserver | undefined
 
-const layout = computed(() => computeTopologyLayout(props.nodes, props.links, props.mainAssetId))
+const layout = computed(() => computeTopologyLayout(props.nodes, props.links, props.mainAssetId, props.allNodes))
 const scale = computed(() => zoomPercent.value / 100)
 
 const sizerStyle = computed(() => ({
@@ -264,33 +240,48 @@ const zoomLayerStyle = computed(() => ({
   transform: `scale(${scale.value})`
 }))
 
+let pan: { x: number; y: number; left: number; top: number } | undefined
+function startPan(event: PointerEvent) {
+  if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
+  const el = viewportRef.value
+  if (!el) return
+  pan = { x: event.clientX, y: event.clientY, left: el.scrollLeft, top: el.scrollTop }
+  el.setPointerCapture(event.pointerId)
+}
+function movePan(event: PointerEvent) {
+  const el = viewportRef.value
+  if (!pan || !el) return
+  el.scrollLeft = pan.left - (event.clientX - pan.x)
+  el.scrollTop = pan.top - (event.clientY - pan.y)
+}
+function stopPan() { pan = undefined }
+
+function edgePath(edge: PositionedEdge): string {
+  if (edge.type !== 'SEQUENCE' || edge.fromX === edge.toX) return `M ${edge.fromX} ${edge.fromY} L ${edge.toX} ${edge.toY}`
+  const middle = (edge.fromY + edge.toY) / 2
+  return `M ${edge.fromX} ${edge.fromY} V ${middle} H ${edge.toX} V ${edge.toY}`
+}
+
 function setZoom(val: number) {
   userLockedZoom.value = true
-  zoomPercent.value = Math.min(140, Math.max(60, Math.round(val)))
+  zoomPercent.value = Math.min(140, Math.max(10, Math.round(val)))
 }
 
 function stepZoom(delta: number) {
   setZoom(zoomPercent.value + delta)
 }
 
-/**
- * 纵向布局下按“水平宽度”自适应：
- * 若当前宽度已能完整展示，则保持 100% 大字体；仅当存在多个同级备用超宽时适度缩放到清晰可读比例。
- */
-function fitToWidth() {
-  userLockedZoom.value = false
+/** 自动缩放优先保持可读性，手动适应画布时尽量显示所有设备列。 */
+function fitToWidth(showAllLanes = false) {
   const el = viewportRef.value
-  if (!el || layout.value.width <= 0) {
-    zoomPercent.value = 100
-    return
+  if (!el || el.clientWidth < 24) return
+  const available = el.clientWidth - 24
+  const fit = Math.floor((available / layout.value.width) * 100)
+  zoomPercent.value = Math.min(100, Math.max(showAllLanes ? 1 : 76, fit))
+  if (showAllLanes) {
+    userLockedZoom.value = true
+    el.scrollLeft = 0
   }
-  const available = Math.max(360, el.clientWidth - 24)
-  if (layout.value.width <= available) {
-    zoomPercent.value = 100
-    return
-  }
-  const rawPct = Math.floor((available / layout.value.width) * 100)
-  zoomPercent.value = Math.min(100, Math.max(76, rawPct))
 }
 
 function nodeClassList(item: PositionedNode) {
@@ -299,7 +290,6 @@ function nodeClassList(item: PositionedNode) {
     selected: props.selectedNodeId === n.nodeId,
     mainProduct: Boolean(props.mainAssetId && n.assetId === props.mainAssetId),
     planned: isPlannedNode(n),
-    alt: !item.isMainNode,
     warning: Boolean(n.dataWarnings?.length)
   }
 }
@@ -314,9 +304,8 @@ function badgeClass(node: UpgradeGraphNode): string {
 }
 
 function roleCode(node: UpgradeGraphNode): string {
-  if (isPlannedNode(node)) return 'PLAN'
-  if (props.mainAssetId && node.assetId === props.mainAssetId) return 'ACTIVE'
-  return node.mainline ? 'MAIN' : 'ALT'
+  if (props.mainAssetId && node.assetId === props.mainAssetId) return '★ 当前主物品'
+  return node.laneOrder != null ? `第 ${node.laneOrder + 1} 列` : ''
 }
 
 watch(
@@ -488,9 +477,11 @@ onBeforeUnmount(() => {
   background-size: 28px 28px;
   padding: 12px;
   overflow-x: auto;
-  overflow-y: visible;
+  overflow-y: auto;
+  max-height: 78vh;
+  cursor: grab;
 }
-.roadmap-sizer { position: relative; }
+.roadmap-sizer { position: relative; overflow: hidden; }
 .roadmap-zoom-layer {
   transform-origin: top left;
   transition: transform .18s ease;
@@ -589,12 +580,6 @@ onBeforeUnmount(() => {
 .roadmap-node-card:hover { transform: translateY(-2px); border-color: #6a7562; }
 .roadmap-node-card.mainProduct { border-color: rgba(183, 255, 60, .75); }
 .roadmap-node-card.planned { border: 1.5px dashed rgba(183, 255, 60, .65); background: #141911; }
-.roadmap-node-card.alt {
-  border: 1.5px dashed #4a5343;
-  background: #161914;
-  padding: 11px 12px;
-  gap: 12px;
-}
 .roadmap-node-card.warning { border-color: var(--dl-warning); }
 .roadmap-node-card.selected {
   border: 2px solid var(--dl-lime);
@@ -656,7 +641,6 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.node-title.compact { font-size: 14px; }
 
 .node-meta-line {
   display: flex;
@@ -676,9 +660,7 @@ onBeforeUnmount(() => {
   padding-top: 8px;
   border-top: 1px solid #292f25;
 }
-.node-price-row.compact { padding-top: 6px; margin-top: auto; }
 .node-price { font-size: 16px; font-weight: 800; color: #fff; }
-.node-price.compact { font-size: 14.5px; }
 .roadmap-node-card.selected .node-price { color: var(--dl-lime); }
 
 .node-right-tags { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -694,25 +676,4 @@ onBeforeUnmount(() => {
 }
 .wish-hint { font-size: 11px; color: #9ab85d; }
 
-/* 同级备用横卡 */
-.alt-node-plinth {
-  width: 82px;
-  height: 82px;
-  border-radius: 12px;
-  overflow: hidden;
-  background: #f5f6f3;
-  flex: none;
-}
-.alt-node-plinth img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.alt-node-body {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.alt-state { font-size: 11px; color: #9ea598; font-weight: 700; }
-.alt-state.live { color: var(--dl-lime); }
-.alt-state.sold { color: #5ce69d; }
 </style>

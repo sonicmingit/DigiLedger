@@ -32,6 +32,14 @@
         LIMIT 1
     </select>
 
+    <select id="findByIdForUpdate" resultMap="routeResultMap" useCache="false" flushCache="true">
+        SELECT id, name, root_asset_id, main_asset_id, remark, plan_year, annual_budget,
+               route_type, status, is_deleted, created_at, updated_at
+        FROM equip_upgrade_route
+        WHERE id = #{id} AND is_deleted = 0
+        FOR UPDATE
+    </select>
+
     <insert id="insert" parameterType="com.digiledger.backend.model.entity.EquipUpgradeRoute" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO equip_upgrade_route (name, root_asset_id, main_asset_id, remark, plan_year, annual_budget, route_type, status)
         VALUES (#{name}, #{rootAssetId}, #{mainAssetId}, #{remark}, #{planYear}, #{annualBudget}, #{routeType}, #{status})

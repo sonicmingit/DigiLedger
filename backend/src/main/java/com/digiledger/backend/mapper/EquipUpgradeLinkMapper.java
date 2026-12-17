@@ -11,18 +11,14 @@ public interface EquipUpgradeLinkMapper {
 
     List<EquipUpgradeLink> findByRouteId(@Param("routeId") Long routeId);
 
-    EquipUpgradeLink findById(@Param("id") Long id);
-
     int insert(EquipUpgradeLink link);
 
     int softDelete(@Param("id") Long id);
 
-    int softDeleteByNodeId(@Param("nodeId") Long nodeId);
 
     int softDeleteByRoute(@Param("routeId") Long routeId);
 
-    /** 将原指向锚点的前后代关系改接至新插入的节点。 */
-    int retargetSequenceLinks(@Param("routeId") Long routeId,
-                              @Param("oldToNodeId") Long oldToNodeId,
-                              @Param("newToNodeId") Long newToNodeId);
+    /** 原地更新横向关系的类型。 */
+    int updateRelationType(@Param("routeId") Long routeId, @Param("id") Long id,
+                           @Param("relationType") String relationType);
 }

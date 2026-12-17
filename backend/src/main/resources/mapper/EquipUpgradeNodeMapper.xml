@@ -12,6 +12,8 @@
         <result column="is_mainline" property="mainline" />
         <result column="level" property="level" />
         <result column="sort" property="sort" />
+        <result column="lane_id" property="laneId" />
+        <result column="lane_order" property="laneOrder" />
         <result column="label" property="label" />
         <result column="alternative_purpose" property="alternativePurpose" />
         <result column="remark" property="remark" />
@@ -26,22 +28,21 @@
         <result column="updated_at" property="updatedAt" />
     </resultMap>
 
+    <sql id="nodeColumns">
+        id, route_id, asset_id, wishlist_id, node_type, is_mainline, level, sort, lane_id, lane_order,
+        label, alternative_purpose, remark, title, target_name, period_label, planned_budget,
+        expected_recovery, status, is_deleted, created_at, updated_at
+    </sql>
+
     <select id="findByRouteId" parameterType="long" resultMap="nodeResultMap">
-        SELECT *
+        SELECT <include refid="nodeColumns"/>
         FROM equip_upgrade_node
         WHERE route_id = #{routeId} AND is_deleted = 0
         ORDER BY level ASC, sort ASC, id ASC
     </select>
 
-    <select id="findById" parameterType="long" resultMap="nodeResultMap">
-        SELECT *
-        FROM equip_upgrade_node
-        WHERE id = #{id} AND is_deleted = 0
-        LIMIT 1
-    </select>
-
     <select id="findActiveByRouteAndAsset" resultMap="nodeResultMap">
-        SELECT *
+        SELECT <include refid="nodeColumns"/>
         FROM equip_upgrade_node
         WHERE route_id = #{routeId} AND asset_id = #{assetId} AND is_deleted = 0
         LIMIT 1
@@ -56,7 +57,7 @@
 
     <update id="update" parameterType="com.digiledger.backend.model.entity.EquipUpgradeNode">
         UPDATE equip_upgrade_node
-        SET asset_id = #{assetId}, wishlist_id = #{wishlistId}, node_type = #{nodeType}, is_mainline = #{mainline}, level = #{level}, sort = #{sort}, label = #{label},
+        SET asset_id = #{assetId}, wishlist_id = #{wishlistId}, node_type = #{nodeType}, is_mainline = #{mainline}, label = #{label},
             alternative_purpose = #{alternativePurpose}, remark = #{remark},
             title = #{title}, target_name = #{targetName}, period_label = #{periodLabel},
             planned_budget = #{plannedBudget}, expected_recovery = #{expectedRecovery}, status = #{status},
@@ -85,36 +86,28 @@
         WHERE asset_id = #{assetId}
     </update>
 
-    <update id="increaseLevelFrom">
-        UPDATE equip_upgrade_node
-        SET level = level + 1,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE route_id = #{routeId} AND level <![CDATA[ >= ]]> #{level} AND is_deleted = 0
-    </update>
+    <select id="findActiveRouteIdsByWishlist" resultType="long">
+        SELECT DISTINCT route_id
+        FROM equip_upgrade_node
+        WHERE wishlist_id = #{wishlistId} AND is_deleted = 0
+        ORDER BY route_id
+    </select>
+
+    <select id="findWishlistNodeIdsForUpdate" resultType="long" useCache="false" flushCache="true">
+        SELECT id FROM equip_upgrade_node
+        WHERE route_id = #{routeId} AND wishlist_id = #{wishlistId} AND is_deleted = 0
+        FOR UPDATE
+    </select>
 
     <update id="bindWishlistNodesToAsset">
         UPDATE equip_upgrade_node
         SET asset_id = #{assetId}, wishlist_id = NULL, node_type = 'ASSET', updated_at = CURRENT_TIMESTAMP
-        WHERE wishlist_id = #{wishlistId} AND is_deleted = 0
+        WHERE route_id = #{routeId} AND wishlist_id = #{wishlistId} AND is_deleted = 0
     </update>
 
     <update id="updateLayout">
-        UPDATE equip_upgrade_node SET level = #{level}, sort = #{sort}, updated_at = CURRENT_TIMESTAMP
-        WHERE id = #{id} AND is_deleted = 0
-    </update>
-
-    <update id="setMainlineAtLevelExcept">
-        UPDATE equip_upgrade_node SET is_mainline = 0, updated_at = CURRENT_TIMESTAMP
-        WHERE route_id = #{routeId} AND level = #{level} AND id != #{nodeId} AND is_deleted = 0
-    </update>
-
-    <update id="updateMainline">
-        UPDATE equip_upgrade_node SET is_mainline = #{mainline}, updated_at = CURRENT_TIMESTAMP
-        WHERE id = #{id} AND is_deleted = 0
-    </update>
-
-    <update id="softDeleteSequenceLinksByRoute">
-        UPDATE equip_upgrade_link SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP
-        WHERE route_id = #{routeId} AND relation_type = 'SEQUENCE' AND is_deleted = 0
+        UPDATE equip_upgrade_node
+        SET level = #{level}, sort = #{sort}, lane_id = #{laneId}, lane_order = #{laneOrder}
+        WHERE route_id = #{routeId} AND id = #{id} AND is_deleted = 0
     </update>
 </mapper>

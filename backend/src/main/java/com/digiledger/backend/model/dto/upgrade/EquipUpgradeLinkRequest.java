@@ -18,7 +18,7 @@ public class EquipUpgradeLinkRequest {
     @Size(max = 2000, message = "备注长度需在2000字以内")
     private String remark;
 
-    @Pattern(regexp = "SEQUENCE|ALTERNATIVE", message = "关系类型仅支持 SEQUENCE 或 ALTERNATIVE")
+    @Pattern(regexp = "SEQUENCE|PARALLEL|ALTERNATIVE", message = "关系类型仅支持 SEQUENCE、PARALLEL 或 ALTERNATIVE")
     private String relationType = "SEQUENCE";
 
     public Long getFromNodeId() {

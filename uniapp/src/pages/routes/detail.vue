@@ -79,7 +79,7 @@
 
       <view v-if="viewMode === 'outline'" class="outline-view">
         <view
-          v-for="(generation, index) in generations"
+          v-for="generation in generations"
           :key="generation.level"
           class="outline-generation"
         >
@@ -97,7 +97,7 @@
                 :key="node.nodeId"
                 class="outline-node"
                 :class="{
-                  main: node.mainline,
+                  main: isCurrentMain(node),
                   clickable: Boolean(node.assetId),
                   planned: node.nodeType !== 'ASSET',
                 }"
@@ -127,7 +127,7 @@
                 <view class="compact-copy">
                   <view class="compact-title-row">
                     <text class="compact-name">{{ nodeName(node) }}</text>
-                    <text v-if="node.mainline" class="main-badge">主线</text>
+                    <text v-if="isCurrentMain(node)" class="main-badge">当前主物品</text>
                     <text
                       v-else-if="node.nodeType !== 'ASSET'"
                       class="type-badge"
@@ -135,10 +135,15 @@
                     >
                   </view>
                   <view class="compact-meta">
-                    <text>{{ node.purchaseDate || "日期未记录" }}</text>
+                    <text>{{ [node.assetStatus, node.purchaseDate || "日期未记录"].filter(Boolean).join(" · ") }}</text>
                     <text v-if="nodeAmount(node)">{{
                       money(nodeAmount(node))
                     }}</text>
+                  </view>
+                  <text v-if="laneLabel(node)" class="node-lane">{{ laneLabel(node) }}</text>
+                  <view v-for="step in upgradeSteps.get(node.nodeId)" :key="step.id" class="node-step">
+                    <text>前代 {{ step.previous }}</text>
+                    <text v-if="step.metrics">{{ step.metrics }}</text>
                   </view>
                 </view>
                 <view
@@ -148,23 +153,13 @@
                 />
               </view>
             </view>
-            <text
-              v-if="index < generations.length - 1"
-              class="step-note"
-              >{{
-                stepText(
-                  generation.nodes,
-                  generations[index + 1].nodes,
-                )
-              }}</text
-            >
           </view>
         </view>
       </view>
 
       <view v-else class="cards-view">
         <view
-          v-for="(generation, index) in generations"
+          v-for="generation in generations"
           :key="generation.level"
           class="cards-generation"
         >
@@ -178,7 +173,7 @@
               :key="node.nodeId"
               class="node-tile"
               :class="{
-                main: node.mainline,
+                main: isCurrentMain(node),
                 clickable: Boolean(node.assetId),
                 planned: node.nodeType !== 'ASSET',
               }"
@@ -214,17 +209,19 @@
                   />
                 </view>
                 <text class="tile-date">{{
-                  node.purchaseDate || nodeTypeLabel(node.nodeType)
+                  [node.assetStatus, node.purchaseDate].filter(Boolean).join(" · ") || nodeTypeLabel(node.nodeType)
                 }}</text>
                 <text v-if="nodeAmount(node)" class="tile-price">{{
                   money(nodeAmount(node))
                 }}</text>
+                <text v-if="laneLabel(node)" class="node-lane">{{ laneLabel(node) }}</text>
+                <view v-for="step in upgradeSteps.get(node.nodeId)" :key="step.id" class="node-step">
+                  <text>前代 {{ step.previous }}</text>
+                  <text v-if="step.metrics">{{ step.metrics }}</text>
+                </view>
               </view>
             </view>
           </view>
-          <text v-if="index < generations.length - 1" class="cards-step">{{
-            stepText(generation.nodes, generations[index + 1].nodes)
-          }}</text>
         </view>
       </view>
       <view v-if="graph.warnings?.length" class="warnings card">
@@ -253,8 +250,7 @@ const id = ref(0),
   viewMode = ref<"outline" | "cards">("outline");
 
 /**
- * H5 采用倒序纵向代际：最新一代在顶部，同代备用物品横向滑动。
- * 这能在窄屏保留路线结构，同时避免桌面图谱的横向缩放和拖拽负担。
+ * 窄屏按代倒序排列，同代按设备列排序，卡片展示各自直接前代。
  */
 const generations = computed(() => {
     const grouped = new Map<number, UpgradeNode[]>();
@@ -268,8 +264,8 @@ const generations = computed(() => {
         level,
         nodes: nodes.sort(
           (a, b) =>
-            Number(b.mainline || false) - Number(a.mainline || false) ||
-            Number(a.sort || 0) - Number(b.sort || 0),
+            (a.laneOrder ?? a.sort ?? 0) - (b.laneOrder ?? b.sort ?? 0) ||
+            a.nodeId - b.nodeId,
         ),
       }));
   }),
@@ -293,29 +289,34 @@ const money = (value?: number) =>
   nodeTypeLabel = (type?: UpgradeNode["nodeType"]) =>
     type === "WISHLIST" ? "心愿" : type === "PLANNED" ? "计划" : "物品";
 
-function stepText(current: UpgradeNode[], next: UpgradeNode[]) {
-  const currentIds = new Set(current.map((node) => node.nodeId));
-  const nextIds = new Set(next.map((node) => node.nodeId));
-  const link = graph.value?.links.find(
-    (item) =>
-      item.relationType !== "ALTERNATIVE" &&
-      ((currentIds.has(item.toNodeId) && nextIds.has(item.fromNodeId)) ||
-        (currentIds.has(item.fromNodeId) && nextIds.has(item.toNodeId))),
-  );
-  if (!link) return "上一代";
-  const details = [
-    link.purchaseGapDays != null
-      ? `间隔 ${Math.abs(link.purchaseGapDays)} 天`
-      : "",
-    link.purchasePriceDelta != null
-      ? `价差 ${money(link.purchasePriceDelta)}`
-      : "",
-    link.replacementNetOutflow != null
-      ? `补款 ${money(link.replacementNetOutflow)}`
-      : "",
-  ].filter(Boolean);
-  return details.join(" · ") || "上一代";
-}
+const laneCount = computed(() => new Set(graph.value?.nodes.flatMap((node) =>
+  node.laneId == null ? [] : [node.laneId],
+)).size);
+const laneLabel = (node: UpgradeNode) =>
+  laneCount.value > 1 && node.laneOrder != null ? `第 ${node.laneOrder + 1} 列` : "";
+const isCurrentMain = (node: UpgradeNode) =>
+  node.assetId != null && node.assetId === graph.value?.route?.mainAssetId;
+
+const upgradeSteps = computed(() => {
+  const steps = new Map<number, { id: number; previous: string; metrics: string }[]>();
+  const nodes = new Map(graph.value?.nodes.map((node) => [node.nodeId, node]));
+  for (const link of graph.value?.links || []) {
+    if ((link.relationType ?? "SEQUENCE") !== "SEQUENCE") continue;
+    const previous = nodes.get(link.fromNodeId);
+    if (!previous || !nodes.has(link.toNodeId)) continue;
+    const gap = link.purchaseGapDays;
+    const metrics = [
+      gap == null ? "" : gap < 0 ? "购买日期早于前代" : `间隔 ${gap} 天`,
+      link.purchasePriceDelta != null ? `价差 ${money(link.purchasePriceDelta)}` : "",
+      link.replacementNetOutflow != null ? `补款 ${money(link.replacementNetOutflow)}` :
+        link.calculationStatus === "WAITING_FOR_SALE" ? "出售后计算补款" : "",
+    ].filter(Boolean).join(" · ");
+    const incoming = steps.get(link.toNodeId) ?? [];
+    incoming.push({ id: link.linkId, previous: nodeName(previous), metrics });
+    steps.set(link.toNodeId, incoming);
+  }
+  return steps;
+});
 function openNode(node: UpgradeNode) {
   if (!node.assetId) return;
   uni.navigateTo({ url: `/pages/assets/detail?id=${node.assetId}` });
@@ -702,15 +703,22 @@ onLoad((query) => {
   border-right: 1.5px solid var(--color-muted);
   transform: translateY(-50%) rotate(45deg);
 }
-.step-note,
-.cards-step {
-  display: inline-block;
+.node-lane,
+.node-step {
+  display: block;
   margin-top: var(--space-xs);
-  padding: var(--space-2xs) var(--space-xs);
-  border-radius: var(--radius-pill);
-  background: var(--color-accent-soft);
   color: var(--color-ink-2);
-  font-size: 9px;
+  font-size: var(--text-xs);
+}
+.node-step {
+  padding-inline-start: var(--space-2xs);
+  border-inline-start: 2px solid var(--color-accent-deep);
+}
+.node-step text {
+  display: block;
+}
+.node-step text + text {
+  color: var(--color-muted);
 }
 .cards-generation {
   margin-top: var(--space-lg);
@@ -778,9 +786,6 @@ onLoad((query) => {
 .tile-price {
   font-size: var(--text-xs);
   font-weight: 700;
-}
-.cards-step {
-  margin: var(--space-xs) 0 0;
 }
 .warnings {
   margin-top: var(--space-sm);

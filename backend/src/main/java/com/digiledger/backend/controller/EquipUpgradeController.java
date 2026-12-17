@@ -6,6 +6,8 @@ import com.digiledger.backend.model.dto.upgrade.EquipUpgradeNodeRequest;
 import com.digiledger.backend.model.dto.upgrade.EquipUpgradeRouteDTO;
 import com.digiledger.backend.model.dto.upgrade.EquipUpgradeRouteRequest;
 import com.digiledger.backend.model.dto.upgrade.UpgradeRouteGraphDTO;
+import com.digiledger.backend.model.dto.upgrade.UpgradePredecessorRequest;
+import com.digiledger.backend.model.dto.upgrade.UpgradeRelationTypeRequest;
 import com.digiledger.backend.service.EquipUpgradeService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -89,12 +91,22 @@ public class EquipUpgradeController {
     }
 
     /**
-     * 删除节点及关联关系。
+     * 删除节点及关联关系，可选重连唯一的前后两代。
      */
     @DeleteMapping("/{routeId}/nodes/{nodeId}")
     public ApiResponse<Void> deleteNode(@PathVariable("routeId") @NotNull @Min(1) Long routeId,
-                                        @PathVariable("nodeId") @NotNull @Min(1) Long nodeId) {
-        equipUpgradeService.deleteNode(routeId, nodeId);
+                                        @PathVariable("nodeId") @NotNull @Min(1) Long nodeId,
+                                        @RequestParam(name = "reconnect", defaultValue = "false") boolean reconnect) {
+        equipUpgradeService.deleteNode(routeId, nodeId, reconnect);
+        return ApiResponse.success();
+    }
+
+    /** 改接已有节点的前代，或把节点及同列后继插入目标升级链。 */
+    @PutMapping("/{routeId}/nodes/{nodeId}/predecessor")
+    public ApiResponse<Void> changePredecessor(@PathVariable("routeId") @Min(1) Long routeId,
+                                               @PathVariable("nodeId") @Min(1) Long nodeId,
+                                               @RequestBody @Valid UpgradePredecessorRequest request) {
+        equipUpgradeService.changePredecessor(routeId, nodeId, request);
         return ApiResponse.success();
     }
 
@@ -105,6 +117,15 @@ public class EquipUpgradeController {
     public ApiResponse<Long> addLink(@PathVariable("routeId") @NotNull @Min(1) Long routeId,
                                      @RequestBody @Valid EquipUpgradeLinkRequest request) {
         return ApiResponse.success(equipUpgradeService.addLink(routeId, request));
+    }
+
+    /** 修改同级关系类型并保留原有关系 ID。 */
+    @PutMapping("/{routeId}/links/{linkId}/relation-type")
+    public ApiResponse<Void> changeRelationType(@PathVariable("routeId") @Min(1) Long routeId,
+                                               @PathVariable("linkId") @Min(1) Long linkId,
+                                               @RequestBody @Valid UpgradeRelationTypeRequest request) {
+        equipUpgradeService.changeRelationType(routeId, linkId, request);
+        return ApiResponse.success();
     }
 
     /**

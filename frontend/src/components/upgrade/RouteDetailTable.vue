@@ -15,7 +15,7 @@
             <th>主商品金额</th>
             <th>使用时长</th>
             <th>出售净收入</th>
-            <th>与上级间隔</th>
+            <th>与前代间隔</th>
             <th>购买价差</th>
             <th>实际升级补款</th>
           </tr>
@@ -48,7 +48,7 @@
                 <div class="tbl-product-copy">
                   <strong>{{ nodeName(node) }}</strong>
                   <span :class="{ main: Boolean(mainAssetId && node.assetId === mainAssetId), sold: isSoldNode(node) }">
-                    {{ mainAssetId && node.assetId === mainAssetId ? '★ 当前主物品' : nodeStatusLabel(node) }}
+                    {{ nodeStatusLabel(node) }}{{ mainAssetId && node.assetId === mainAssetId ? ' · ★ 当前主物品' : '' }}
                     <template v-if="node.dataWarnings?.length"> · ⚠ 数据待补</template>
                   </span>
                 </div>
@@ -69,7 +69,7 @@
               <span v-if="incomingOutflow(node)" class="outflow-pill mono" :class="{ muted: incomingOutflow(node) === '出售后计算' }">
                 {{ incomingOutflow(node) }}
               </span>
-              <span v-else class="subtle">{{ !node.mainline && !isPlannedNode(node) ? '仅计入总额' : '—' }}</span>
+              <span v-else class="subtle">—</span>
             </td>
           </tr>
         </tbody>
@@ -102,6 +102,7 @@ import {
 
 const props = defineProps<{
   nodes: UpgradeGraphNode[]
+  allNodes?: UpgradeGraphNode[]
   links: UpgradeGraphLink[]
   selectedNodeId?: number
   mainAssetId?: number | null
@@ -113,14 +114,22 @@ const sortedNodes = computed(() =>
   props.nodes.slice().sort((a, b) => {
     const genDiff = nodeGeneration(b) - nodeGeneration(a)
     if (genDiff !== 0) return genDiff
-    const mainDiff = (b.mainline ? 1 : 0) - (a.mainline ? 1 : 0)
+    const mainDiff = (a.laneOrder ?? 0) - (b.laneOrder ?? 0)
     if (mainDiff !== 0) return mainDiff
     return Number(a.sort || 0) - Number(b.sort || 0)
   })
 )
 
-function incomingLink(node: UpgradeGraphNode): UpgradeGraphLink | undefined {
-  return props.links.find(l => l.toNodeId === node.nodeId)
+function incomingLinks(node: UpgradeGraphNode): UpgradeGraphLink[] {
+  return props.links.filter(l => l.toNodeId === node.nodeId && relationTypeOf(l) === 'SEQUENCE')
+}
+function incomingLink(node: UpgradeGraphNode): UpgradeGraphLink | undefined { return incomingLinks(node)[0] }
+function edgeValues(node: UpgradeGraphNode, fn: (link: UpgradeGraphLink) => string): string {
+  const links = incomingLinks(node)
+  return links.map(l => {
+    const predecessor = (props.allNodes ?? props.nodes).find(n => n.nodeId === l.fromNodeId)
+    return `${predecessor ? nodeName(predecessor) : `节点 #${l.fromNodeId}`}：${fn(l)}`
+  }).join('；')
 }
 
 function genPillClass(node: UpgradeGraphNode): string {
@@ -130,30 +139,22 @@ function genPillClass(node: UpgradeGraphNode): string {
 }
 
 function relationText(node: UpgradeGraphNode): string {
-  if (isPlannedNode(node)) return '未来规划'
-  const link = incomingLink(node)
-  if (!link) return node.mainline ? '起点物品' : '同级备用'
-  return relationTypeOf(link) === 'ALTERNATIVE' || !node.mainline ? '同级备用' : '主线前后代'
+  const labels = new Set(props.links.filter(l => l.toNodeId === node.nodeId || l.fromNodeId === node.nodeId).map(l => relationTypeOf(l) === 'SEQUENCE' ? '设备升级' : relationTypeOf(l) === 'PARALLEL' ? '并行使用' : '备用／对比'))
+  return [...labels].join(' · ') || '独立记录'
 }
 
 function relationPillClass(node: UpgradeGraphNode): string {
   if (isPlannedNode(node)) return 'soft-lime'
   const text = relationText(node)
-  if (text === '主线前后代') return 'dark'
+  if (text.includes('设备升级')) return 'dark'
   return 'muted'
 }
 
 function incomingGap(node: UpgradeGraphNode): string {
-  const link = incomingLink(node)
-  if (!link) return '—'
-  if (relationTypeOf(link) === 'ALTERNATIVE') return '同级并行'
-  return gapLabel(link)
+  return edgeValues(node, gapLabel) || '—'
 }
-
 function incomingDelta(node: UpgradeGraphNode): string {
-  const link = incomingLink(node)
-  if (!link || link.purchasePriceDelta === null || link.purchasePriceDelta === undefined) return '—'
-  return formatSignedMoney(link.purchasePriceDelta)
+  return edgeValues(node, l => formatSignedMoney(l.purchasePriceDelta)) || '—'
 }
 
 function deltaToneClass(node: UpgradeGraphNode): string {
@@ -163,9 +164,7 @@ function deltaToneClass(node: UpgradeGraphNode): string {
 }
 
 function incomingOutflow(node: UpgradeGraphNode): string {
-  const link = incomingLink(node)
-  if (!link || relationTypeOf(link) === 'ALTERNATIVE') return ''
-  return netOutflowLabel(link)
+  return edgeValues(node, netOutflowLabel)
 }
 </script>
 
