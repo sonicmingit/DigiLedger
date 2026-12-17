@@ -185,7 +185,6 @@
             :main-asset-id="currentRoute?.mainAssetId"
             :is-filtered="hasActiveFilters"
             @select="selectNode"
-            @quick-add="openAddNode"
             @add-first="openAddNode(undefined, 'AFTER')"
             @reset-filters="resetDetailFilters"
           />

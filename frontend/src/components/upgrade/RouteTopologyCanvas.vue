@@ -204,13 +204,6 @@
                   </div>
                 </template>
               </button>
-
-              <!-- 选中节点快捷挂载栏（右上/右下悬浮停靠，不遮挡纵向主线与差值胶囊） -->
-              <div v-if="selectedNodeId === item.node.nodeId" class="node-quick-dock" @click.stop>
-                <button type="button" @click="$emit('quick-add', item.node, 'BEFORE')">＋上级</button>
-                <button type="button" class="secondary" @click="$emit('quick-add', item.node, 'ALTERNATIVE')">＋同级</button>
-                <button type="button" @click="$emit('quick-add', item.node, 'AFTER')">＋下级</button>
-              </div>
             </div>
           </div>
         </div>
@@ -236,7 +229,6 @@ import {
   nodeName,
   nodePrimaryAmount,
   nodeStatusLabel,
-  type NodePosition,
   type PositionedNode
 } from '@/utils/upgradeRoute'
 
@@ -250,7 +242,6 @@ const props = defineProps<{
 
 defineEmits<{
   select: [nodeId: number | undefined]
-  'quick-add': [node: UpgradeGraphNode, pos: NodePosition]
   'add-first': []
   'reset-filters': []
 }>()
@@ -724,34 +715,4 @@ onBeforeUnmount(() => {
 .alt-state { font-size: 11px; color: #9ea598; font-weight: 700; }
 .alt-state.live { color: var(--dl-lime); }
 .alt-state.sold { color: #5ce69d; }
-
-/* 选中节点悬浮快捷挂载栏（右上角外部停靠，绝不遮挡纵向主线与差值胶囊） */
-.node-quick-dock {
-  position: absolute;
-  right: 12px;
-  top: -14px;
-  z-index: 8;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 999px;
-  background: #0f100e;
-  border: 1px solid var(--dl-lime);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, .55);
-  white-space: nowrap;
-}
-.node-quick-dock button {
-  height: 24px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--dl-lime);
-  color: var(--dl-black);
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-}
-.node-quick-dock button.secondary { background: #22271e; color: var(--dl-lime); }
-.node-quick-dock button:hover { opacity: .9; }
 </style>
