@@ -200,6 +200,49 @@ class SkillClientTest(unittest.TestCase):
             self.assertEqual(Fixture.calls[-1][:2], ('PATCH', '/api/open/v1/wishlist/8/price'))
             self.assertEqual(Fixture.calls[-1][-1], {'currentPrice': 2999})
 
+    def test_agent_route_and_conversion_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            payload = Path(directory) / 'body.json'
+            for cmd, ids, method, path in [
+                ('wishlist-purchase', ['8'], 'POST', 'wishlist/8/purchase'),
+                ('route-link', ['1'], 'POST', 'upgrade-routes/1/links'),
+                ('route-relation', ['1', '9'], 'PATCH', 'upgrade-routes/1/links/9/relation'),
+                ('route-predecessor', ['1', '5'], 'PATCH', 'upgrade-routes/1/nodes/5/predecessor'),
+            ]:
+                data = {
+                    'wishlist-purchase': {'name': '相机', 'categoryId': 3, 'status': '使用中',
+                                          'purchases': [{'type': 'PRIMARY', 'price': 100, 'purchaseDate': '2026-10-09'}]},
+                    'route-link': {'fromNodeId': 3, 'toNodeId': 5, 'relationType': 'PARALLEL'},
+                    'route-relation': {'relationType': 'ALTERNATIVE'},
+                    'route-predecessor': {'predecessorNodeId': 3, 'insert': False},
+                }[cmd]
+                payload.write_text(json.dumps(data), encoding='utf-8')
+                self.call(cmd, *ids, '--json-file', str(payload))
+                self.assertEqual(Fixture.calls[-1][:2], (method, '/api/open/v1/' + path))
+
+    def test_route_map_create_and_edit_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            payload = Path(directory) / 'body.json'
+            payload.write_text(json.dumps({'name': '相机升级线', 'routeType': 'ACTUAL'}), encoding='utf-8')
+            self.assertEqual(self.call('route-create', '--json-file', str(payload)), 42)
+            self.assertEqual(Fixture.calls[-1][:2], ('POST', '/api/open/v1/upgrade-routes'))
+            self.call('route-update', '1', '--json-file', str(payload))
+            self.assertEqual(Fixture.calls[-1][:2], ('PUT', '/api/open/v1/upgrade-routes/1'))
+        self.call('route-delete', '1')
+        self.assertEqual(Fixture.calls[-1][:2], ('DELETE', '/api/open/v1/upgrade-routes/1'))
+        with tempfile.TemporaryDirectory() as directory:
+            payload = Path(directory) / 'node.json'
+            payload.write_text(json.dumps({'nodeType': 'ASSET', 'assetId': 5, 'anchorNodeId': 3, 'position': 'AFTER'}), encoding='utf-8')
+            self.assertEqual(self.call('route-node', '1', '--json-file', str(payload)), 42)
+            self.assertEqual(Fixture.calls[-1][:2], ('POST', '/api/open/v1/upgrade-routes/1/nodes'))
+            payload.write_text(json.dumps({'nodeType': 'ASSET', 'assetId': 5, 'label': '主力机'}), encoding='utf-8')
+            self.call('route-node-update', '1', '5', '--json-file', str(payload))
+            self.assertEqual(Fixture.calls[-1][:2], ('PUT', '/api/open/v1/upgrade-routes/1/nodes/5'))
+        self.call('route-node-delete', '1', '5', '--reconnect')
+        self.assertEqual(Fixture.calls[-1][:2], ('DELETE', '/api/open/v1/upgrade-routes/1/nodes/5?reconnect=True'))
+        self.call('route-link-delete', '1', '9')
+        self.assertEqual(Fixture.calls[-1][:2], ('DELETE', '/api/open/v1/upgrade-routes/1/links/9'))
+
     def test_create_and_patch_send_only_supplied_utf8_body(self):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / 'payload.json'

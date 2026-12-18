@@ -6,7 +6,14 @@ import com.digiledger.backend.mapper.AssetMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
+import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
 import com.digiledger.backend.model.dto.asset.AssetSellRequest;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeLinkRequest;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeNodeRequest;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeRouteRequest;
+import com.digiledger.backend.model.dto.upgrade.UpgradePredecessorRequest;
+import com.digiledger.backend.model.dto.upgrade.UpgradeRelationTypeRequest;
+import com.digiledger.backend.service.EquipUpgradeService;
 import com.digiledger.backend.model.dto.asset.PurchaseUpsertRequest;
 import com.digiledger.backend.model.dto.asset.SaleDTO;
 import com.digiledger.backend.model.dto.asset.TagDTO;
@@ -29,6 +36,7 @@ import java.util.Objects;
 
 @Service
 public class OpenRecordService {
+    private final EquipUpgradeService routes;
     private final AssetService assets;
     private final PurchaseService purchases;
     private final WishlistService wishlist;
@@ -42,7 +50,9 @@ public class OpenRecordService {
 
     public OpenRecordService(AssetService assets, PurchaseService purchases, WishlistService wishlist,
                              AssetMapper assetMapper, PurchaseMapper purchaseMapper, SaleMapper saleMapper,
-                             WishlistMapper wishlistMapper, AgentInput input, ObjectMapper json, Validator validator) {
+                             WishlistMapper wishlistMapper, AgentInput input, ObjectMapper json, Validator validator,
+                             EquipUpgradeService routes) {
+        this.routes = routes;
         this.assets = assets;
         this.purchases = purchases;
         this.wishlist = wishlist;
@@ -116,6 +126,69 @@ public class OpenRecordService {
     public void updateWishlistPrice(long id, ObjectNode body) {
         input.validate(body, input.schema("WishlistPrice"), "body");
         wishlist.updatePrice(id, request(body, WishlistPriceRequest.class));
+    }
+
+    /** 确认心愿时只允许一条主购，成交快照与主购使用同一天。 */
+    public Long purchaseWish(long id, ObjectNode body) {
+        input.validate(body, input.schema("AssetCreate"), "body");
+        var asset = request(body, AssetCreateRequest.class);
+        var purchases = asset.getPurchases();
+        if (purchases == null || purchases.size() != 1 || !"PRIMARY".equals(purchases.get(0).getType())) {
+            throw new IllegalArgumentException("心愿购买需要且仅需要一条 PRIMARY 主购");
+        }
+        var date = purchases.get(0).getPurchaseDate();
+        if (date == null || (asset.getPurchaseDate() != null && !date.equals(asset.getPurchaseDate()))) {
+            throw new IllegalArgumentException("需提供主购日期且与物品购买日期一致");
+        }
+        asset.setPurchaseDate(date);
+        return wishlist.markPurchased(id, asset);
+    }
+
+    public Long addRouteLink(long id, ObjectNode body) {
+        input.validate(body, input.schema("RouteLinkCreate"), "body");
+        return routes.addLink(id, request(body, EquipUpgradeLinkRequest.class));
+    }
+
+    public void changeRelation(long id, long linkId, ObjectNode body) {
+        input.validate(body, input.schema("RouteRelation"), "body");
+        routes.changeRelationType(id, linkId, request(body, UpgradeRelationTypeRequest.class));
+    }
+
+    public void changePredecessor(long id, long nodeId, ObjectNode body) {
+        input.validate(body, input.schema("RoutePredecessor"), "body");
+        routes.changePredecessor(id, nodeId, request(body, UpgradePredecessorRequest.class));
+    }
+
+    public Long createRoute(ObjectNode body) {
+        input.validate(body, input.schema("RouteCreate"), "body");
+        return routes.createRoute(request(body, EquipUpgradeRouteRequest.class));
+    }
+
+    public void updateRoute(long id, ObjectNode body) {
+        input.validate(body, input.schema("RouteUpdate"), "body");
+        routes.updateRoute(id, request(body, EquipUpgradeRouteRequest.class));
+    }
+
+    public void deleteRoute(long id) {
+        routes.deleteRoute(id);
+    }
+
+    public Long addNode(long id, ObjectNode body) {
+        input.validate(body, input.schema("RouteNodeCreate"), "body");
+        return routes.addNode(id, request(body, EquipUpgradeNodeRequest.class));
+    }
+
+    public void updateNode(long id, long nodeId, ObjectNode body) {
+        input.validate(body, input.schema("RouteNodeUpdate"), "body");
+        routes.updateNode(id, nodeId, request(body, EquipUpgradeNodeRequest.class));
+    }
+
+    public void deleteNode(long id, long nodeId, boolean reconnect) {
+        routes.deleteNode(id, nodeId, reconnect);
+    }
+
+    public void deleteLink(long id, long linkId) {
+        routes.deleteLink(id, linkId);
     }
 
     private void lockAsset(long assetId) {

@@ -112,13 +112,54 @@ public class McpToolService {
         write("update_wishlist_item", "局部编辑心愿信息。关注价变更使用 record_wishlist_price。",
                 withBody("/wishlist/{id}", "patch", "patch", "WishlistPatch"),
                 args -> done(() -> records.patchWishlist(number(args, "id"), body(args, "patch"))));
-        write("record_wishlist_price", "记录一笔关注价并写入价格历史。超时后先检查价格历史。",
+        write("record_wishlist_price", "已购心愿也可记录关注价，较早采集的价格仅写入历史。超时后先检查价格历史。",
                 withBody("/wishlist/{id}/price", "patch", "price", "WishlistPrice"),
                 args -> done(() -> records.updateWishlistPrice(number(args, "id"), body(args, "price"))));
 
         read("list_upgrade_routes", "查询升级路线与预算、回收等摘要。", input.objectSchema(), args -> routes.listRoutes());
         read("get_upgrade_route_graph", "查询指定升级路线的节点、连线和实际、计划统计。", id,
                 args -> routes.getRouteGraph(number(args, "id")));
+
+        // 转换心愿比普通建档多一项约束，主购必须且只能有一条。
+        var purchaseWish = withBody("/wishlist/{id}/purchase", "post", "asset", "AssetCreate");
+        var wishAsset = purchaseWish.withObject("/properties/asset");
+        wishAsset.withArray("required").add("purchases");
+        var primary = wishAsset.withObject("/properties/purchases");
+        primary.put("type", "array").put("minItems", 1).put("maxItems", 1);
+        primary.withObject("/items/properties/type").putArray("enum").add("PRIMARY");
+        write("purchase_wishlist_item", "确认心愿并转成物品。先查重并确认，仅提交一条 PRIMARY 主购。已关联时返回原物品 ID。",
+                purchaseWish,
+                args -> Map.of("id", records.purchaseWish(number(args, "id"), body(args, "asset"))));
+        write("add_upgrade_link", "确认路线及两端节点后新增升级、并行或备选关系。",
+                withBody("/upgrade-routes/{id}/links", "post", "link", "RouteLinkCreate"),
+                args -> Map.of("id", records.addRouteLink(number(args, "id"), body(args, "link"))));
+        write("change_upgrade_relation", "确认后在并行与备选间切换，保留原连线 ID。",
+                withBody("/upgrade-routes/{id}/links/{link_id}/relation", "patch", "patch", "RouteRelation"),
+                args -> done(() -> records.changeRelation(number(args, "id"), number(args, "link_id"), body(args, "patch"))));
+        write("change_upgrade_predecessor", "先核对路线图并确认受影响的后续节点，再改接前代。",
+                withBody("/upgrade-routes/{id}/nodes/{node_id}/predecessor", "patch", "patch", "RoutePredecessor"),
+                args -> done(() -> records.changePredecessor(number(args, "id"), number(args, "node_id"), body(args, "patch"))));
+        write("create_upgrade_route", "确认路线名称和类型后新建升级路线。可用 firstNode 同时挂接首个真实物品、心愿或计划节点，避免产生空路线。",
+                withBody("/upgrade-routes", "post", "route", "RouteCreate"),
+                args -> Map.of("id", records.createRoute(body(args, "route"))));
+        write("update_upgrade_route", "修改路线名称、备注、计划年份、预算、类型或状态。主物品须已挂入该路线，归档路线需先恢复为进行中。",
+                withBody("/upgrade-routes/{id}", "put", "route", "RouteUpdate"),
+                args -> done(() -> records.updateRoute(number(args, "id"), body(args, "route"))));
+        write("delete_upgrade_route", "删除用户明确指定的升级路线，节点和连线一并逻辑删除。",
+                input.parameters("/upgrade-routes/{id}", "delete"),
+                args -> done(() -> records.deleteRoute(number(args, "id"))));
+        write("add_upgrade_node", "在锚点前、后或同级新增节点，并同时创建前后代或横向关系。",
+                withBody("/upgrade-routes/{id}/nodes", "post", "node", "RouteNodeCreate"),
+                args -> Map.of("id", records.addNode(number(args, "id"), body(args, "node"))));
+        write("update_upgrade_node", "更新节点标签、备注、计划预算与预计回收等，保留原有连接和位置。需携带节点类型和来源，不能借此改接位置。",
+                withBody("/upgrade-routes/{id}/nodes/{node_id}", "put", "node", "RouteNodeUpdate"),
+                args -> done(() -> records.updateNode(number(args, "id"), number(args, "node_id"), body(args, "node"))));
+        write("delete_upgrade_node", "删除指定节点及关联关系。唯一直接前代和后继时可选 reconnect 重连。",
+                input.parameters("/upgrade-routes/{id}/nodes/{node_id}", "delete"),
+                args -> done(() -> records.deleteNode(number(args, "id"), number(args, "node_id"), args.path("reconnect").asBoolean(false))));
+        write("delete_upgrade_link", "删除指定升级关系并保留其余连线。",
+                input.parameters("/upgrade-routes/{id}/links/{link_id}", "delete"),
+                args -> done(() -> records.deleteLink(number(args, "id"), number(args, "link_id"))));
 
         read("search_cover_images", "按公开品牌、型号和颜色查已启用的搜图服务。仅传公开关键词，候选图需预览核对。",
                 input.parameters("/images/cover-search", "get"), args -> suggestions.searchByKeyword(string(args, "query")));

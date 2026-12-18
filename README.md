@@ -131,7 +131,7 @@ mvn test
 ## API、MCP 与 Agent Skill
 
 - **对外 Agent API**：`/api/open/v1`，支持 Token 鉴权、只读/读写权限、物品分页/详情/增删改及购销记录维护。
-- **远程 MCP**：`/api/open/mcp`，采用 Streamable HTTP（JSON 响应），提供与 Skill 对应的 35 个工具，复用相同 Token、启用开关与读写权限。详见 [MCP 接入说明](backend/src/main/resources/agent-skill/sonic-svc-digiledger/references/mcp.md)。
+- **远程 MCP**：`/api/open/mcp`，采用 Streamable HTTP（JSON 响应），提供与 Skill 对应的 46 个工具，复用相同 Token、启用开关与读写权限。详见 [MCP 接入说明](backend/src/main/resources/agent-skill/sonic-svc-digiledger/references/mcp.md)。
 - **Skill 下载与配置**：PC **系统设置 → 开放 API / Skill / MCP** 可生成 Token、查看 MCP 地址并下载 `sonic-svc-数码账本` 技能包；商品识图与核对录入流程见 [商品识图与录入说明](backend/src/main/resources/agent-skill/sonic-svc-digiledger/references/intake.md)。
 - **部署后文档入口**：`/api/agent-resources/` 提供 `api.md`、`intake.md`、`mcp.md`、`openapi.json` 与 `digiledger-skill.zip`，源码位于 `backend/src/main/resources/agent-skill/sonic-svc-digiledger/`。
 - **内部 Web API 规范**：[deploy/openapi.yaml](deploy/openapi.yaml)。

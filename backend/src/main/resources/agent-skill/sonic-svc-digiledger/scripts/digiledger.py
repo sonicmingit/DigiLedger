@@ -86,8 +86,20 @@ def build_parser():
     command("wishlist-patch", "PATCH", "/wishlist/{id}", "局部编辑心愿", ids=("id",), body=True)
     command("wishlist-price", "PATCH", "/wishlist/{id}/price", "记录关注价", ids=("id",), body=True)
     command("wishlist-price-history", "GET", "/wishlist/{id}/price-history", "查看关注价历史", ids=("id",))
+    command("wishlist-purchase", "POST", "/wishlist/{id}/purchase", "确认心愿并转成物品。先查重并确认，仅提交一条 PRIMARY 主购。已关联时返回原物品 ID。", ids=("id",), body=True)
+    command("route-link", "POST", "/upgrade-routes/{id}/links", "确认路线及两端节点后新增升级、并行或备选关系。", ids=("id",), body=True)
+    command("route-relation", "PATCH", "/upgrade-routes/{id}/links/{link_id}/relation", "确认后在并行与备选间切换，保留原连线 ID。", ids=("id", "link_id"), body=True)
+    command("route-predecessor", "PATCH", "/upgrade-routes/{id}/nodes/{node_id}/predecessor", "先核对路线图并确认受影响的后续节点，再改接前代。", ids=("id", "node_id"), body=True)
     command("routes", "GET", "/upgrade-routes", "查询升级路线")
     command("route-graph", "GET", "/upgrade-routes/{id}/graph", "查询升级路线图", ids=("id",))
+    command("route-create", "POST", "/upgrade-routes", "新建升级路线，可用 firstNode 同时挂接首个节点。", body=True)
+    command("route-update", "PUT", "/upgrade-routes/{id}", "修改升级路线基础信息。", ids=("id",), body=True)
+    command("route-delete", "DELETE", "/upgrade-routes/{id}", "删除升级路线（逻辑删除节点和连线）。", ids=("id",))
+    command("route-node", "POST", "/upgrade-routes/{id}/nodes", "在路线中新增节点并创建关系。", ids=("id",), body=True)
+    command("route-node-update", "PUT", "/upgrade-routes/{id}/nodes/{node_id}", "更新节点信息，保留连接和位置。", ids=("id", "node_id"), body=True)
+    command("route-node-delete", "DELETE", "/upgrade-routes/{id}/nodes/{node_id}", "删除节点及关联关系，可选重连唯一前后代。",
+            ids=("id", "node_id"), options=(("--reconnect", {"action": "store_true", "default": None}),))
+    command("route-link-delete", "DELETE", "/upgrade-routes/{id}/links/{link_id}", "删除指定升级关系并保留其余连线。", ids=("id", "link_id"))
 
     command("cover-search", "GET", "/images/cover-search", "用公开商品关键词查找封面候选",
             options=(("--query", {"required": True}),))
