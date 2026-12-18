@@ -45,18 +45,19 @@
           <div class="hero-media-col">
             <div class="product-visual">
               <button
-                v-if="asset.coverImageUrl"
+                v-if="currentImage"
                 type="button"
                 class="product-image-button"
                 :aria-label="`放大查看 ${asset.name} 的完整图片`"
                 @click="openCoverPreview"
               >
-                <img :src="asset.coverImageUrl" :alt="asset.name" />
+                <img :src="currentImage" :alt="asset.name" />
                 <span class="zoom-badge">查看原图</span>
               </button>
               <div v-else class="product-orbit"><strong>{{ initials(asset.name) }}</strong></div>
               <span class="photo-status-pill" :class="statusToneClass"><i />{{ asset.status }}</span>
             </div>
+            <AssetImageThumbnails v-model="activeImageIndex" :images="assetImages" />
 
             <div class="warranty-box">
               <div class="warranty-head">
@@ -203,6 +204,8 @@
         <!-- Row 3: Harmonized Predecessor Summary -->
         <AssetPredecessorSummary
           :predecessor="asset.predecessorAsset"
+          :asset-id="asset.id"
+          :upgrade-context="asset.upgradeContext"
           :current-purchase="primaryPurchase"
           @manage="managePredecessor"
           @preview="previewPredecessor"
@@ -365,9 +368,14 @@
     </AsyncState>
 
     <el-dialog v-model="coverPreviewOpen" :title="asset ? `${asset.name} · 物品图片` : '物品图片'" width="min(960px, calc(100vw - 32px))" class="dl-dialog cover-image-dialog" align-center destroy-on-close>
-      <div class="cover-image-stage">
-        <img v-if="asset?.coverImageUrl" :src="asset.coverImageUrl" :alt="`${asset.name} 完整图片`" />
+      <div class="cover-image-stage" @keydown.left.prevent="turnImage(-1)" @keydown.right.prevent="turnImage(1)">
+        <img v-if="currentImage" :src="currentImage" :alt="`${asset?.name} · 第 ${activeImageIndex + 1} 张图片`" />
+        <template v-if="assetImages.length > 1">
+          <button type="button" class="gallery-step previous" aria-label="上一张" @click="turnImage(-1)">‹</button>
+          <button type="button" class="gallery-step next" aria-label="下一张" @click="turnImage(1)">›</button>
+        </template>
       </div>
+      <AssetImageThumbnails v-model="activeImageIndex" :images="assetImages" class="gallery-dialog-thumbnails" />
     </el-dialog>
 
     <AssetPreviewDialog v-model="predecessorPreviewOpen" :asset-id="predecessorPreviewId" :category-label="displayCategoryPath" />
@@ -718,6 +726,7 @@ import AssetPriceHistoryPanel from '@/components/AssetPriceHistoryPanel.vue'
 import AssetPreviewDialog from '@/components/AssetPreviewDialog.vue'
 import DictIconBadge from '@/components/DictIconBadge.vue'
 import { primaryPurchaseRecord } from '@/utils/predecessor'
+import AssetImageThumbnails from '@/components/AssetImageThumbnails.vue'
 import { parseSpecItems } from '@/utils/specifications'
 import { renderSafeMarkdown } from '@/utils/markdown'
 
@@ -735,6 +744,11 @@ const error = ref('')
 const saving = ref(false)
 const statusDialog = ref(false)
 const coverPreviewOpen = ref(false)
+const activeImageIndex = ref(0)
+const assetImages = computed(() => asset.value?.imageUrls?.length
+  ? asset.value.imageUrls
+  : asset.value?.coverImageUrl ? [asset.value.coverImageUrl] : [])
+const currentImage = computed(() => assetImages.value[activeImageIndex.value])
 const predecessorPreviewOpen = ref(false)
 const predecessorPreviewId = ref<number>()
 const predecessorManageOpen = ref(false)
@@ -904,6 +918,8 @@ async function load() {
   loading.value = true
   error.value = ''
   asset.value = undefined
+  activeImageIndex.value = 0
+  coverPreviewOpen.value = false
   predecessorPreviewOpen.value = false
   try {
     const [detail, dictionary, platformList] = await Promise.all([
@@ -926,7 +942,11 @@ async function load() {
 
 function edit() { if (asset.value) workspace.openAssetEditor(asset.value) }
 function managePredecessor() { predecessorManageOpen.value = true }
-function openCoverPreview() { if (asset.value?.coverImageUrl) coverPreviewOpen.value = true }
+function openCoverPreview() { if (currentImage.value) coverPreviewOpen.value = true }
+function turnImage(direction: number) {
+  const count = assetImages.value.length
+  if (count > 1) activeImageIndex.value = (activeImageIndex.value + direction + count) % count
+}
 
 async function execute(task: () => Promise<unknown>, done: () => void, message = '操作已保存') {
   saving.value = true
@@ -1945,6 +1965,7 @@ onMounted(load)
 
 /* Dialogs */
 .cover-image-stage {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 300px;
@@ -1953,6 +1974,23 @@ onMounted(load)
   border-radius: 18px;
   background: #f5f6f2;
 }
+.gallery-step {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: #141a16;
+  color: #fff;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+.gallery-step.previous { left: 12px; }
+.gallery-step.next { right: 12px; }
+.gallery-dialog-thumbnails { margin-top: 12px; }
 .cover-image-stage img {
   display: block;
   max-width: 100%;

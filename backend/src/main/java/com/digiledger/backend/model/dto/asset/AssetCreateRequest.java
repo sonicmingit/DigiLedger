@@ -68,6 +68,10 @@ public class AssetCreateRequest {
     @Size(max = 500, message = "封面 URL 过长")
     private String coverImageUrl;
 
+    /** 物品图片全量列表。省略保留相册，空列表清空相册。 */
+    @Size(max = 30, message = "物品图片最多 30 张")
+    private List<@NotBlank @Size(max = 500, message = "图片 URL 过长") String> imageUrls;
+
     @Size(max = 20, message = "相关链接最多 20 条")
     private List<@Valid AssetRelatedLinkRequest> relatedLinks;
 

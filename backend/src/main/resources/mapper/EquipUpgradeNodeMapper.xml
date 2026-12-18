@@ -41,6 +41,26 @@
         ORDER BY level ASC, sort ASC, id ASC
     </select>
 
+    <select id="findAssetUpgradeMemberships" resultType="com.digiledger.backend.model.dto.upgrade.AssetUpgradeMembership">
+        SELECT current_node.route_id, current_node.id AS node_id, previous_asset.id AS predecessor_asset_id
+        FROM equip_upgrade_node current_node
+        JOIN equip_upgrade_route route ON route.id = current_node.route_id
+            AND route.is_deleted = 0 AND route.status != 'ARCHIVED'
+        JOIN device_asset current_asset ON current_asset.id = current_node.asset_id
+        LEFT JOIN (
+            equip_upgrade_link edge
+            JOIN equip_upgrade_node previous_node ON previous_node.id = edge.from_node_id
+                AND previous_node.route_id = edge.route_id AND previous_node.is_deleted = 0
+                AND COALESCE(previous_node.node_type, 'ASSET') = 'ASSET'
+            JOIN device_asset previous_asset ON previous_asset.id = previous_node.asset_id
+        ) ON edge.route_id = current_node.route_id AND edge.to_node_id = current_node.id
+            AND edge.is_deleted = 0 AND COALESCE(edge.relation_type, 'SEQUENCE') = 'SEQUENCE'
+            AND previous_asset.category_id = current_asset.category_id AND previous_asset.id != current_asset.id
+        WHERE current_node.asset_id = #{assetId} AND current_node.is_deleted = 0
+            AND COALESCE(current_node.node_type, 'ASSET') = 'ASSET'
+        ORDER BY current_node.route_id, current_node.id, previous_asset.id
+    </select>
+
     <select id="findActiveByRouteAndAsset" resultMap="nodeResultMap">
         SELECT <include refid="nodeColumns"/>
         FROM equip_upgrade_node

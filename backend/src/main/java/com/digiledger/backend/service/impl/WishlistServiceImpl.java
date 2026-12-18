@@ -183,6 +183,7 @@ public class WishlistServiceImpl implements WishlistService {
     @Override
     @Transactional
     public Long convertToAsset(Long id, AssetCreateRequest request) {
+        assetMapper.lockUpgradeRelationships();
         WishlistItem item = Optional.ofNullable(wishlistMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.WISHLIST_NOT_FOUND));
         if (item.getConvertedAssetId() != null) {
@@ -209,7 +210,7 @@ public class WishlistServiceImpl implements WishlistService {
         if (request.getBrandId() == null) {
             request.setBrandId(item.getBrandId());
         }
-        if (request.getCoverImageUrl() == null) {
+        if (request.getCoverImageUrl() == null && request.getImageUrls() == null) {
             request.setCoverImageUrl(storagePathHelper.toStoredReference(item.getImageUrl()));
         }
         if (request.getStatus() == null || request.getStatus().isBlank()) {
@@ -266,6 +267,7 @@ public class WishlistServiceImpl implements WishlistService {
     @Override
     @Transactional
     public Long markPurchased(Long id, AssetCreateRequest request) {
+        assetMapper.lockUpgradeRelationships();
         // 购买确认复用转物品逻辑，主购买记录由前端仅填写的时间、价格和平台组成。
         WishlistItem item = Optional.ofNullable(wishlistMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.WISHLIST_NOT_FOUND));

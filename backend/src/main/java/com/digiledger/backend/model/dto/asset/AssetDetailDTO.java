@@ -1,6 +1,7 @@
 package com.digiledger.backend.model.dto.asset;
 
 import com.digiledger.backend.model.dto.dict.BrandDTO;
+import com.digiledger.backend.model.dto.upgrade.AssetUpgradeContext;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -21,10 +22,12 @@ public record AssetDetailDTO(
         List<AssetSpecItemDTO> specItems,
         Long predecessorAssetId,
         AssetPredecessorDTO predecessorAsset,
+        AssetUpgradeContext upgradeContext,
         String status,
         LocalDate purchaseDate,
         LocalDate retiredDate,
         String coverImageUrl,
+        List<String> imageUrls,
         List<AssetRelatedLinkDTO> relatedLinks,
         Integer manualUseMonths,
         String notes,

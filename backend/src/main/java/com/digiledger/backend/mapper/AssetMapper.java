@@ -4,12 +4,17 @@ import com.digiledger.backend.model.entity.DeviceAsset;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.ResultMap;
 
 import java.util.List;
 
 @Mapper
 public interface AssetMapper {
+
+    /** 在事务开始时串行化物品前代、分类和路线关系写入。 */
+    @Select("SELECT id FROM asset_upgrade_write_lock WHERE id = 1 FOR UPDATE")
+    int lockUpgradeRelationships();
 
     List<DeviceAsset> findAll(@Param("status") String status,
                               @Param("keyword") String keyword,

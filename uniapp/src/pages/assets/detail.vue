@@ -9,11 +9,24 @@
         ><view class="more touch" @click="openMenu">更多</view></view
       ><view class="hero"
         ><image
-          v-if="asset.coverImageUrl"
-          :src="resolveMediaUrl(asset.coverImageUrl)"
+          v-if="assetImages[activeImage]"
+          :src="assetImages[activeImage]"
           mode="aspectFill"
+          role="button"
+          aria-label="查看物品大图"
+          @click="previewAssetImages"
         /><text v-else>{{ heroInitials }}</text
         ><view class="status">{{ asset.status }}</view></view
+      ><scroll-view v-if="assetImages.length > 1" scroll-x class="gallery-thumbnails">
+        <view class="gallery-thumbnails-row">
+          <view v-for="(url, index) in assetImages" :key="url" role="button"
+            :aria-label="index === 0 ? '查看封面' : `查看第 ${index + 1} 张图片`"
+            :aria-pressed="activeImage === index" :class="{ selected: activeImage === index }"
+            @click="activeImage = index">
+            <image :src="url" mode="aspectFill" />
+          </view>
+        </view>
+      </scroll-view
       ><view class="headline"
         ><view
           ><text class="name">{{ asset.name }}</text
@@ -39,7 +52,13 @@
         ><view class="card"
           ><text>最近净收入</text><text>{{ money(asset.lastNetIncome) }}</text></view
         ></view
-      ><text class="section-title">基础信息</text
+      ><view v-if="asset.predecessorAsset || asset.upgradeContext?.ambiguous" class="card previous-asset">
+        <text>上代产品</text>
+        <navigator v-if="asset.predecessorAsset" :url="`/pages/assets/detail?id=${asset.predecessorAsset.id}`">
+          {{ asset.predecessorAsset.name }} ›
+        </navigator>
+        <text v-else>升级路线中的前代关系不唯一</text>
+      </view><text class="section-title">基础信息</text
       ><view class="card info"
         ><view
           ><text>品牌</text
@@ -182,6 +201,14 @@ const id = ref(0),
     editPurchase: (record: PurchaseRecord) => void;
     editSale: (record: SaleRecord) => void;
   }>();
+const activeImage = ref(0);
+const assetImages = computed(() => {
+  const urls = asset.value?.imageUrls?.length ? asset.value.imageUrls : [asset.value?.coverImageUrl || ""];
+  return urls.filter(Boolean).map(resolveMediaUrl);
+});
+function previewAssetImages() {
+  if (assetImages.value.length) uni.previewImage({ urls: assetImages.value, current: activeImage.value });
+}
 const heroInitials = computed(() => {
   const last = asset.value?.name.trim().split(/\s+/).pop() || "";
   const latin = last.replace(/[^A-Za-z]/g, "");
@@ -241,6 +268,7 @@ async function load() {
       api.asset(id.value),
       api.categories().catch(() => []),
     ]);
+    activeImage.value = 0;
     asset.value = {
       ...detail,
       categoryName:
@@ -379,6 +407,12 @@ onShow(() => {
   width: 100%;
   height: 100%;
 }
+.gallery-thumbnails { margin-top: 10px; width: 100%; }
+.gallery-thumbnails-row { display: flex; gap: 8px; padding: 2px; }
+.gallery-thumbnails-row > view { flex: 0 0 52px; height: 48px; padding: 2px; border: 1px solid var(--dl-border); border-radius: 8px; }
+.gallery-thumbnails-row .selected { border-color: #58842b; }
+.gallery-thumbnails-row image { display: block; width: 100%; height: 100%; border-radius: 5px; }
+.previous-asset { display: flex; justify-content: space-between; align-items: center; padding: 12px; margin-top: 12px; font-size: 13px; }
 .status {
   position: absolute;
   right: 19px;

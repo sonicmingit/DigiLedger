@@ -9,11 +9,11 @@ import com.digiledger.backend.mapper.DictBrandMapper;
 import com.digiledger.backend.mapper.DictCategoryMapper;
 import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.DictTagMapper;
-import com.digiledger.backend.mapper.EquipUpgradeNodeMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
 import com.digiledger.backend.model.dto.asset.*;
 import com.digiledger.backend.model.dto.dict.BrandDTO;
+import com.digiledger.backend.model.dto.upgrade.AssetUpgradeContext;
 import com.digiledger.backend.model.entity.AssetPriceHistory;
 import com.digiledger.backend.model.entity.AssetTagMap;
 import com.digiledger.backend.model.entity.DeviceAsset;
@@ -25,6 +25,7 @@ import com.digiledger.backend.model.entity.Purchase;
 import com.digiledger.backend.model.entity.Sale;
 import com.digiledger.backend.model.enums.SaleScope;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.service.EquipUpgradeService;
 import com.digiledger.backend.util.AssetSpecificationCodec;
 import com.digiledger.backend.util.DictIconHelper;
 import com.digiledger.backend.util.StoragePathHelper;
@@ -60,7 +61,7 @@ public class AssetServiceImpl implements AssetService {
     private static final List<String> VALID_STATUSES = List.of("使用中", "已闲置", "待出售", "已出售", "已丢弃");
 
     private final AssetMapper assetMapper;
-    private final EquipUpgradeNodeMapper equipUpgradeNodeMapper;
+    private final EquipUpgradeService upgradeService;
     private final PurchaseMapper purchaseMapper;
     private final SaleMapper saleMapper;
     private final DictCategoryMapper dictCategoryMapper;
@@ -74,7 +75,7 @@ public class AssetServiceImpl implements AssetService {
 
     @Autowired
     public AssetServiceImpl(AssetMapper assetMapper,
-                            EquipUpgradeNodeMapper equipUpgradeNodeMapper,
+                            EquipUpgradeService upgradeService,
                             PurchaseMapper purchaseMapper,
                             SaleMapper saleMapper,
                             DictCategoryMapper dictCategoryMapper,
@@ -86,7 +87,7 @@ public class AssetServiceImpl implements AssetService {
                             ObjectMapper objectMapper,
                             StoragePathHelper storagePathHelper) {
         this.assetMapper = assetMapper;
-        this.equipUpgradeNodeMapper = equipUpgradeNodeMapper;
+        this.upgradeService = upgradeService;
         this.purchaseMapper = purchaseMapper;
         this.saleMapper = saleMapper;
         this.dictCategoryMapper = dictCategoryMapper;
@@ -100,7 +101,7 @@ public class AssetServiceImpl implements AssetService {
     }
 
     public AssetServiceImpl(AssetMapper assetMapper,
-                            EquipUpgradeNodeMapper equipUpgradeNodeMapper,
+                            EquipUpgradeService upgradeService,
                             PurchaseMapper purchaseMapper,
                             SaleMapper saleMapper,
                             DictCategoryMapper dictCategoryMapper,
@@ -110,7 +111,7 @@ public class AssetServiceImpl implements AssetService {
                             AssetTagMapMapper assetTagMapMapper,
                             ObjectMapper objectMapper,
                             StoragePathHelper storagePathHelper) {
-        this(assetMapper, equipUpgradeNodeMapper, purchaseMapper, saleMapper, dictCategoryMapper,
+        this(assetMapper, upgradeService, purchaseMapper, saleMapper, dictCategoryMapper,
                 dictBrandMapper, dictPlatformMapper, dictTagMapper, assetTagMapMapper, null,
                 objectMapper, storagePathHelper);
     }
@@ -167,6 +168,7 @@ public class AssetServiceImpl implements AssetService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public AssetDetailDTO getAssetDetail(Long id) {
         DeviceAsset asset = Optional.ofNullable(assetMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
@@ -176,6 +178,8 @@ public class AssetServiceImpl implements AssetService {
         DictBrand brand = asset.getBrandId() == null ? null : dictBrandMapper.findById(asset.getBrandId());
 
         AssetMetrics metrics = calculateMetrics(asset, purchases, sales);
+        AssetUpgradeContext upgradeContext = upgradeService.getAssetUpgradeContext(id);
+        Long predecessorId = effectivePredecessor(asset, upgradeContext);
         return new AssetDetailDTO(
                 asset.getId(),
                 asset.getName(),
@@ -186,12 +190,14 @@ public class AssetServiceImpl implements AssetService {
                 asset.getSerialNo(),
                 asset.getSpecifications(),
                 AssetSpecificationCodec.parse(asset.getSpecifications()),
-                asset.getPredecessorAssetId(),
-                buildPredecessor(asset, primaryPurchase(purchases)),
+                predecessorId,
+                buildPredecessor(predecessorId, primaryPurchase(purchases)),
+                upgradeContext,
                 asset.getStatus(),
                 asset.getPurchaseDate(),
                 asset.getRetiredDate(),
                 storagePathHelper.toBrowserUrl(asset.getCoverImageUrl()),
+                galleryUrls(asset),
                 parseRelatedLinks(asset.getRelatedLinks()),
                 asset.getManualUseMonths(),
                 asset.getNotes(),
@@ -210,16 +216,22 @@ public class AssetServiceImpl implements AssetService {
         if (categoryId == null || dictCategoryMapper.findById(categoryId) == null) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "请先选择有效分类");
         }
+        boolean routeManaged = excludeId != null && upgradeService.getAssetUpgradeContext(excludeId).managedByRoute();
         return assetMapper.findPredecessorOptions(categoryId, keyword == null ? null : keyword.trim(), excludeId)
-                .stream().filter(candidate -> !leadsTo(candidate, excludeId))
+                .stream().filter(candidate -> routeManaged || !leadsTo(candidate, excludeId))
                 .map(candidate -> predecessorSummary(candidate, null)).toList();
     }
 
     @Override
     @Transactional
     public void updateAssetPredecessor(Long id, Long predecessorId) {
+        assetMapper.lockUpgradeRelationships();
         DeviceAsset asset = assetMapper.findByIdForUpdate(id);
         if (asset == null) throw new BizException(ErrorCode.ASSET_NOT_FOUND);
+        if (upgradeService.getAssetUpgradeContext(id).managedByRoute()) {
+            upgradeService.updateAssetPredecessor(id, predecessorId);
+            return;
+        }
         validatePredecessor(id, asset.getCategoryId(), predecessorId);
         assetMapper.updatePredecessor(id, predecessorId);
     }
@@ -234,9 +246,13 @@ public class AssetServiceImpl implements AssetService {
         return false;
     }
 
-    private AssetPredecessorDTO buildPredecessor(DeviceAsset asset, Purchase currentPrimary) {
-        if (asset.getPredecessorAssetId() == null) return null;
-        DeviceAsset predecessor = assetMapper.findById(asset.getPredecessorAssetId());
+    private Long effectivePredecessor(DeviceAsset asset, AssetUpgradeContext context) {
+        return context.managedByRoute() ? context.predecessorAssetId() : asset.getPredecessorAssetId();
+    }
+
+    private AssetPredecessorDTO buildPredecessor(Long predecessorId, Purchase currentPrimary) {
+        if (predecessorId == null) return null;
+        DeviceAsset predecessor = assetMapper.findById(predecessorId);
         return predecessor == null ? null : predecessorSummary(predecessor, currentPrimary);
     }
 
@@ -283,6 +299,7 @@ public class AssetServiceImpl implements AssetService {
     @Override
     @Transactional
     public Long createAsset(AssetCreateRequest request) {
+        assetMapper.lockUpgradeRelationships();
         validateDates(request);
         Map<Long, DictCategory> categoryMap = loadCategoryMap();
         DictCategory category = resolveCategory(request.getCategoryId(), categoryMap);
@@ -301,6 +318,7 @@ public class AssetServiceImpl implements AssetService {
     @Override
     @Transactional
     public void updateAsset(Long id, AssetCreateRequest request) {
+        assetMapper.lockUpgradeRelationships();
         DeviceAsset existing = Optional.ofNullable(assetMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
         if (existing.getPredecessorAssetId() != null || request.getPredecessorAssetId() != null
@@ -316,13 +334,24 @@ public class AssetServiceImpl implements AssetService {
         List<Long> tagIds = validateTagIds(request.getTagIds());
         DeviceAsset asset = buildDeviceAsset(request, category, categoryPath, brand);
         asset.setId(id);
-        if (!request.isPredecessorAssetSpecified()) asset.setPredecessorAssetId(existing.getPredecessorAssetId());
+        AssetUpgradeContext upgradeContext = upgradeService.getAssetUpgradeContext(id);
+        boolean changeRoutePredecessor = upgradeContext.managedByRoute() && request.isPredecessorAssetSpecified()
+                && !Objects.equals(request.getPredecessorAssetId(), effectivePredecessor(existing, upgradeContext));
+        if (!request.isPredecessorAssetSpecified() || upgradeContext.managedByRoute()) {
+            asset.setPredecessorAssetId(existing.getPredecessorAssetId());
+        }
         validatePredecessor(id, category.getId(), asset.getPredecessorAssetId());
         if (!Objects.equals(existing.getCategoryId(), category.getId())
                 && !assetMapper.findSuccessorsInOtherCategoriesForUpdate(id, category.getId()).isEmpty()) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "该物品已被关联为上代产品，请先解除关联再修改分类");
         }
         assetMapper.update(asset);
+        if (changeRoutePredecessor) {
+            if (!upgradeContext.editable()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "请在升级路线中调整该物品的前代");
+            }
+            upgradeService.updateAssetPredecessor(id, request.getPredecessorAssetId());
+        }
         persistTags(id, tagIds);
         syncPurchases(id, request.getPurchases(), new HashMap<>());
         refreshPrimaryPurchase(id);
@@ -335,6 +364,7 @@ public class AssetServiceImpl implements AssetService {
     @Override
     @Transactional
     public void deleteAsset(Long id) {
+        assetMapper.lockUpgradeRelationships();
         DeviceAsset asset = Optional.ofNullable(assetMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
         List<Purchase> purchases = purchaseMapper.findByAssetId(id);
@@ -346,8 +376,6 @@ public class AssetServiceImpl implements AssetService {
         if (hasOnlyPrimaryPurchase) {
             purchaseMapper.delete(purchases.get(0).getId());
         }
-/*        // 删除与该资产关联的升级路线节点
-        equipUpgradeNodeMapper.softDeleteByAssetId(id);*/
         // 删除资产本身
         assetMapper.delete(asset.getId());
     }
@@ -475,6 +503,7 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
         asset.setEnabledDate(request.getPurchaseDate());
         asset.setRetiredDate(request.getRetiredDate());
         asset.setCoverImageUrl(storagePathHelper.toStoredReference(request.getCoverImageUrl()));
+        applyGallery(asset, request.getImageUrls());
         asset.setRelatedLinks(toJsonRelatedLinks(request.getRelatedLinks()));
         asset.setManualUseMonths(request.getManualUseMonths());
         asset.setNotes(request.getNotes());
@@ -482,6 +511,41 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
     }
 
     /** 优先采用结构化 specItems 并格式化为规范多行文本；未传 specItems 时原样兼容旧版 specifications 文本。 */
+    private void applyGallery(DeviceAsset asset, List<String> imageUrls) {
+        if (imageUrls == null) return;
+        List<String> images = imageUrls.stream().map(storagePathHelper::toStoredReference)
+                .filter(Objects::nonNull).distinct().toList();
+        String cover = asset.getCoverImageUrl();
+        if (cover != null && !images.contains(cover)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "封面必须选自物品图片");
+        }
+        if (cover == null && !images.isEmpty()) {
+            cover = images.get(0);
+        }
+        asset.setCoverImageUrl(cover);
+        String selectedCover = cover;
+        try {
+            asset.setGalleryImages(objectMapper.writeValueAsString(images.stream()
+                    .filter(image -> !image.equals(selectedCover)).toList()));
+        } catch (JsonProcessingException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "物品图片保存失败");
+        }
+    }
+
+    private List<String> galleryUrls(DeviceAsset asset) {
+        List<String> images = new ArrayList<>();
+        if (asset.getCoverImageUrl() != null) images.add(asset.getCoverImageUrl());
+        if (asset.getGalleryImages() != null) {
+            try {
+                images.addAll(objectMapper.readValue(asset.getGalleryImages(),
+                        objectMapper.getTypeFactory().constructCollectionType(List.class, String.class)));
+            } catch (JsonProcessingException e) {
+                throw new BizException(ErrorCode.INTERNAL_ERROR, "物品图片读取失败");
+            }
+        }
+        return storagePathHelper.toBrowserUrls(images).stream().distinct().toList();
+    }
+
     private String resolveSpecifications(AssetCreateRequest request) {
         if (request.isSpecItemsSpecified()) {
             if (request.getSpecItems() != null) {

@@ -13,6 +13,9 @@ export type Asset = {
   serialNo?: string;
   specifications?: string;
   coverImageUrl?: string;
+  imageUrls?: string[];
+  predecessorAsset?: { id: number; name: string; primaryPriceDelta?: number | null; purchaseGapDays?: number | null };
+  upgradeContext?: { routeIds: number[]; ambiguous: boolean };
   purchaseDate?: string;
   retiredDate?: string;
   warrantyExpireDate?: string;
@@ -254,6 +257,7 @@ export type AssetPayload = {
   purchaseDate?: string;
   retiredDate?: string;
   coverImageUrl?: string;
+  imageUrls?: string[];
   relatedLinks?: Array<{ url: string; description?: string }>;
   manualUseMonths?: number;
   notes?: string;

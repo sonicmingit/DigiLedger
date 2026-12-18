@@ -1,6 +1,7 @@
 package com.digiledger.backend.service;
 
 import com.digiledger.backend.common.BizException;
+import com.digiledger.backend.config.StorageProperties;
 import com.digiledger.backend.mapper.*;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
 import com.digiledger.backend.model.dto.asset.AssetDetailDTO;
@@ -8,6 +9,7 @@ import com.digiledger.backend.model.dto.asset.AssetSellRequest;
 import com.digiledger.backend.model.dto.asset.AssetSpecItemDTO;
 import com.digiledger.backend.model.dto.asset.PurchaseRequest;
 import com.digiledger.backend.model.dto.asset.SaleDTO;
+import com.digiledger.backend.model.dto.upgrade.AssetUpgradeContext;
 import com.digiledger.backend.model.entity.Sale;
 import com.digiledger.backend.model.entity.DeviceAsset;
 import com.digiledger.backend.model.entity.DictCategory;
@@ -377,7 +379,7 @@ class AssetServiceImplTest {
         h2.setObservedDate(LocalDate.of(2026, 11, 1));
         when(priceHistories.findByAssetIds(List.of(30L))).thenReturn(List.of(h1, h2));
 
-        AssetServiceImpl svc = new AssetServiceImpl(assets, mock(EquipUpgradeNodeMapper.class), purchases, sales,
+        AssetServiceImpl svc = new AssetServiceImpl(assets, standaloneUpgradeService(), purchases, sales,
                 mock(DictCategoryMapper.class), mock(DictBrandMapper.class), mock(DictPlatformMapper.class),
                 mock(DictTagMapper.class), mock(AssetTagMapMapper.class), priceHistories,
                 new ObjectMapper(), mock(StoragePathHelper.class));
@@ -397,8 +399,45 @@ class AssetServiceImplTest {
     }
 
     private AssetServiceImpl service(AssetMapper assets, PurchaseMapper purchases, SaleMapper sales, DictCategoryMapper categories) {
-        return new AssetServiceImpl(assets, mock(EquipUpgradeNodeMapper.class), purchases, sales,
+        return new AssetServiceImpl(assets, standaloneUpgradeService(), purchases, sales,
                 categories, mock(DictBrandMapper.class), mock(DictPlatformMapper.class),
                 mock(DictTagMapper.class), mock(AssetTagMapMapper.class), new ObjectMapper(), mock(StoragePathHelper.class));
+    }
+
+    private EquipUpgradeService standaloneUpgradeService() {
+        EquipUpgradeService upgradeService = mock(EquipUpgradeService.class);
+        when(upgradeService.getAssetUpgradeContext(anyLong())).thenReturn(AssetUpgradeContext.STANDALONE);
+        return upgradeService;
+    }
+
+    @Test
+    void projectsTheRoutePredecessorAndKeepsGalleryIndependentOfPurchases() {
+        AssetMapper assets = mock(AssetMapper.class);
+        EquipUpgradeService upgrades = mock(EquipUpgradeService.class);
+        PurchaseMapper purchases = mock(PurchaseMapper.class);
+        DeviceAsset current = new DeviceAsset();
+        current.setId(10L);
+        current.setCategoryId(4L);
+        current.setPredecessorAssetId(99L);
+        current.setCoverImageUrl("uploads/front.png");
+        current.setGalleryImages("[\"https://example.com/back.png\"]");
+        DeviceAsset previous = new DeviceAsset();
+        previous.setId(9L);
+        when(assets.findById(10L)).thenReturn(current);
+        when(assets.findById(9L)).thenReturn(previous);
+        when(assets.findByIdForUpdate(10L)).thenReturn(current);
+        when(upgrades.getAssetUpgradeContext(10L)).thenReturn(new AssetUpgradeContext(List.of(2L), 9L, false, true));
+        AssetServiceImpl service = new AssetServiceImpl(assets, upgrades, purchases, mock(SaleMapper.class),
+                mock(DictCategoryMapper.class), mock(DictBrandMapper.class), mock(DictPlatformMapper.class),
+                mock(DictTagMapper.class), mock(AssetTagMapMapper.class), new ObjectMapper(),
+                new StoragePathHelper(new StorageProperties()));
+
+        AssetDetailDTO detail = service.getAssetDetail(10L);
+        assertEquals(9L, detail.predecessorAsset().id());
+        assertEquals(List.of("/oss/digiledger/uploads/front.png", "https://example.com/back.png"), detail.imageUrls());
+        assertTrue(detail.purchases().isEmpty());
+        service.updateAssetPredecessor(10L, null);
+        verify(upgrades).updateAssetPredecessor(10L, null);
+        verify(assets, never()).updatePredecessor(anyLong(), any());
     }
 }

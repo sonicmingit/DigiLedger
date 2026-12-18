@@ -32,4 +32,10 @@ public interface EquipUpgradeService {
     void deleteLink(Long routeId, Long linkId);
 
     UpgradeRouteGraphDTO getRouteGraph(Long routeId);
+
+    /** 读取物品前代的路线归属和可编辑性。 */
+    AssetUpgradeContext getAssetUpgradeContext(Long assetId);
+
+    /** 在唯一且无歧义的路线内改接或解除物品的直接前代。 */
+    void updateAssetPredecessor(Long assetId, Long predecessorId);
 }

@@ -39,6 +39,8 @@ public class DeviceAsset {
     private LocalDate retiredDate;
     /** 封面图 URL */
     private String coverImageUrl;
+    /** 封面之外的物品图片，以 JSON 数组保存。 */
+    private String galleryImages;
     /** 相关链接 JSON */
     private String relatedLinks;
     /** 手动填写的使用时长（月） */

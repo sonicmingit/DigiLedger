@@ -8,7 +8,7 @@
       class="cover touch"
       role="button"
       tabindex="0"
-      aria-label="添加或更换封面图"
+      aria-label="添加物品图片"
       @click="chooseImage"
       @keyup.enter="chooseImage"
       @keyup.space="chooseImage"
@@ -23,11 +23,22 @@
           aria-hidden="true"
         /><text
           class="cover-title"
-          >添加封面图</text
+          >添加物品图片</text
         ><text class="hint">拍照或从相册选择</text></template
-      ><text v-if="form.coverImageUrl" class="cover-action">更换封面</text
+      ><text v-if="form.coverImageUrl" class="cover-action">添加图片</text
       ></view
-    ><text class="section-title">基本资料</text
+    >
+    <view v-if="form.imageUrls?.length" class="gallery-editor">
+      <view v-for="(url, index) in form.imageUrls" :key="url" class="gallery-card">
+        <image :src="resolveMediaUrl(url)" mode="aspectFill" @click="previewGallery(index)" />
+        <view class="gallery-actions">
+          <text v-if="url === form.coverImageUrl">封面</text>
+          <text v-else role="button" @click="form.coverImageUrl = url">设为封面</text>
+          <text role="button" @click="removeGalleryImage(url)">移除</text>
+        </view>
+      </view>
+    </view>
+    <text class="section-title">基本资料</text
     ><view class="field"
       ><text>物品名称 *</text
       ><input v-model="form.name" placeholder="请输入物品名称" /></view
@@ -163,7 +174,7 @@
       ><button
         class="primary lime submit"
         :loading="saving"
-        :disabled="saving"
+        :disabled="saving || uploadingImages"
         @click="submit"
       >
         保存物品</button
@@ -204,6 +215,8 @@ const id = ref(0),
   platforms = ref<DictionaryPlatform[]>([]),
   tagTree = ref<DictionaryTag[]>([]);
 const existingPurchases = ref<PurchaseRecord[]>([]);
+const uploadingImages = ref(false);
+const MAX_ASSET_IMAGES = 30;
 const today = new Date().toISOString().slice(0, 10);
 const form = reactive<AssetPayload>({
   name: "",
@@ -211,6 +224,7 @@ const form = reactive<AssetPayload>({
   status: "使用中",
   purchaseDate: today,
   coverImageUrl: "",
+  imageUrls: [],
   model: "",
   serialNo: "",
   specifications: "",
@@ -317,6 +331,12 @@ function back() {
   uni.navigateBack();
 }
 async function chooseImage() {
+  if (uploadingImages.value) return;
+  const remaining = MAX_ASSET_IMAGES - (form.imageUrls?.length || 0);
+  if (!remaining) {
+    uni.showToast({ title: `最多添加 ${MAX_ASSET_IMAGES} 张图片`, icon: "none" });
+    return;
+  }
   const source = await new Promise<"camera" | "album" | null>((resolve) => {
     uni.showActionSheet({
       itemList: ["拍照", "从相册选择"],
@@ -326,20 +346,35 @@ async function chooseImage() {
   });
   if (!source) return;
   const r = await uni.chooseImage({
-    count: 1,
+    count: source === "camera" ? 1 : Math.min(remaining, 9),
     sizeType: ["compressed"],
     sourceType: [source],
-  });
+  }).catch(() => null);
+  if (!r) return;
+  uploadingImages.value = true;
   uni.showLoading({ title: "上传中" });
-  try {
-    checkUploadSize(r.tempFiles[0]?.size);
-    const out = await uploadFile(r.tempFilePaths[0], undefined, r.tempFiles[0]?.size);
-    form.coverImageUrl = out.url;
-  } catch (e) {
-    uni.showToast({ title: (e as Error).message, icon: "none" });
-  } finally {
-    uni.hideLoading();
+  const results = await Promise.allSettled(r.tempFilePaths.map(async (path, index) => {
+    const size = r.tempFiles[index]?.size;
+    checkUploadSize(size);
+    return uploadFile(path, undefined, size);
+  }));
+  uni.hideLoading();
+  uploadingImages.value = false;
+  const added = results.flatMap(result => result.status === "fulfilled" ? [result.value.url] : []);
+  form.imageUrls = [...new Set([...(form.imageUrls || []), ...added])];
+  if (!form.coverImageUrl) form.coverImageUrl = form.imageUrls[0];
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) {
+    uni.showToast({ title: failure.reason.message || "部分图片上传失败", icon: "none" });
   }
+}
+function previewGallery(index: number) {
+  const urls = (form.imageUrls || []).map(resolveMediaUrl);
+  uni.previewImage({ urls, current: index });
+}
+function removeGalleryImage(url: string) {
+  form.imageUrls = (form.imageUrls || []).filter(image => image !== url);
+  if (form.coverImageUrl === url) form.coverImageUrl = form.imageUrls[0];
 }
 async function submit() {
   if (!form.name.trim() || !form.categoryId)
@@ -401,6 +436,7 @@ async function submit() {
     purchaseDate: form.purchaseDate || undefined,
     retiredDate: form.retiredDate || undefined,
     coverImageUrl: form.coverImageUrl || undefined,
+    imageUrls: form.imageUrls,
     relatedLinks: (form.relatedLinks || []).filter(link => link.url.trim()).map(link => ({ url: link.url.trim(), description: link.description?.trim() || undefined })),
     manualUseMonths: form.manualUseMonths,
     notes: form.notes?.trim() || undefined,
@@ -446,6 +482,7 @@ onLoad(async (q) => {
       categoryId: a.categoryId || 0,
       brandId: a.brandId || a.brand?.id,
       serialNo: a.serialNo || "",
+      imageUrls: [...(a.imageUrls || (a.coverImageUrl ? [a.coverImageUrl] : []))],
       specifications: a.specifications || "",
       relatedLinks: [...(a.relatedLinks || [])],
       purchaseDate: primaryPurchase?.purchaseDate || a.purchaseDate || today,
@@ -531,6 +568,10 @@ onLoad(async (q) => {
   color: var(--color-ink-2);
   font-size: var(--text-xs);
 }
+.gallery-editor { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; margin-top: 10px; }
+.gallery-card { overflow: hidden; border-radius: 10px; background: var(--dl-accent-soft); }
+.gallery-card image { display: block; width: 100%; height: 76px; }
+.gallery-actions { display: flex; justify-content: space-between; gap: 2px; padding: 8px 6px; font-size: 11px; }
 .cover-action {
   position: absolute;
   right: var(--space-sm);

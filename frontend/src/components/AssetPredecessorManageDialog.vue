@@ -13,7 +13,8 @@
         <div class="manage-banner-copy">
           <span class="manage-category">{{ categoryLabel }}</span>
           <strong>{{ asset.name }}</strong>
-          <small>仅检索同类别物品；保存只会更新上代产品关联，不影响财务与交易数据。</small>
+          <small v-if="asset.upgradeContext?.routeIds.length">保存后会更新升级路线。选中的物品如果还未加入路线，将自动加入。</small>
+          <small v-else>可以选择同类别物品进行对比。</small>
         </div>
       </div>
 
@@ -75,7 +76,7 @@ function preview(id: number) {
 }
 
 async function save() {
-  if (!changed.value || saving.value) return
+  if (!changed.value || saving.value || props.asset.upgradeContext?.editable === false) return
   saving.value = true
   try {
     await updateAssetPredecessor(props.asset.id, selectedId.value)

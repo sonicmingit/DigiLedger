@@ -3,10 +3,13 @@
     <header class="predecessor-heading">
       <div class="title-group">
         <h3 id="predecessor-heading">上代产品</h3>
-        <span v-if="predecessor" class="same-category">同类别</span>
+        <span v-if="predecessor && !routeLinked" class="same-category">同类别</span>
+        <RouterLink v-if="routeLinked" class="same-category" :to="upgradeRoute">
+          {{ upgradeContext?.routeIds.length === 1 ? '来自升级路线 ↗' : '查看升级路线 ↗' }}
+        </RouterLink>
         <span class="section-sub">对比同类别上代产品的购入价格与换机周期</span>
       </div>
-      <button type="button" class="manage-link" @click="$emit('manage')">
+      <button v-if="canManage" type="button" class="manage-link" @click="$emit('manage')">
         {{ predecessor ? '更换关联' : '关联上代产品' }}
       </button>
     </header>
@@ -59,8 +62,10 @@
     </div>
 
     <div v-else class="predecessor-empty">
-      <span>尚未关联上代产品，关联后可自动对比两代购入价差与换机间隔。</span>
-      <button type="button" class="preview-button" @click="$emit('manage')">关联上代产品</button>
+      <span v-if="upgradeContext?.ambiguous">升级路线中的前代关系不唯一，请在路线图中选择要调整的关系。</span>
+      <span v-else-if="routeLinked">升级路线中尚未关联同类别的上代物品。</span>
+      <span v-else>尚未关联上代产品，关联后可自动对比两代购入价差与换机间隔。</span>
+      <button v-if="canManage" type="button" class="preview-button" @click="$emit('manage')">关联上代产品</button>
     </div>
 
     <p v-if="predecessor" class="comparison-note">
@@ -71,12 +76,20 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { AssetPredecessor, PurchaseRecord } from '@/types'
+import type { AssetPredecessor, AssetUpgradeContext, PurchaseRecord } from '@/types'
 import { nullableMoney, signedMoney } from '@/utils/predecessor'
 import assetIcon from '@/assets/icons/assets.svg'
 
-const props = defineProps<{ predecessor?: AssetPredecessor | null; currentPurchase?: PurchaseRecord }>()
+const props = defineProps<{ assetId: number; predecessor?: AssetPredecessor | null; currentPurchase?: PurchaseRecord; upgradeContext?: AssetUpgradeContext }>()
 defineEmits<{ manage: []; preview: [id: number] }>()
+const routeLinked = computed(() => Boolean(props.upgradeContext?.routeIds.length))
+const canManage = computed(() => props.upgradeContext?.editable !== false)
+const upgradeRoute = computed(() => ({
+  name: 'upgrade-routes',
+  query: props.upgradeContext?.routeIds.length === 1
+    ? { routeId: props.upgradeContext.routeIds[0], assetId: props.assetId }
+    : {}
+}))
 
 const comparison = computed(() => ({
   delta: props.predecessor?.primaryPriceDelta ?? null,

@@ -62,13 +62,17 @@ export interface AssetPriceHistoryPayload {
 export interface AssetPage { records: AssetSummary[]; total: number; page: number; pageSize: number }
 export interface AssetDetail extends AssetSummary {
   predecessorAssetId?: number | null; predecessorAsset?: AssetPredecessor | null
+  imageUrls?: string[]; upgradeContext?: AssetUpgradeContext
   brand?: BrandInfo | null; model?: string; serialNo?: string; specifications?: string; specItems?: AssetSpecItem[]; retiredDate?: string; notes?: string; relatedLinks?: AssetRelatedLink[]; manualUseMonths?: number
   purchases: PurchaseRecord[]; sales: SaleRecord[]
+}
+export interface AssetUpgradeContext {
+  routeIds: number[]; predecessorAssetId?: number | null; ambiguous: boolean; editable: boolean
 }
 export interface AssetPayload {
   predecessorAssetId?: number | null
   name: string; categoryId: number; brandId?: number; brand?: string; model?: string; serialNo?: string; specifications?: string; specItems?: AssetSpecItem[]
-  status: AssetStatus; purchaseDate?: string; retiredDate?: string; coverImageUrl?: string; notes?: string
+  status: AssetStatus; purchaseDate?: string; retiredDate?: string; coverImageUrl?: string; imageUrls?: string[]; notes?: string
   relatedLinks?: AssetRelatedLink[]; manualUseMonths?: number
   tagIds?: number[]; targetCostStrategy?: 'NONE' | 'PRICE' | 'DATE' | 'CUSTOM'; targetCostValue?: number
   attachAssetIds?: number[]; purchases?: PurchaseRecord[]

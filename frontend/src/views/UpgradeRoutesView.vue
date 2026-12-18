@@ -341,6 +341,7 @@
           <p>{{ createForm.remark || '暂无路线说明' }}</p>
           <div class="confirm-rows">
             <div><span>首件关联物品</span><b class="lime">{{ creationFirstNodeLabel }}</b></div>
+            <p v-if="createForm.firstAssetId">若首件物品已有明确的上代，创建时会一并加入路线。</p>
             <div><span>路线状态</span><b>{{ routeStatusLabel(createForm.status) }}</b></div>
             <div><span>时间跨度</span><b>按真实物品购买日期自动生成</b></div>
           </div>
@@ -793,7 +794,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   createRoute,
@@ -860,6 +861,7 @@ const routes = ref<UpgradeRouteItem[]>([])
 const assets = ref<AssetSummary[]>([])
 const wishlists = ref<WishlistItem[]>([])
 const router = useRouter()
+const route = useRoute()
 const workspace = useWorkspaceStore()
 const graph = ref<UpgradeRouteGraph>()
 const selectedRouteId = ref<number>()
@@ -1580,6 +1582,13 @@ watch(
 
 onMounted(async () => {
   await Promise.all([loadRoutes(), loadAssets(), loadWishlists()])
+  const routeId = Number(route.query.routeId)
+  if (routes.value.some(item => item.id === routeId)) {
+    await openRoute(routeId)
+    const assetId = Number(route.query.assetId)
+    const node = graph.value?.nodes.find(item => item.assetId === assetId)
+    if (node) selectNode(node.nodeId)
+  }
 })
 </script>
 

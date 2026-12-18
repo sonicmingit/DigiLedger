@@ -9,7 +9,9 @@ import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
 import com.digiledger.backend.model.dto.upgrade.EquipUpgradeLinkRequest;
+import com.digiledger.backend.model.dto.upgrade.AssetUpgradeMembership;
 import com.digiledger.backend.model.dto.upgrade.EquipUpgradeNodeRequest;
+import com.digiledger.backend.model.dto.upgrade.EquipUpgradeRouteRequest;
 import com.digiledger.backend.model.dto.upgrade.UpgradeGraphLinkDTO;
 import com.digiledger.backend.model.dto.upgrade.UpgradeGraphNodeDTO;
 import com.digiledger.backend.model.dto.upgrade.UpgradePredecessorRequest;
@@ -26,6 +28,8 @@ import com.digiledger.backend.service.impl.EquipUpgradeServiceImpl;
 import com.digiledger.backend.util.StoragePathHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.BeanUtils;
 
 import java.math.BigDecimal;
@@ -292,6 +296,93 @@ class EquipUpgradeServiceTest {
         assertThat(graph.nodes()).hasSize(2);
         assertThat(node(graph, wishNode).wishlistId()).isEqualTo(900L);
         assertThat(graph.planSummary().plannedBudget()).isEqualByComparingTo("200.00");
+    }
+
+    @Test
+    void createsRouteWithBothPurchasedGenerationsAndKeepsThemInOneLane() {
+        DeviceAsset current = asset(2L);
+        DeviceAsset previous = asset(1L);
+        current.setCategoryId(4L);
+        previous.setCategoryId(4L);
+        current.setPredecessorAssetId(1L);
+        when(assets.findById(2L)).thenReturn(current);
+        when(assets.findById(1L)).thenReturn(previous);
+        when(routes.insert(any())).thenAnswer(call -> {
+            EquipUpgradeRoute route = call.getArgument(0);
+            route.setId(ROUTE_ID);
+            return 1;
+        });
+        EquipUpgradeRouteRequest request = new EquipUpgradeRouteRequest();
+        request.setRootAssetId(2L);
+        request.setName("设备升级");
+        service.createRoute(request);
+
+        assertThat(savedNodes.values()).extracting(EquipUpgradeNode::getAssetId).containsExactly(2L, 1L);
+        assertThat(savedNodes.values()).extracting(EquipUpgradeNode::getLaneId).containsOnly(101L);
+        assertThat(savedLinks.values()).singleElement().satisfies(link -> {
+            assertThat(link.getFromNodeId()).isEqualTo(102L);
+            assertThat(link.getToNodeId()).isEqualTo(101L);
+        });
+    }
+
+    @Test
+    void itemEditReplacesOnlyItsOlderGenerationAndRejectsAmbiguousRoutes() {
+        seedLegacyNode(1L, 1, 0, true);
+        seedLegacyNode(2L, 2, 0, true);
+        seedLegacyNode(3L, 3, 0, true);
+        seedLink(21L, 1L, 2L, "SEQUENCE");
+        seedLink(22L, 2L, 3L, "SEQUENCE");
+        DeviceAsset current = asset(2L);
+        current.setCategoryId(4L);
+        DeviceAsset replacement = asset(4L);
+        replacement.setCategoryId(4L);
+        when(assets.findById(2L)).thenReturn(current);
+        when(assets.findById(4L)).thenReturn(replacement);
+        when(nodes.findAssetUpgradeMemberships(2L)).thenReturn(List.of(new AssetUpgradeMembership(ROUTE_ID, 2L, 1L)));
+        service.updateAssetPredecessor(2L, 4L);
+        assertThat(savedLinks).containsKey(22L).doesNotContainKey(21L);
+        assertThat(savedLinks.values()).anySatisfy(link -> {
+            assertThat(link.getFromNodeId()).isEqualTo(101L);
+            assertThat(link.getToNodeId()).isEqualTo(2L);
+        });
+        when(nodes.findAssetUpgradeMemberships(2L)).thenReturn(List.of(
+                new AssetUpgradeMembership(ROUTE_ID, 2L, 4L), new AssetUpgradeMembership(2L, 42L, 1L)));
+        assertThat(service.getAssetUpgradeContext(2L).ambiguous()).isTrue();
+        assertThatThrownBy(() -> service.updateAssetPredecessor(2L, null)).isInstanceOf(BizException.class);
+        assertThat(savedLinks).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void addingMissingPredecessorFromAssetDetailKeepsBothParallelColumnsInPlace(boolean alreadyInRoute) {
+        seedLegacyNode(1L, 2, 0, true);
+        seedLegacyNode(2L, 2, 1, false);
+        seedLegacyNode(3L, 1, 1, false);
+        seedLink(21L, 1L, 2L, "PARALLEL");
+        seedLink(22L, 3L, 2L, "SEQUENCE");
+        if (alreadyInRoute) {
+            seedLegacyNode(4L, 1, 2, false);
+        }
+        DeviceAsset current = asset(1L);
+        current.setCategoryId(4L);
+        DeviceAsset predecessor = asset(4L);
+        predecessor.setCategoryId(4L);
+        when(assets.findById(1L)).thenReturn(current);
+        when(assets.findById(4L)).thenReturn(predecessor);
+        when(nodes.findAssetUpgradeMemberships(1L)).thenReturn(List.of(new AssetUpgradeMembership(ROUTE_ID, 1L, null)));
+
+        UpgradeRouteGraphDTO before = service.getRouteGraph(ROUTE_ID);
+        service.updateAssetPredecessor(1L, 4L);
+        UpgradeRouteGraphDTO after = service.getRouteGraph(ROUTE_ID);
+
+        assertThat(node(after, 1L)).isEqualTo(node(before, 1L));
+        assertThat(node(after, 2L)).isEqualTo(node(before, 2L));
+        assertThat(node(after, 3L)).isEqualTo(node(before, 3L));
+        Long predecessorNodeId = alreadyInRoute ? 4L : 101L;
+        assertThat(node(after, predecessorNodeId).laneId()).isEqualTo(node(before, 1L).laneId());
+        assertThat(edge(after, predecessorNodeId, 1L).relationType()).isEqualTo("SEQUENCE");
+        assertThat(edge(after, 3L, 2L)).isEqualTo(edge(before, 3L, 2L));
+        assertThat(edge(after, 1L, 2L)).isEqualTo(edge(before, 1L, 2L));
     }
 
     private EquipUpgradeNodeRequest planned(Long anchor, String position) {

@@ -9,6 +9,8 @@ import com.digiledger.backend.mapper.EquipUpgradeRouteMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
+import com.digiledger.backend.model.dto.upgrade.AssetUpgradeContext;
+import com.digiledger.backend.model.dto.upgrade.AssetUpgradeMembership;
 import com.digiledger.backend.model.dto.upgrade.EquipUpgradeLinkRequest;
 import com.digiledger.backend.model.dto.upgrade.EquipUpgradeNodeRequest;
 import com.digiledger.backend.model.dto.upgrade.EquipUpgradeRouteDTO;
@@ -108,6 +110,7 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     @Override
     @Transactional
     public Long createRoute(EquipUpgradeRouteRequest request) {
+        assetMapper.lockUpgradeRelationships();
         EquipUpgradeNodeRequest firstNode = request.getFirstNode();
         if (firstNode != null) {
             lockSelectedWishlist(firstNode);
@@ -119,9 +122,13 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
             }
             rootAssetId = firstNode.getAssetId();
         }
-        if (rootAssetId != null) {
-            requireAsset(rootAssetId);
+        DeviceAsset rootAsset = rootAssetId == null ? null : requireAsset(rootAssetId);
+        if (rootAsset != null && firstNode == null) {
+            firstNode = new EquipUpgradeNodeRequest();
+            firstNode.setAssetId(rootAssetId);
         }
+        DeviceAsset previous = rootAsset != null && NODE_ASSET.equals(resolveNodeType(firstNode))
+                ? routeSeedPredecessor(rootAsset) : null;
 
         EquipUpgradeRoute route = new EquipUpgradeRoute();
         route.setName(request.getName());
@@ -143,9 +150,18 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
             node.setSort(0);
             node.setIsDeleted(0);
             nodeMapper.insert(node);
-            node.setLaneId(node.getId());
-            node.setLaneOrder(0);
-            nodeMapper.updateLayout(node);
+            if (previous == null) {
+                node.setLaneId(node.getId());
+                node.setLaneOrder(0);
+                nodeMapper.updateLayout(node);
+            } else {
+                UpgradeRouteTopology topology = new UpgradeRouteTopology(List.of(node), List.of());
+                topology.layout(false);
+                EquipUpgradeNode predecessor = addActualNode(topology, route.getId(), previous.getId(), node);
+                topology.assignLane(List.of(predecessor), node);
+                topology.addLink(predecessor.getId(), node.getId(), SEQUENCE, null);
+                saveTopology(topology, true);
+            }
         }
         return route.getId();
     }
@@ -190,6 +206,7 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     @Override
     @Transactional
     public Long addNode(Long routeId, EquipUpgradeNodeRequest request) {
+        assetMapper.lockUpgradeRelationships();
         lockSelectedWishlist(request);
         requireEditableRoute(routeId);
         UpgradeRouteTopology topology = loadTopology(routeId);
@@ -248,6 +265,7 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     @Override
     @Transactional
     public void updateNode(Long routeId, Long nodeId, EquipUpgradeNodeRequest request) {
+        assetMapper.lockUpgradeRelationships();
         lockSelectedWishlist(request);
         requireEditableRoute(routeId);
         UpgradeRouteTopology topology = loadTopology(routeId);
@@ -422,6 +440,104 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
             EquipUpgradeNode start = topology.node(link.getToNodeId());
             topology.assignNewLane(topology.sameLaneSuffix(start), start.getId());
         }
+    }
+
+    @Override
+    public AssetUpgradeContext getAssetUpgradeContext(Long assetId) {
+        return assetUpgradeContext(nodeMapper.findAssetUpgradeMemberships(assetId));
+    }
+
+    private AssetUpgradeContext assetUpgradeContext(List<AssetUpgradeMembership> memberships) {
+        if (memberships.isEmpty()) return AssetUpgradeContext.STANDALONE;
+        List<Long> routeIds = memberships.stream().map(AssetUpgradeMembership::routeId).distinct().toList();
+        // 每条路线都应给出同一个答案（包括没有前代），跨路线之间不猜测。
+        List<Long> predecessors = memberships.stream().map(AssetUpgradeMembership::predecessorAssetId)
+                .distinct().toList();
+        long nodeCount = memberships.stream().map(AssetUpgradeMembership::nodeId).distinct().count();
+        boolean ambiguous = predecessors.size() > 1 || nodeCount > routeIds.size() || memberships.size() > nodeCount;
+        return new AssetUpgradeContext(routeIds, ambiguous ? null : predecessors.get(0), ambiguous,
+                !ambiguous && routeIds.size() == 1);
+    }
+
+    private DeviceAsset routeSeedPredecessor(DeviceAsset asset) {
+        AssetUpgradeContext context = getAssetUpgradeContext(asset.getId());
+        Long previousId = context.managedByRoute() ? context.predecessorAssetId() : asset.getPredecessorAssetId();
+        DeviceAsset previous = previousId == null ? null : assetMapper.findById(previousId);
+        return previous != null && !Objects.equals(previous.getId(), asset.getId())
+                && Objects.equals(previous.getCategoryId(), asset.getCategoryId()) ? previous : null;
+    }
+
+    @Override
+    @Transactional
+    public void updateAssetPredecessor(Long assetId, Long predecessorId) {
+        assetMapper.lockUpgradeRelationships();
+        List<AssetUpgradeMembership> memberships = nodeMapper.findAssetUpgradeMemberships(assetId);
+        AssetUpgradeContext context = assetUpgradeContext(memberships);
+        if (!context.managedByRoute() || !context.editable()) {
+            throw invalid("该物品的前代涉及多条关系或路线，请在升级路线中调整");
+        }
+        if (Objects.equals(context.predecessorAssetId(), predecessorId)) return;
+
+        AssetUpgradeMembership membership = memberships.get(0);
+        requireEditableRoute(membership.routeId());
+        UpgradeRouteTopology topology = loadTopology(membership.routeId());
+        EquipUpgradeNode node = topology.node(membership.nodeId());
+        List<EquipUpgradeLink> oldLinks = topology.incoming(node.getId()).stream()
+                .filter(link -> Objects.equals(topology.node(link.getFromNodeId()).getAssetId(), context.predecessorAssetId())
+                        && context.predecessorAssetId() != null).toList();
+        for (EquipUpgradeLink old : oldLinks) {
+            splitLaneAfter(topology, old);
+            topology.removeLink(old);
+        }
+        if (predecessorId != null) {
+            DeviceAsset current = requireAsset(assetId);
+            DeviceAsset previous = requireAsset(predecessorId);
+            if (Objects.equals(assetId, predecessorId) || !Objects.equals(current.getCategoryId(), previous.getCategoryId())) {
+                throw invalid("上代产品必须是另一件同类别物品");
+            }
+            List<EquipUpgradeNode> existing = topology.nodes().stream()
+                    .filter(candidate -> Objects.equals(candidate.getAssetId(), predecessorId)).toList();
+            if (existing.size() > 1) {
+                throw invalid("路线中存在重复物品，请在路线中调整");
+            }
+            EquipUpgradeNode predecessor = existing.isEmpty()
+                    ? addActualNode(topology, membership.routeId(), predecessorId, node) : existing.get(0);
+            boolean freeOutgoing = topology.outgoing(predecessor.getId()).stream()
+                    .noneMatch(link -> topology.sameLane(link.getFromNodeId(), link.getToNodeId()));
+            boolean freeIncoming = topology.incoming(node.getId()).stream()
+                    .noneMatch(link -> topology.sameLane(link.getFromNodeId(), link.getToNodeId()));
+            if (freeIncoming && isStandaloneLaneNode(topology, predecessor)) {
+                // 补录的独立前代并入当前物品列，保留两条并行链的列位置。
+                topology.assignLane(List.of(predecessor), node);
+            } else if (freeOutgoing && freeIncoming && context.predecessorAssetId() != null) {
+                topology.assignLane(topology.sameLaneSuffix(node), predecessor);
+            }
+            topology.addLink(predecessor.getId(), node.getId(), SEQUENCE, null);
+        }
+        saveTopology(topology, true);
+    }
+
+    private boolean isStandaloneLaneNode(UpgradeRouteTopology topology, EquipUpgradeNode node) {
+        Long nodeId = node.getId();
+        return topology.links().stream().noneMatch(link ->
+                nodeId.equals(link.getFromNodeId()) || nodeId.equals(link.getToNodeId()))
+                && topology.nodes().stream().noneMatch(other ->
+                !nodeId.equals(other.getId()) && topology.sameLane(nodeId, other.getId()));
+    }
+
+    private EquipUpgradeNode addActualNode(UpgradeRouteTopology topology, Long routeId, Long assetId,
+                                           EquipUpgradeNode anchor) {
+        EquipUpgradeNodeRequest request = new EquipUpgradeNodeRequest();
+        request.setAssetId(assetId);
+        EquipUpgradeNode node = new EquipUpgradeNode();
+        node.setRouteId(routeId);
+        node.setIsDeleted(0);
+        applyNodeRequest(node, request);
+        node.setLevel(Math.max(1, anchor.getLevel() - 1));
+        node.setSort(0);
+        nodeMapper.insert(node);
+        topology.addNode(node, null);
+        return node;
     }
 
     private EquipUpgradeLink chooseLink(List<EquipUpgradeLink> candidates, Long expectedId, String ambiguousMessage) {
@@ -726,6 +842,7 @@ public class EquipUpgradeServiceImpl implements EquipUpgradeService {
     }
 
     private EquipUpgradeRoute lockRoute(Long id) {
+        assetMapper.lockUpgradeRelationships();
         return Optional.ofNullable(routeMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.UPGRADE_ROUTE_NOT_FOUND));
     }

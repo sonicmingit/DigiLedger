@@ -73,7 +73,9 @@
         </el-form-item>
 
         <el-form-item label="上代产品（选填）" class="last-item">
+          <p v-if="workspace.editingAsset?.upgradeContext?.editable === false" class="field-note">请在升级路线中调整前代。</p>
           <AssetPredecessorPicker
+            v-else
             v-model="form.predecessorAssetId"
             :category-id="form.categoryId"
             :exclude-asset-id="workspace.editingAsset?.id"
@@ -177,7 +179,7 @@
           </div>
         </div>
 
-        <el-form-item label="物品封面">
+        <el-form-item label="物品图片">
           <div class="cover-showcase-row">
             <button v-if="form.coverImageUrl" type="button" class="cover-preview has-image" @click="coverPreviewOpen = true">
               <img :src="form.coverImageUrl" alt="物品封面预览" />
@@ -189,10 +191,9 @@
             </div>
             <div class="cover-right-col">
               <AttachmentDropzone
-                label="上传封面图片"
+                label="上传物品图片"
                 hint="拖拽文件、点击选择，或直接 Ctrl+V 粘贴截图"
                 accept="image/*"
-                :multiple="false"
                 compact
                 :disabled="uploading"
                 @files="uploadCover"
@@ -212,9 +213,21 @@
               </div>
             </div>
           </div>
+          <div v-if="form.imageUrls?.length" class="item-gallery">
+            <div v-for="(image, index) in form.imageUrls" :key="image" class="item-gallery-card">
+              <button type="button" class="item-gallery-preview" :aria-label="`预览第 ${index + 1} 张物品图片`" @click="previewGalleryImage(index)">
+                <img :src="image" loading="lazy" alt="" />
+              </button>
+              <div class="item-gallery-actions">
+                <strong v-if="image === form.coverImageUrl">封面</strong>
+                <button v-else type="button" @click="form.coverImageUrl = image">设为封面</button>
+                <button type="button" :aria-label="`移除第 ${index + 1} 张物品图片`" @click="removeGalleryImage(image)">移除</button>
+              </div>
+            </div>
+          </div>
         </el-form-item>
 
-        <el-form-item label="其他图片与购买凭证附件">
+        <el-form-item label="主购记录附件">
           <div class="asset-attachments">
             <AttachmentDropzone
               label="添加图片或凭证附件"
@@ -409,7 +422,7 @@
         </div>
         <div class="footer-actions">
           <button type="button" class="dl-btn-cancel" @click="workspace.closeAssetEditor()">取消</button>
-          <button type="button" class="dl-btn-save" :disabled="saving" @click="submit">
+          <button type="button" class="dl-btn-save" :disabled="saving || uploading || imageSelecting || removeBgApplying" @click="submit">
             {{ saving ? '保存中…' : '保存物品' }}
           </button>
         </div>
@@ -462,6 +475,7 @@
       <img v-if="form.coverImageUrl" :src="form.coverImageUrl" alt="物品封面大图预览" />
     </div>
   </el-dialog>
+  <el-image-viewer v-if="galleryPreviewIndex !== null" :url-list="form.imageUrls || []" :initial-index="galleryPreviewIndex" teleported @close="galleryPreviewIndex = null" />
 
   <el-dialog
     v-model="attachmentPreviewOpen"
@@ -528,7 +542,7 @@ const tags = ref<TagNode[]>([])
 const statuses: AssetStatus[] = ['使用中', '已闲置', '待出售', '已出售', '已丢弃']
 const dateShortcuts = [{ text: '今天', value: () => new Date() }]
 const blankPurchase = (): PurchaseRecord => ({ type: 'PRIMARY', price: 0, shippingCost: 0, quantity: 1, purchaseDate: new Date().toISOString().slice(0, 10), warrantyMonths: 12, attachments: [] })
-const blank = (): AssetForm => ({ name: '', categoryId: undefined as unknown as number, status: '使用中', predecessorAssetId: null, tagIds: [], relatedLinks: [], purchases: [blankPurchase()] })
+const blank = (): AssetForm => ({ name: '', categoryId: undefined as unknown as number, status: '使用中', predecessorAssetId: null, imageUrls: [], tagIds: [], relatedLinks: [], purchases: [blankPurchase()] })
 const form = reactive<AssetForm>(blank())
 const specItems = ref<AssetSpecItem[]>([])
 const imageSearchOpen = ref(false)
@@ -544,6 +558,8 @@ const imageSearchPage = ref(1)
 const imageSearchTotalPages = ref(1)
 const imageSearchTotalCount = ref(0)
 const coverPreviewOpen = ref(false)
+const galleryPreviewIndex = ref<number | null>(null)
+const MAX_ASSET_IMAGES = 30
 const predecessorPreviewOpen = ref(false)
 const predecessorPreviewId = ref<number>()
 function previewPredecessor(id: number) { predecessorPreviewId.value = id; predecessorPreviewOpen.value = true }
@@ -593,6 +609,7 @@ function editorValues(): AssetForm {
     brand: undefined,
     brandId: workspace.editingAsset.brand?.id ?? undefined,
     predecessorAssetId: workspace.editingAsset.predecessorAssetId ?? null,
+    imageUrls: [...(workspace.editingAsset.imageUrls || (workspace.editingAsset.coverImageUrl ? [workspace.editingAsset.coverImageUrl] : []))],
     tagIds: workspace.editingAsset.tags?.map(tag => tag.id) || [],
     purchases: normalizePurchases(workspace.editingAsset.purchases)
   }
@@ -686,18 +703,35 @@ async function uploadPurchaseAttachments(files: File[], purchase: PurchaseRecord
 function removePurchaseAttachment(purchase: PurchaseRecord, attachment: string) {
   purchase.attachments = (purchase.attachments || []).filter(item => item !== attachment)
 }
+function previewGalleryImage(index: number) { galleryPreviewIndex.value = index }
+function addGalleryImage(url: string) {
+  if (!form.imageUrls?.includes(url)) form.imageUrls = [...(form.imageUrls || []), url]
+  if (!form.coverImageUrl) form.coverImageUrl = url
+}
+function removeGalleryImage(url: string) {
+  form.imageUrls = (form.imageUrls || []).filter(image => image !== url)
+  if (form.coverImageUrl === url) form.coverImageUrl = form.imageUrls[0]
+}
 const uploadCover = async (files: File[]) => {
-  const file = files[0]
-  if (!file) return
+  const available = MAX_ASSET_IMAGES - (form.imageUrls?.length || 0)
+  const images = files.filter(file => file.type.startsWith('image/'))
+  if (images.length !== files.length) ElMessage.warning('请选择图片文件')
+  if (images.length > available) ElMessage.warning(`物品图片最多 ${MAX_ASSET_IMAGES} 张`)
+  const selected = images.slice(0, available)
+  if (!selected.length) return
   uploading.value = true
-  try {
-    form.coverImageUrl = (await uploadFile(file)).url
-    ElMessage.success('封面上传成功')
-  } catch (e) {
-    ElMessage.error((e as Error).message)
-  } finally {
-    uploading.value = false
+  const results = await Promise.allSettled(selected.map(file => uploadFile(file)))
+  let uploaded = 0
+  for (const result of results) {
+    if (result.status === 'fulfilled') {
+      addGalleryImage(result.value.url)
+      uploaded++
+    }
   }
+  uploading.value = false
+  const failure = results.find(result => result.status === 'rejected')
+  if (failure) ElMessage.error(`已上传 ${uploaded} 张，失败 ${selected.length - uploaded} 张。 ${failure.reason.message || ''}`)
+  else ElMessage.success(`已上传 ${uploaded} 张物品图片`)
 }
 function resetImageSearchResults() { imageResults.value = []; imageSearched.value = false; imageSearchPage.value = 1; imageSearchTotalPages.value = 1; imageSearchTotalCount.value = 0 }
 function setMtSearchMode(mode: 'KEYWORD' | 'CLIP') { if (imageSearchMode.value === mode) return; imageSearchMode.value = mode; resetImageSearchResults() }
@@ -724,9 +758,15 @@ async function searchExternalImage(page = 1) {
 }
 async function selectExternalImage(url?: string | null) {
   if (!url || imageSelecting.value) return
+  if ((form.imageUrls?.length || 0) >= MAX_ASSET_IMAGES) {
+    ElMessage.warning(`物品图片最多 ${MAX_ASSET_IMAGES} 张`)
+    return
+  }
   imageSelecting.value = true
   try {
-    form.coverImageUrl = (await importRemoteImage(url)).url
+    const imported = (await importRemoteImage(url)).url
+    addGalleryImage(imported)
+    form.coverImageUrl = imported
     imageSearchOpen.value = false
     ElMessage.success('已将搜图结果保存为封面')
   } catch (error) {
@@ -754,7 +794,11 @@ async function applyRemoveBgPreview() {
   if (!removeBgPreviewFile.value) return
   removeBgApplying.value = true
   try {
-    form.coverImageUrl = (await uploadFile(removeBgPreviewFile.value)).url
+    const oldCover = form.coverImageUrl
+    const image = (await uploadFile(removeBgPreviewFile.value)).url
+    form.imageUrls = [...new Set((form.imageUrls || []).map(url => url === oldCover ? image : url))]
+    addGalleryImage(image)
+    form.coverImageUrl = image
     removeBgPreviewOpen.value = false
     ElMessage.success('抠图结果已替换为当前封面')
   } catch (error) {
@@ -770,6 +814,7 @@ const reset = () => {
   discardRemoveBgPreview()
   imageSearchOpen.value = false
   coverPreviewOpen.value = false
+  galleryPreviewIndex.value = null
   attachmentPreviewOpen.value = false
   attachmentPreviewIndex.value = 0
   removeBgPreviewOpen.value = false
@@ -779,6 +824,8 @@ const reset = () => {
 }
 
 function buildAssetPayload(): AssetPayload {
+  const original = workspace.editingAsset
+  const changedPredecessor = !original || (form.predecessorAssetId ?? null) !== (original.predecessorAssetId ?? null)
   const cleanedSpecs = specItems.value
     .map(item => ({ label: (item.label || '').trim(), value: (item.value || '').trim() }))
     .filter(item => item.value.length > 0)
@@ -790,11 +837,12 @@ function buildAssetPayload(): AssetPayload {
     serialNo: form.serialNo?.trim() || undefined,
     specifications: formatSpecItems(cleanedSpecs),
     specItems: cleanedSpecs,
-    predecessorAssetId: form.predecessorAssetId ?? null,
+    predecessorAssetId: changedPredecessor ? form.predecessorAssetId ?? null : undefined,
     status: form.status,
     purchaseDate: form.purchaseDate || undefined,
     retiredDate: form.retiredDate || undefined,
     coverImageUrl: form.coverImageUrl || undefined,
+    imageUrls: form.imageUrls,
     relatedLinks: (form.relatedLinks || []).filter(link => link.url.trim()).map(link => ({ url: link.url.trim(), description: link.description?.trim() || undefined })) as AssetRelatedLink[],
     manualUseMonths: form.manualUseMonths,
     notes: form.notes?.trim() || undefined,
@@ -1161,6 +1209,13 @@ const submit = async () => {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+.item-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; width: 100%; margin-top: 12px; }
+.item-gallery-card { overflow: hidden; border: 1px solid #e0e5da; border-radius: 11px; background: #f4f6f1; }
+.item-gallery-preview { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.item-gallery-preview img { display: block; width: 100%; height: 76px; object-fit: cover; }
+.item-gallery-actions { display: flex; justify-content: space-between; align-items: center; padding: 3px 7px; font-size: 11px; line-height: 24px; }
+.item-gallery-actions button { padding: 0; border: 0; background: none; color: #385915; cursor: pointer; }
+.item-gallery-actions strong { color: #385915; }
 .cover-action-button {
   height: 38px;
   border-radius: 12px;

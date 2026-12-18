@@ -32,12 +32,14 @@ public class OpenAssetService {
         patch.fieldNames().forEachRemaining(field -> {
             if (!FIELDS.contains(field)) throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持修改字段：" + field);
         });
+        mapper.lockUpgradeRelationships();
         var entity = mapper.findByIdForUpdate(id);
         if (entity == null) throw new BizException(ErrorCode.ASSET_NOT_FOUND);
         var detail = assets.getAssetDetail(id);
         ObjectNode source = json.valueToTree(entity);
         ObjectNode merged = json.createObjectNode();
         for (String field : FIELDS) if (source.has(field)) merged.set(field, source.get(field));
+        merged.remove("predecessorAssetId");
         // Stored related links are JSON text; API requests need the actual array.
         merged.set("relatedLinks", json.valueToTree(detail.relatedLinks()));
         merged.set("tagIds", json.valueToTree(detail.tags().stream().map(tag -> tag.id()).toList()));
