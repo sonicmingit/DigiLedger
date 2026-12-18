@@ -101,6 +101,7 @@ public class AgentInput {
             });
         }
         if (value.isArray()) {
+            if (value.size() < schema.path("minItems").asInt(0)) throw new IllegalArgumentException(path + " 项数不足");
             if (value.size() > schema.path("maxItems").asInt(Integer.MAX_VALUE)) throw new IllegalArgumentException(path + " 项数过多");
             value.forEach(item -> validate(item, schema.path("items"), path + "[]"));
         }

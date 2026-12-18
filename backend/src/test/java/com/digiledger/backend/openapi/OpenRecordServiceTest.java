@@ -10,6 +10,7 @@ import com.digiledger.backend.model.entity.DeviceAsset;
 import com.digiledger.backend.model.entity.Purchase;
 import com.digiledger.backend.model.entity.Sale;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.service.EquipUpgradeService;
 import com.digiledger.backend.service.PurchaseService;
 import com.digiledger.backend.service.WishlistService;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -25,6 +26,31 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class OpenRecordServiceTest {
+    @Test void wishlistRequiresOnePrimaryAndUsesItsDate() throws Exception {
+        var json = JsonMapper.builder().findAndAddModules().build();
+        var wishes = mock(WishlistService.class);
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var service = new OpenRecordService(mock(AssetService.class), mock(PurchaseService.class), wishes,
+                    mock(AssetMapper.class), mock(PurchaseMapper.class), mock(SaleMapper.class),
+                    mock(WishlistMapper.class), new AgentInput(json), json, factory.getValidator(),
+                    mock(EquipUpgradeService.class));
+            var body = (ObjectNode) json.readTree("""
+                    {"name":"相机","categoryId":3,"status":"使用中"}
+                    """);
+            assertThrows(IllegalArgumentException.class, () -> service.purchaseWish(8L, body));
+            var primary = body.putArray("purchases").addObject().put("type", "PRIMARY")
+                    .put("price", 100).put("purchaseDate", "2026-10-09");
+            body.put("purchaseDate", "2026-10-10");
+            assertThrows(IllegalArgumentException.class, () -> service.purchaseWish(8L, body));
+            body.remove("purchaseDate");
+            service.purchaseWish(8L, body);
+            verify(wishes).markPurchased(eq(8L), argThat(a -> LocalDate.of(2026, 10, 9).equals(a.getPurchaseDate())));
+            body.withArray("purchases").add(primary);
+            assertThrows(IllegalArgumentException.class, () -> service.purchaseWish(8L, body));
+            verifyNoMoreInteractions(wishes);
+        }
+    }
+
     @Test void purchasePatchPreservesExistingFieldsAndRejectsWrongAssetOrBrokenSaleLink() throws Exception {
         var json = JsonMapper.builder().findAndAddModules().build();
         var purchaseService = mock(PurchaseService.class);
@@ -34,7 +60,7 @@ class OpenRecordServiceTest {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var service = new OpenRecordService(mock(AssetService.class), purchaseService, mock(WishlistService.class),
                     assetMapper, purchaseMapper, saleMapper, mock(WishlistMapper.class), new AgentInput(json), json,
-                    factory.getValidator());
+                    factory.getValidator(), mock(EquipUpgradeService.class));
             var purchase = new Purchase();
             purchase.setAssetId(42L);
             purchase.setType("ACCESSORY");

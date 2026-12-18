@@ -119,7 +119,11 @@ class McpControllerTest {
         assertEquals(15, data.path("total").asInt());
         for (String name : List.of("create_asset", "update_asset", "delete_asset", "create_purchase", "update_purchase",
                 "delete_purchase", "create_sale", "update_sale", "delete_sale", "create_wishlist_item",
-                "update_wishlist_item", "record_wishlist_price", "upload_image", "import_mtphotos_image", "save_cover")) {
+                "update_wishlist_item", "record_wishlist_price",
+                "purchase_wishlist_item", "create_upgrade_route", "update_upgrade_route", "delete_upgrade_route",
+                "add_upgrade_node", "update_upgrade_node", "delete_upgrade_node",
+                "add_upgrade_link", "change_upgrade_relation", "change_upgrade_predecessor", "delete_upgrade_link",
+                 "upload_image", "import_mtphotos_image", "save_cover")) {
             call(name, "{}").andExpect(status().isOk()).andExpect(jsonPath("$.result.isError").value(true));
         }
         verify(assets, never()).createAsset(any()); verify(assets, never()).deleteAsset(any()); verifyNoInteractions(edits);
@@ -128,7 +132,7 @@ class McpControllerTest {
 
     @Test void writeToolsReuseServicesAndPatchPreservesSubmittedFields() throws Exception {
         settings.setAllowWrite(true);
-        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(35));
+        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(46));
         when(assets.createAsset(any())).thenReturn(42L);
         call("create_asset", "{\"name\":\"camera\",\"categoryId\":3,\"status\":\"使用中\",\"purchases\":[{\"type\":\"PRIMARY\",\"price\":100,\"purchaseDate\":\"2026-10-09\"}]}")
                 .andExpect(jsonPath("$.result.isError").value(false));
@@ -138,6 +142,66 @@ class McpControllerTest {
         verify(edits).patch(eq(42L), argThat(patch -> patch.size() == 2 && patch.get("notes").isNull() && patch.get("tagIds").isEmpty()));
         call("delete_asset", "{\"id\":42}").andExpect(jsonPath("$.result.isError").value(false));
         verify(assets).deleteAsset(42L);
+    }
+
+    @Test void purchaseAndTopologyToolsValidateAndDispatch() throws Exception {
+        settings.setAllowWrite(true);
+        call("purchase_wishlist_item", """
+                {"id":8,"asset":{"name":"相机","categoryId":3,"status":"使用中","purchases":[]}}
+                """).andExpect(jsonPath("$.result.isError").value(true));
+        when(records.purchaseWish(eq(8L), any())).thenReturn(42L);
+        call("purchase_wishlist_item", """
+                {"id":8,"asset":{"name":"相机","categoryId":3,"status":"使用中",
+                "purchases":[{"type":"PRIMARY","price":100,"purchaseDate":"2026-10-09"}]}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).purchaseWish(eq(8L), any());
+        when(records.addRouteLink(eq(1L), any())).thenReturn(9L);
+        call("add_upgrade_link", """
+                {"id":1,"link":{"fromNodeId":3,"toNodeId":5,"relationType":"PARALLEL"}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        call("change_upgrade_relation", """
+                {"id":1,"link_id":9,"patch":{"relationType":"SEQUENCE"}}
+                """).andExpect(jsonPath("$.result.isError").value(true));
+        call("change_upgrade_relation", """
+                {"id":1,"link_id":9,"patch":{"relationType":"ALTERNATIVE"}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).changeRelation(eq(1L), eq(9L), any());
+        call("change_upgrade_predecessor", """
+                {"id":1,"node_id":5,"patch":{"predecessorNodeId":3,"insert":false}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).changePredecessor(eq(1L), eq(5L), any());
+    }
+
+    @Test void routeMapToolsCreateAndEditRoutesNodesAndLinks() throws Exception {
+        settings.setAllowWrite(true);
+        call("create_upgrade_route", "{\"route\":{}}").andExpect(jsonPath("$.result.isError").value(true));
+        verifyNoInteractions(records);
+        when(records.createRoute(any())).thenReturn(1L);
+        call("create_upgrade_route", """
+                {"route":{"name":"相机升级线","routeType":"ACTUAL","firstNode":{"nodeType":"ASSET","assetId":3}}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).createRoute(argThat(route -> "相机升级线".equals(route.path("name").asText()) && route.has("firstNode")));
+        call("update_upgrade_route", """
+                {"id":1,"route":{"name":"相机升级线","annualBudget":50000}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).updateRoute(eq(1L), any());
+        call("delete_upgrade_route", "{\"id\":1}").andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).deleteRoute(1L);
+        when(records.addNode(eq(1L), any())).thenReturn(5L);
+        call("add_upgrade_node", """
+                {"id":1,"node":{"nodeType":"ASSET","assetId":5,"anchorNodeId":3,"position":"AFTER"}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).addNode(eq(1L), any());
+        call("update_upgrade_node", """
+                {"id":1,"node_id":5,"node":{"nodeType":"ASSET","assetId":5,"label":"主力机"}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).updateNode(eq(1L), eq(5L), any());
+        call("delete_upgrade_node", "{\"id\":1,\"node_id\":5,\"reconnect\":true}")
+                .andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).deleteNode(1L, 5L, true);
+        call("delete_upgrade_link", "{\"id\":1,\"link_id\":9}")
+                .andExpect(jsonPath("$.result.isError").value(false));
+        verify(records).deleteLink(1L, 9L);
     }
 
     @Test void imageToolsReturnNativePreviewAndDispatchOnlyAuthorizedUploads() throws Exception {

@@ -46,6 +46,7 @@ import java.util.stream.Collectors;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.LocalDate;
 
 /**
@@ -239,7 +240,7 @@ public class WishlistServiceImpl implements WishlistService {
                 .orElseThrow(() -> new BizException(ErrorCode.WISHLIST_NOT_FOUND));
         LocalDateTime capturedAt = request.capturedAt() == null
                 ? LocalDateTime.now()
-                : request.capturedAt().toLocalDateTime();
+                : request.capturedAt().atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
         WishlistPriceHistory history = new WishlistPriceHistory();
         history.setWishlistId(id);
         history.setPrice(request.currentPrice());
@@ -271,6 +272,10 @@ public class WishlistServiceImpl implements WishlistService {
         // 购买确认复用转物品逻辑，主购买记录由前端仅填写的时间、价格和平台组成。
         WishlistItem item = Optional.ofNullable(wishlistMapper.findByIdForUpdate(id))
                 .orElseThrow(() -> new BizException(ErrorCode.WISHLIST_NOT_FOUND));
+        // 重试仅返回已绑定物品，避免用重试参数覆盖原成交快照。
+        if (item.getConvertedAssetId() != null) {
+            return item.getConvertedAssetId();
+        }
         Long assetId = convertToAsset(id, request);
         BigDecimal purchasedPrice = request.getPurchases() == null || request.getPurchases().isEmpty()
                 ? null : request.getPurchases().get(0).getPrice();

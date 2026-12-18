@@ -141,6 +141,38 @@ public class OpenLedgerController {
         return ApiResponse.success();
     }
 
+    @PostMapping("/wishlist/{id}/purchase")
+    public ApiResponse<Long> purchaseWish(
+            @PathVariable("id") @Min(1) long id,
+            @RequestBody ObjectNode body) {
+        return ApiResponse.success(records.purchaseWish(id, body));
+    }
+
+    @PostMapping("/upgrade-routes/{id}/links")
+    public ApiResponse<Long> addRouteLink(
+            @PathVariable("id") @Min(1) long id,
+            @RequestBody ObjectNode body) {
+        return ApiResponse.success(records.addRouteLink(id, body));
+    }
+
+    @PatchMapping("/upgrade-routes/{id}/links/{link_id}/relation")
+    public ApiResponse<Void> changeRelation(
+            @PathVariable("id") @Min(1) long id,
+            @PathVariable("link_id") @Min(1) long link_id,
+            @RequestBody ObjectNode body) {
+        records.changeRelation(id, link_id, body);
+        return ApiResponse.success(null);
+    }
+
+    @PatchMapping("/upgrade-routes/{id}/nodes/{node_id}/predecessor")
+    public ApiResponse<Void> changePredecessor(
+            @PathVariable("id") @Min(1) long id,
+            @PathVariable("node_id") @Min(1) long node_id,
+            @RequestBody ObjectNode body) {
+        records.changePredecessor(id, node_id, body);
+        return ApiResponse.success(null);
+    }
+
     @GetMapping("/upgrade-routes")
     public ApiResponse<List<EquipUpgradeRouteDTO>> routes() {
         return ApiResponse.success(routes.listRoutes());
@@ -149,6 +181,51 @@ public class OpenLedgerController {
     @GetMapping("/upgrade-routes/{id}/graph")
     public ApiResponse<UpgradeRouteGraphDTO> graph(@PathVariable("id") @Min(1) long id) {
         return ApiResponse.success(routes.getRouteGraph(id));
+    }
+
+    @PostMapping("/upgrade-routes")
+    public ApiResponse<Long> createRoute(@RequestBody ObjectNode body) {
+        return ApiResponse.success(records.createRoute(body));
+    }
+
+    @PutMapping("/upgrade-routes/{id}")
+    public ApiResponse<Void> updateRoute(@PathVariable("id") @Min(1) long id, @RequestBody ObjectNode body) {
+        records.updateRoute(id, body);
+        return ApiResponse.success();
+    }
+
+    @DeleteMapping("/upgrade-routes/{id}")
+    public ApiResponse<Void> deleteRoute(@PathVariable("id") @Min(1) long id) {
+        records.deleteRoute(id);
+        return ApiResponse.success();
+    }
+
+    @PostMapping("/upgrade-routes/{id}/nodes")
+    public ApiResponse<Long> addNode(@PathVariable("id") @Min(1) long id, @RequestBody ObjectNode body) {
+        return ApiResponse.success(records.addNode(id, body));
+    }
+
+    @PutMapping("/upgrade-routes/{id}/nodes/{node_id}")
+    public ApiResponse<Void> updateNode(@PathVariable("id") @Min(1) long id,
+                                        @PathVariable("node_id") @Min(1) long nodeId,
+                                        @RequestBody ObjectNode body) {
+        records.updateNode(id, nodeId, body);
+        return ApiResponse.success();
+    }
+
+    @DeleteMapping("/upgrade-routes/{id}/nodes/{node_id}")
+    public ApiResponse<Void> deleteNode(@PathVariable("id") @Min(1) long id,
+                                        @PathVariable("node_id") @Min(1) long nodeId,
+                                        @RequestParam(name = "reconnect", defaultValue = "false") boolean reconnect) {
+        records.deleteNode(id, nodeId, reconnect);
+        return ApiResponse.success();
+    }
+
+    @DeleteMapping("/upgrade-routes/{id}/links/{link_id}")
+    public ApiResponse<Void> deleteLink(@PathVariable("id") @Min(1) long id,
+                                        @PathVariable("link_id") @Min(1) long linkId) {
+        records.deleteLink(id, linkId);
+        return ApiResponse.success();
     }
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})

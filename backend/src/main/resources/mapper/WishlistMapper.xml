@@ -98,6 +98,7 @@
         UPDATE wishlist
         SET current_price = #{price}, last_price_at = #{capturedAt}, updated_at = CURRENT_TIMESTAMP
         WHERE id = #{id}
+          AND (last_price_at IS NULL OR last_price_at &lt;= #{capturedAt})
     </update>
 
 
