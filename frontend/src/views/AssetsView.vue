@@ -181,7 +181,7 @@
           class="card asset-card"
           tabindex="0"
           @click="openDetail(asset.id)"
-          @keyup.enter="openDetail(asset.id)"
+          @keyup.enter.self="openDetail(asset.id)"
         >
           <div class="asset-visual" :class="{ soft: index % 2 }">
             <img v-if="asset.coverImageUrl" :src="asset.coverImageUrl" :alt="asset.name" />
@@ -201,19 +201,30 @@
             <p class="asset-category">
               {{ categoryLabel(asset) }}<template v-if="asset.brandName"> · {{ asset.brandName }}</template>
             </p>
-            <p class="asset-facts mono">
-              购买 {{ purchaseDate(asset) }} · 已用 {{ safeNumber(asset.useDays) }}天 · 日均 {{ money(asset.avgCostPerDay) }}
+            <p class="card-investment">
+              <span>总投入</span>
+              <strong>{{ money(asset.totalInvest || asset.primaryPrice) }}</strong>
             </p>
+            <dl class="asset-facts">
+              <div>
+                <dt>购买日期</dt>
+                <dd>{{ purchaseDate(asset) }}</dd>
+              </div>
+              <div>
+                <dt>已用</dt>
+                <dd>{{ safeNumber(asset.useDays) }} 天</dd>
+              </div>
+              <div>
+                <dt>日均成本</dt>
+                <dd>{{ money(asset.avgCostPerDay) }}</dd>
+              </div>
+            </dl>
             <div class="asset-tags">
               <span v-for="tag in asset.tags?.slice(0, 3)" :key="tag.id" :style="tagStyle(tag)" class="asset-tag">{{ tag.name }}</span>
             </div>
-            <div class="asset-footer">
-              <div class="card-actions">
-                <button type="button" class="action-chip lime" @click.stop="openRecordPrice(asset)">记录价格</button>
-                <button type="button" class="action-chip" @click.stop="edit(asset.id)">编辑</button>
-                <button type="button" class="action-chip danger" @click.stop="openDeleteDialog(asset)">删除</button>
-              </div>
-              <strong class="card-price mono">{{ money(asset.totalInvest || asset.primaryPrice) }}</strong>
+            <div class="card-actions">
+              <button type="button" class="action-chip" @click.stop="edit(asset.id)">编辑</button>
+              <button type="button" class="action-chip danger" @click.stop="openDeleteDialog(asset)">删除</button>
             </div>
           </div>
         </article>
@@ -984,7 +995,7 @@ onMounted(async () => {
 .price-badge.rise, .list-price-pill.rise { background: rgba(253, 236, 234, .96); color: #bd3c28; border: 1px solid #f4bdb4; }
 .price-badge.flat, .list-price-pill.flat { background: rgba(241, 243, 238, .96); color: #545c50; border: 1px solid #d7ddd1; }
 
-.asset-body { padding: 13px 4px 0; display: flex; flex-direction: column; flex: 1; }
+.asset-body { padding-top: 13px; display: flex; flex-direction: column; flex: 1; }
 .asset-body h2 {
   margin: 0;
   font-size: 16px;
@@ -1003,13 +1014,46 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.asset-facts {
-  margin: 6px 0 0;
+.card-investment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin: 10px 0 2px;
+  padding: 8px 10px;
+  border-radius: var(--dl-radius-sm);
+  background: var(--dl-black);
+  color: #c6cdc0;
   font-size: 11px;
-  color: var(--dl-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+}
+.card-investment strong {
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  color: var(--dl-lime);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.asset-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  line-height: 1.4;
+}
+.asset-facts dt {
+  font-size: 11px;
+  color: var(--dl-text-secondary);
+}
+.asset-facts dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 .asset-tags {
   display: flex;
@@ -1032,17 +1076,15 @@ onMounted(async () => {
 }
 .asset-tag.lg { height: 24px; padding: 0 10px; font-size: 11.5px; }
 
-.asset-footer {
+.card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid #eff1ec;
 }
-.card-actions { display: flex; align-items: center; gap: 6px; }
-.card-price { font-size: 16.5px; font-weight: 800; color: var(--dl-text); white-space: nowrap; }
 
 .action-chip {
   height: 28px;
