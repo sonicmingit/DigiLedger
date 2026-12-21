@@ -8,10 +8,13 @@
 3. 默认 --dry-run 输出脱敏核对报告；仅在授权并设置 DL_MEMBERSHIP_IMPORT_ENABLED=true 后使用 --apply 调用受控接口 POST /api/memberships/import。
 """
 import argparse
+import getpass
 import hashlib
+import http.cookiejar
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -107,10 +110,21 @@ def payload_hash(obj: Dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def resolve_lark_cli() -> List[str]:
+    for name in ("lark-cli", "lark-cli.cmd", "lark-cli.ps1"):
+        found = shutil.which(name)
+        if found:
+            if found.lower().endswith(".ps1"):
+                pwsh = shutil.which("pwsh") or shutil.which("powershell") or "pwsh"
+                return [pwsh, "-NoProfile", "-File", found]
+            return [found]
+    return ["lark-cli"]
+
+
 def fetch_feishu_table(table_id: str) -> List[Dict[str, Any]]:
     with tempfile.TemporaryDirectory(prefix="dl_feishu_") as tmp:
         cmd = [
-            "lark-cli", "base", "+record-list",
+            *resolve_lark_cli(), "base", "+record-list",
             "--base-token", BASE_TOKEN,
             "--table-id", table_id,
             "--limit", "200",
@@ -118,10 +132,13 @@ def fetch_feishu_table(table_id: str) -> List[Dict[str, Any]]:
         raw = subprocess.check_output(cmd, cwd=tmp, text=True, encoding="utf-8")
         meta = json.loads(raw)
         rec_file = meta.get("record_file")
-        if not rec_file or not os.path.exists(rec_file):
+        if not rec_file:
             raise RuntimeError(f"未找到导出文件：{table_id}")
+        rec_path = rec_file if os.path.isabs(rec_file) else os.path.join(tmp, rec_file)
+        if not os.path.exists(rec_path):
+            raise RuntimeError(f"导出文件不存在：{table_id}")
         rows: List[Dict[str, Any]] = []
-        with open(rec_file, encoding="utf-8") as f:
+        with open(rec_path, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     rows.append(json.loads(line))
@@ -297,6 +314,7 @@ def main() -> int:
     parser.add_argument("--api-base", default="http://127.0.0.1:8080/api", help="DigiLedger API 基地址")
     parser.add_argument("--cookie", default=os.environ.get("DL_SESSION_COOKIE", ""), help="登录会话 Cookie")
     parser.add_argument("--csrf", default=os.environ.get("DL_CSRF_TOKEN", ""), help="CSRF Header 值")
+    parser.add_argument("--prompt-login", action="store_true", help="在本机交互输入 DigiLedger 登录密码（隐藏回显，不落盘）")
     parser.add_argument("--apply", action="store_true", help="实际执行导入（需后端开启 DL_MEMBERSHIP_IMPORT_ENABLED=true）")
     args = parser.parse_args()
 
@@ -318,15 +336,22 @@ def main() -> int:
         print("\n[dry-run] 未写入后端。确认无误并开启 DL_MEMBERSHIP_IMPORT_ENABLED=true 后附加 --apply 执行。")
         return 0
 
-    headers = {"Content-Type": "application/json"}
-    if args.cookie:
-        headers["Cookie"] = args.cookie
-    if args.csrf:
-        headers["X-CSRF-Token"] = args.csrf
+    cookie_jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookie_jar))
+    csrf_token = args.csrf or ""
+    base = args.api_base.rstrip("/")
+
+    def build_headers() -> Dict[str, str]:
+        h = {"Content-Type": "application/json"}
+        if args.cookie:
+            h["Cookie"] = args.cookie
+        if csrf_token:
+            h["X-CSRF-Token"] = csrf_token
+        return h
 
     def api_get(path: str) -> Any:
-        req = urllib.request.Request(f"{args.api_base.rstrip('/')}{path}", headers=headers)
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        req = urllib.request.Request(f"{base}{path}", headers=build_headers())
+        with opener.open(req, timeout=30) as resp:
             body = json.loads(resp.read().decode("utf-8"))
             if body.get("code") != 200:
                 raise RuntimeError(body.get("msg"))
@@ -334,12 +359,21 @@ def main() -> int:
 
     def api_post(path: str, payload: Dict[str, Any]) -> Any:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(f"{args.api_base.rstrip('/')}{path}", data=data, headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        req = urllib.request.Request(f"{base}{path}", data=data, headers=build_headers(), method="POST")
+        with opener.open(req, timeout=60) as resp:
             body = json.loads(resp.read().decode("utf-8"))
             if body.get("code") != 200:
                 raise RuntimeError(body.get("msg"))
             return body["data"]
+
+    if args.prompt_login:
+        status_data = api_get("/auth/status")
+        csrf_token = status_data.get("csrfToken") or ""
+        if not status_data.get("authenticated"):
+            pwd = os.environ.get("DL_AUTH_PASSWORD") or getpass.getpass("DigiLedger 登录密码（输入不回显）: ")
+            login_data = api_post("/auth/login", {"password": pwd})
+            csrf_token = login_data.get("csrfToken") or csrf_token
+            print("登录成功，已获取内存会话。")
 
     cats = {c["code"]: c["id"] for c in api_get("/membership-categories")}
     plats = {p["name"]: p["id"] for p in api_get("/dict/platforms")}
