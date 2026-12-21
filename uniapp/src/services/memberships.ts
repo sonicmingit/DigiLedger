@@ -182,8 +182,8 @@ export const membershipApi = {
 };
 
 export const TYPE_TEXT: Record<MembershipBillingType, string> = {
-  PERMANENT: "永久买断",
-  RECURRING: "周期会员",
+  PERMANENT: "买断",
+  RECURRING: "周期",
   ONE_TIME: "一次性购入",
 };
 

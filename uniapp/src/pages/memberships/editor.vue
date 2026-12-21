@@ -68,7 +68,7 @@
         <scroll-view scroll-x class="icon-scroll" :show-scrollbar="false">
           <view class="icon-row">
             <view
-              v-for="p in MEMBERSHIP_ICON_PRESETS.slice(0, 12)"
+              v-for="p in MEMBERSHIP_ICON_PRESETS"
               :key="p.key"
               class="icon-pick touch"
               :class="{ selected: form.icon === p.key }"
@@ -146,9 +146,9 @@ const categories = ref<MembershipCategory[]>([]);
 const targetDetail = ref<MembershipDetail>();
 const currencies = ["CNY", "USD", "HKD", "EUR", "JPY"];
 const billingTypes: Array<{ value: MembershipBillingType; label: string }> = [
-  { value: "PERMANENT", label: "永久买断" },
-  { value: "RECURRING", label: "周期会员" },
-  { value: "ONE_TIME", label: "一次性" },
+  { value: "PERMANENT", label: "买断" },
+  { value: "RECURRING", label: "周期" },
+  { value: "ONE_TIME", label: "一次性购入" },
 ];
 const cycleValues: MembershipBillingCycle[] = ["MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM"];
 const cycleLabels = cycleValues.map((k) => CYCLE_TEXT[k]);

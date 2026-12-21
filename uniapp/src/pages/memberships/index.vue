@@ -26,19 +26,26 @@
       <text class="notice-go">查看 ›</text>
     </view>
 
-    <scroll-view scroll-x class="pill-scroll" :show-scrollbar="false">
-      <view class="pill-row">
-        <view
-          v-for="p in pills"
-          :key="p.key"
-          class="pill-chip touch"
-          :class="{ active: activePill === p.key }"
-          @click="selectPill(p.key)"
-        >
-          <text>{{ p.label }}</text>
+    <view class="filter-dropdown-row">
+      <picker :range="typeLabels" :value="typeIdx" @change="onTypeChange">
+        <view class="filter-select" :class="{ active: typeIdx > 0 }">
+          <text class="sel-txt">{{ typeIdx === 0 ? "全部类型" : typeLabels[typeIdx] }}</text>
+          <text class="sel-caret">▾</text>
         </view>
-      </view>
-    </scroll-view>
+      </picker>
+      <picker :range="expireLabels" :value="expireIdx" @change="onExpireChange">
+        <view class="filter-select" :class="{ active: expireIdx > 0 }">
+          <text class="sel-txt">{{ expireIdx === 0 ? "到期筛选" : expireLabels[expireIdx] }}</text>
+          <text class="sel-caret">▾</text>
+        </view>
+      </picker>
+      <picker :range="categoryLabels" :value="catIdx" @change="onCatChange">
+        <view class="filter-select" :class="{ active: catIdx > 0 }">
+          <text class="sel-txt">{{ catIdx === 0 ? "全部分类" : categoryLabels[catIdx] }}</text>
+          <text class="sel-caret">▾</text>
+        </view>
+      </picker>
+    </view>
 
     <view v-if="loading" class="state-txt">加载中…</view>
     <view v-else-if="error" class="state-txt err touch" @click="load">{{ error }}，点击重试</view>
@@ -81,44 +88,70 @@ import {
   STATUS_TEXT,
   TYPE_TEXT,
   membershipApi,
+  type MembershipCategory,
   type MembershipExpiringResponse,
   type MembershipListItem,
 } from "@/services/memberships";
 
 const intent = ref<string>("");
-const activePill = ref("all");
+const typeIdx = ref(0);
+const expireIdx = ref(0);
+const catIdx = ref(0);
+const categories = ref<MembershipCategory[]>([]);
 const loading = ref(false);
 const error = ref("");
 const items = ref<MembershipListItem[]>([]);
 const expiring = ref<MembershipExpiringResponse>();
 const topExpiring = computed(() => expiring.value?.items?.[0] || null);
 
-const pills = [
-  { key: "all", label: "全部" },
-  { key: "WITHIN_30", label: "30天内" },
-  { key: "WITHIN_90", label: "90天内" },
-  { key: "OVERDUE", label: "已过期" },
+const typeOptions = [
+  { key: "", label: "全部类型" },
+  { key: "PERMANENT", label: "买断" },
   { key: "RECURRING", label: "周期" },
-  { key: "PERMANENT", label: "永久" },
-  { key: "ONE_TIME", label: "一次性" },
+  { key: "ONE_TIME", label: "一次性购入" },
 ];
+const typeLabels = typeOptions.map((o) => o.label);
 
-function paramsForPill(key: string) {
-  if (["WITHIN_30", "WITHIN_90", "OVERDUE"].includes(key)) return { expireBucket: key };
-  if (["RECURRING", "PERMANENT", "ONE_TIME"].includes(key)) return { billingType: key };
-  return {};
+const expireOptions = [
+  { key: "", label: "全部状态" },
+  { key: "WITHIN_30", label: "30 天内到期" },
+  { key: "WITHIN_90", label: "90 天内到期" },
+  { key: "OVERDUE", label: "已过期" },
+  { key: "STOPPED_LOST", label: "已停用 / 丢失" },
+];
+const expireLabels = expireOptions.map((o) => o.label);
+
+const categoryLabels = computed(() => ["全部分类", ...categories.value.map((c) => c.name)]);
+
+function buildFilterParams() {
+  const params: Record<string, unknown> = {};
+  const bt = typeOptions[typeIdx.value]?.key;
+  if (bt) params.billingType = bt;
+  const ex = expireOptions[expireIdx.value]?.key;
+  if (ex === "WITHIN_30" || ex === "WITHIN_90" || ex === "OVERDUE") {
+    params.expireBucket = ex;
+  } else if (ex === "STOPPED_LOST") {
+    params.statusIn = "STOPPED,LOST";
+  }
+  if (catIdx.value > 0) {
+    const cat = categories.value[catIdx.value - 1];
+    if (cat) params.categoryId = cat.id;
+  }
+  return params;
 }
 
 async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const [page, exp] = await Promise.all([
-      membershipApi.list({ page: 1, pageSize: 100, ...paramsForPill(activePill.value) }),
+    const [page, exp, cats] = await Promise.all([
+      membershipApi.list({ page: 1, pageSize: 100, ...buildFilterParams() }),
       membershipApi.expiring(3).catch(() => undefined),
+      categories.value.length ? Promise.resolve(categories.value) : membershipApi.categories().catch(() => []),
     ]);
     items.value = page.items || [];
     expiring.value = exp;
+    categories.value = cats;
   } catch (e) {
     error.value = (e as Error).message || "加载失败";
   } finally {
@@ -127,8 +160,16 @@ async function load() {
   }
 }
 
-function selectPill(key: string) {
-  activePill.value = key;
+function onTypeChange(e: any) {
+  typeIdx.value = Number(e?.detail?.value || 0);
+  load();
+}
+function onExpireChange(e: any) {
+  expireIdx.value = Number(e?.detail?.value || 0);
+  load();
+}
+function onCatChange(e: any) {
+  catIdx.value = Number(e?.detail?.value || 0);
   load();
 }
 
@@ -197,10 +238,11 @@ onPullDownRefresh(() => { load(); });
 .notice-dot.overdue { background: #d94b4b; }
 .notice-txt { font-size: 12px; color: #4e534b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notice-go { font-size: 11px; font-weight: 600; color: #171915; background: #eef0eb; padding: 4px 10px; border-radius: 999px; flex: 0 0 auto; }
-.pill-scroll { width: 100%; white-space: nowrap; margin-bottom: 14px; }
-.pill-row { display: inline-flex; gap: 8px; }
-.pill-chip { padding: 6px 13px; border-radius: 999px; background: #fff; border: 1px solid #e5e8e0; font-size: 12px; font-weight: 600; color: #4e534b; }
-.pill-chip.active { background: #0f100e; border-color: #0f100e; color: #b7ff3c; }
+.filter-dropdown-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.filter-select { height: 36px; padding: 0 11px; border-radius: 12px; background: #fff; border: 1px solid #e2e6dd; display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; font-weight: 600; color: #4e534b; }
+.filter-select.active { background: #0f100e; border-color: #0f100e; color: #b7ff3c; }
+.sel-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-caret { font-size: 10px; opacity: 0.7; flex: 0 0 auto; }
 .state-txt { padding: 48px 0; text-align: center; font-size: 13px; color: #7a8075; }
 .state-txt.err { color: #d94b4b; }
 .card-list { display: flex; flex-direction: column; gap: 10px; }

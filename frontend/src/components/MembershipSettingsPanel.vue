@@ -1,6 +1,6 @@
 <template>
   <div class="membership-settings-panel">
-    <section class="card panel-card">
+    <section v-if="section === 'all' || section === 'remind'" class="card panel-card">
       <div class="panel-head">
         <div>
           <h2>数字会员提醒设置</h2>
@@ -12,15 +12,22 @@
           <button type="button" class="dl-btn-save" :disabled="savingSetting" @click="saveSetting">
             {{ savingSetting ? '保存中…' : '保存' }}
           </button>
+          <button v-if="section === 'remind'" type="button" class="secondary-button" @click="emit('open-categories')">
+            管理会员分类
+          </button>
         </div>
       </div>
     </section>
 
-    <section class="card panel-card" style="margin-top: 20px">
+    <section
+      v-if="section === 'all' || section === 'categories'"
+      class="card panel-card"
+      :style="section === 'all' ? 'margin-top: 20px' : ''"
+    >
       <div class="panel-head">
         <div>
           <h2>会员独立分类（{{ categories.length }} 项）</h2>
-          <p>与硬件物品分类隔离；被任何会员（含已删除）引用或编码为 other 的分类不可删除。</p>
+          <p>与硬件物品分类隔离；支持新增、编辑名称/颜色/排序。被会员引用或编码为 other 的分类不可删除。</p>
         </div>
         <PrimaryButton label="新增分类" :icon="plusIcon" @click="openCreate" />
       </div>
@@ -42,7 +49,7 @@
       </div>
     </section>
 
-    <el-dialog v-model="dialogOpen" :title="editing ? '编辑会员分类' : '新增会员分类'" width="420px" class="dl-dialog">
+    <el-dialog v-model="dialogOpen" :title="editing ? '编辑会员分类' : '新增会员分类'" width="440px" class="dl-dialog">
       <el-form label-position="top" class="dialog-form">
         <el-form-item label="编码（小写字母/数字/_/-）*">
           <el-input v-model.trim="form.code" :disabled="editing?.code === 'other'" maxlength="64" placeholder="如 game" />
@@ -50,14 +57,26 @@
         <el-form-item label="名称 *">
           <el-input v-model.trim="form.name" maxlength="100" placeholder="如 游戏订阅" />
         </el-form-item>
-        <div class="dialog-grid">
-          <el-form-item label="色标 HEX">
-            <el-input v-model.trim="form.color" placeholder="#B7FF3C" />
-          </el-form-item>
-          <el-form-item label="排序">
-            <el-input-number v-model="form.sort" :min="0" :max="9999" controls-position="right" style="width: 100%" />
-          </el-form-item>
-        </div>
+        <el-form-item label="分类颜色">
+          <div class="color-picker-row">
+            <el-color-picker v-model="form.color" />
+            <el-input v-model.trim="form.color" placeholder="#B7FF3C" style="width: 120px" />
+            <div class="color-presets">
+              <button
+                v-for="hex in colorPresets"
+                :key="hex"
+                type="button"
+                class="preset-dot"
+                :style="{ background: hex }"
+                :aria-label="`选择颜色 ${hex}`"
+                @click="form.color = hex"
+              />
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item label="排序（数字越小越靠前）">
+          <el-input-number v-model="form.sort" :min="0" :max="9999" controls-position="right" style="width: 160px" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <button type="button" class="dl-btn-cancel" @click="dialogOpen = false">取消</button>
@@ -82,6 +101,19 @@ import {
 } from '@/api/memberships'
 import type { MembershipCategory } from '@/types/membership'
 
+withDefaults(defineProps<{
+  section?: 'all' | 'categories' | 'remind'
+}>(), {
+  section: 'all',
+})
+
+const emit = defineEmits<{
+  'categories-change': [count: number]
+  'open-categories': []
+}>()
+
+const colorPresets = ['#b7ff3c', '#29c477', '#38bdf8', '#f5a623', '#f472b6', '#8b5cf6', '#ef4444', '#171915']
+
 const defaultRemindDays = ref(30)
 const savingSetting = ref(false)
 const categories = ref<MembershipCategory[]>([])
@@ -95,6 +127,7 @@ async function load() {
     const [s, list] = await Promise.all([fetchMembershipSettings(), fetchMembershipCategories()])
     defaultRemindDays.value = s.defaultRemindDays || 30
     categories.value = list
+    emit('categories-change', list.length)
   } catch (e) {
     ElMessage.error((e as Error).message)
   }
@@ -170,7 +203,7 @@ onMounted(load)
 .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .panel-head h2 { margin: 0; font-size: 16px; }
 .panel-head p { margin: 4px 0 0; font-size: 12px; color: var(--dl-muted); }
-.remind-inline { display: flex; align-items: center; gap: 10px; }
+.remind-inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .unit { font-size: 13px; color: var(--dl-text-secondary); }
 .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 18px; }
 .cat-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-radius: 14px; background: var(--dl-bg); border: 1px solid #e6e9e1; }
@@ -179,4 +212,7 @@ onMounted(load)
 .cat-main span { font-size: 11px; color: var(--dl-muted); }
 .cat-dot { width: 10px; height: 10px; border-radius: 999px; flex: none; }
 .cat-ops { display: flex; gap: 4px; }
+.color-picker-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.color-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preset-dot { width: 20px; height: 20px; border-radius: 999px; border: 1px solid rgba(15, 16, 14, 0.14); cursor: pointer; padding: 0; }
 </style>

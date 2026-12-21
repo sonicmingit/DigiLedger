@@ -2,32 +2,41 @@ import { resolveMediaUrl } from "@/services/media";
 
 export type MembershipIconPreset = {
   key: string;
+  slug: string;
   label: string;
-  glyph: string;
-  bg: string;
-  fg: string;
+  src: string;
 };
 
-export const MEMBERSHIP_ICON_PRESETS: MembershipIconPreset[] = [
-  { key: "preset:membership/chatgpt", label: "GPT", glyph: "G", bg: "#10A37F", fg: "#FFFFFF" },
-  { key: "preset:membership/deepseek", label: "DeepSeek", glyph: "DS", bg: "#4D6BFE", fg: "#FFFFFF" },
-  { key: "preset:membership/claude", label: "Claude", glyph: "C", bg: "#C15F3C", fg: "#FFFFFF" },
-  { key: "preset:membership/quicker", label: "Quicker", glyph: "Q", bg: "#2563EB", fg: "#FFFFFF" },
-  { key: "preset:membership/utools", label: "uTools", glyph: "uT", bg: "#0F100E", fg: "#FFFFFF" },
-  { key: "preset:membership/yinxiang", label: "印象笔记", glyph: "印", bg: "#2DBE60", fg: "#FFFFFF" },
-  { key: "preset:membership/mubu", label: "幕布", glyph: "幕", bg: "#6366F1", fg: "#FFFFFF" },
-  { key: "preset:membership/getnote", label: "得到大脑", glyph: "得", bg: "#F59E0B", fg: "#FFFFFF" },
-  { key: "preset:membership/jd-plus", label: "京东Plus", glyph: "京", bg: "#E1251B", fg: "#FFFFFF" },
-  { key: "preset:membership/88vip", label: "88VIP", glyph: "88", bg: "#FF5000", fg: "#FFFFFF" },
-  { key: "preset:membership/qq-music", label: "QQ音乐", glyph: "Q音", bg: "#22C55E", fg: "#FFFFFF" },
-  { key: "preset:membership/netease-music", label: "网易云", glyph: "云", bg: "#E60026", fg: "#FFFFFF" },
-  { key: "preset:membership/iqiyi", label: "爱奇艺", glyph: "爱", bg: "#00BE06", fg: "#FFFFFF" },
-  { key: "preset:membership/tencent-video", label: "腾讯视频", glyph: "腾", bg: "#FF7D00", fg: "#FFFFFF" },
-  { key: "preset:membership/emby", label: "EMBY", glyph: "E", bg: "#52B54B", fg: "#FFFFFF" },
-  { key: "preset:membership/mtphoto", label: "MT Photos", glyph: "MT", bg: "#06B6D4", fg: "#FFFFFF" },
-  { key: "preset:membership/tasker", label: "Tasker", glyph: "T", bg: "#F97316", fg: "#FFFFFF" },
-  { key: "preset:membership/stash", label: "Stash", glyph: "S", bg: "#8B5CF6", fg: "#FFFFFF" },
+const SEED_LIST: Array<{ slug: string; file: string; label: string }> = [
+  { slug: "chatgpt", file: "chatgpt.svg", label: "GPT" },
+  { slug: "deepseek", file: "deepseek.svg", label: "DeepSeek" },
+  { slug: "claude", file: "claude.svg", label: "Claude" },
+  { slug: "gemini", file: "gemini.svg", label: "Gemini" },
+  { slug: "quicker", file: "quicker.png", label: "Quicker" },
+  { slug: "utools", file: "utools.png", label: "uTools" },
+  { slug: "pixpin", file: "pixpin.svg", label: "PixPin" },
+  { slug: "listary", file: "listary.png", label: "Listary" },
+  { slug: "yinxiang", file: "yinxiang.svg", label: "印象笔记" },
+  { slug: "mubu", file: "mubu.png", label: "幕布" },
+  { slug: "getnote", file: "getnote.png", label: "得到大脑" },
+  { slug: "jd-plus", file: "jd-plus.png", label: "京东Plus" },
+  { slug: "88vip", file: "88vip.svg", label: "88VIP" },
+  { slug: "qq-music", file: "qq-music.png", label: "QQ音乐" },
+  { slug: "netease-music", file: "netease-music.svg", label: "网易云" },
+  { slug: "iqiyi", file: "iqiyi.png", label: "爱奇艺" },
+  { slug: "tencent-video", file: "tencent-video.svg", label: "腾讯视频" },
+  { slug: "emby", file: "emby.svg", label: "EMBY" },
+  { slug: "mtphoto", file: "mtphoto.png", label: "MT Photos" },
+  { slug: "tasker", file: "tasker.png", label: "Tasker" },
+  { slug: "stash", file: "stash.png", label: "Stash" },
 ];
+
+export const MEMBERSHIP_ICON_PRESETS: MembershipIconPreset[] = SEED_LIST.map((item) => ({
+  key: `preset:membership/${item.slug}`,
+  slug: item.slug,
+  label: item.label,
+  src: `/static/membership-icons/${item.file}`,
+}));
 
 const LOOKUP = new Map(MEMBERSHIP_ICON_PRESETS.map((p) => [p.key, p]));
 

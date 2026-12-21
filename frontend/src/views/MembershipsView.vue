@@ -31,31 +31,48 @@
         <RouterLink v-if="topExpiring" :to="`/memberships/${topExpiring.id}`" class="remind-link">查看 →</RouterLink>
       </div>
 
-      <!-- 统一快捷筛选胶囊（§5.3） -->
+      <!-- 统一紧凑筛选栏：类型 / 分类 / 到期状态全部收进下拉 -->
       <div class="filter-bar">
-        <div class="pill-group">
-          <button
-            v-for="pill in filterPills"
-            :key="pill.key"
-            type="button"
-            class="filter-pill"
-            :class="{ active: activeFilter === pill.key }"
-            @click="applyPill(pill.key)"
+        <div class="filter-controls">
+          <el-select
+            v-model="query.billingType"
+            clearable
+            placeholder="全部类型"
+            style="width: 132px"
+            class="dl-select"
+            @change="reloadList"
           >
-            {{ pill.label }}
-          </button>
-        </div>
-        <div class="filter-right">
+            <el-option label="买断" value="PERMANENT" />
+            <el-option label="周期" value="RECURRING" />
+            <el-option label="一次性购入" value="ONE_TIME" />
+          </el-select>
           <el-select
             v-model="query.categoryId"
             clearable
             placeholder="全部分类"
-            style="width: 132px"
+            style="width: 136px"
             class="dl-select"
             @change="reloadList"
           >
             <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
+          <el-select
+            v-model="expireStatusFilter"
+            clearable
+            placeholder="到期 / 状态"
+            style="width: 148px"
+            class="dl-select"
+            @change="onExpireStatusChange"
+          >
+            <el-option label="30 天内到期" value="WITHIN_30" />
+            <el-option label="90 天内到期" value="WITHIN_90" />
+            <el-option label="已过期" value="OVERDUE" />
+            <el-option label="已停用 / 丢失" value="STOPPED_LOST" />
+          </el-select>
+          <button v-if="hasActiveFilter" type="button" class="reset-filter-btn" @click="resetFilters">重置</button>
+        </div>
+        <div class="filter-right">
+          <RouterLink to="/settings?tab=membershipCategories" class="manage-cat-link">管理分类</RouterLink>
           <label class="search-mini">
             <input v-model.trim="query.q" placeholder="搜索名称 / 简介…" @keyup.enter="reloadList" />
           </label>
@@ -178,7 +195,7 @@ const route = useRoute()
 const router = useRouter()
 
 const activeTab = computed<'list' | 'stats'>(() => (route.query.tab === 'stats' ? 'stats' : 'list'))
-const activeFilter = ref<string>('all')
+const expireStatusFilter = ref<string>('')
 const loading = ref(true)
 const error = ref('')
 const pageData = ref<MembershipPage>()
@@ -191,21 +208,16 @@ const statsRef = ref<InstanceType<typeof MembershipStatsPanel>>()
 const query = reactive<MembershipListQuery>({
   q: '',
   categoryId: undefined,
+  billingType: '',
+  expireBucket: '',
+  statusIn: undefined,
   page: 1,
   pageSize: 20,
 })
 
-const filterPills = [
-  { key: 'all', label: '全部' },
-  { key: 'WITHIN_30', label: '30 天内到期' },
-  { key: 'WITHIN_90', label: '90 天内到期' },
-  { key: 'OVERDUE', label: '已过期' },
-  { key: 'RECURRING', label: '周期会员' },
-  { key: 'PERMANENT', label: '永久买断' },
-  { key: 'ONE_TIME', label: '一次性购入' },
-  { key: 'LONG_TERM', label: '长效买断' },
-  { key: 'STOPPED_LOST', label: '已停用/丢失' },
-]
+const hasActiveFilter = computed(() =>
+  Boolean(query.billingType || query.categoryId || expireStatusFilter.value || query.q),
+)
 
 const topExpiring = computed(() => expiring.value?.items?.[0] || null)
 const money = (v = 0) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -214,20 +226,26 @@ function switchTab(tab: 'list' | 'stats') {
   router.replace({ query: { ...route.query, tab } })
 }
 
-function applyPill(key: string) {
-  activeFilter.value = key
+function onExpireStatusChange(val?: string) {
   query.page = 1
   query.expireBucket = ''
-  query.billingType = ''
   query.statusIn = undefined
-  if (['WITHIN_30', 'WITHIN_90', 'OVERDUE', 'LONG_TERM'].includes(key)) {
-    query.expireBucket = key as MembershipListQuery['expireBucket']
-  } else if (['RECURRING', 'PERMANENT', 'ONE_TIME'].includes(key)) {
-    query.billingType = key as MembershipListQuery['billingType']
-  } else if (key === 'STOPPED_LOST') {
+  if (val === 'WITHIN_30' || val === 'WITHIN_90' || val === 'OVERDUE') {
+    query.expireBucket = val
+  } else if (val === 'STOPPED_LOST') {
     query.statusIn = 'STOPPED,LOST'
   }
   loadList()
+}
+
+function resetFilters() {
+  query.q = ''
+  query.billingType = ''
+  query.categoryId = undefined
+  query.expireBucket = ''
+  query.statusIn = undefined
+  expireStatusFilter.value = ''
+  reloadList()
 }
 
 function badgeClass(item: MembershipListItem) {
@@ -322,8 +340,8 @@ async function onSaved(id: number) {
 watch(
   () => route.query.expireBucket,
   (b) => {
-    if (typeof b === 'string' && ['WITHIN_30', 'WITHIN_90', 'OVERDUE', 'LONG_TERM'].includes(b)) {
-      activeFilter.value = b
+    if (typeof b === 'string' && ['WITHIN_30', 'WITHIN_90', 'OVERDUE'].includes(b)) {
+      expireStatusFilter.value = b
       query.expireBucket = b as MembershipListQuery['expireBucket']
     }
   },
@@ -358,11 +376,12 @@ onMounted(async () => {
 .remind-link:hover { background: #dfe2db; }
 
 .filter-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
-.pill-group { display: flex; gap: 8px; flex-wrap: wrap; }
-.filter-pill { border: 1px solid #e2e6dd; background: #fff; color: var(--dl-text-secondary); padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all .14s; }
-.filter-pill:hover { border-color: #c8cec2; color: var(--dl-text); }
-.filter-pill.active { background: var(--dl-black); border-color: var(--dl-black); color: var(--dl-lime); }
-.filter-right { display: flex; align-items: center; gap: 10px; }
+.filter-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reset-filter-btn { border: 0; background: transparent; color: var(--dl-text-secondary); font-size: 12.5px; font-weight: 600; padding: 6px 8px; cursor: pointer; }
+.reset-filter-btn:hover { color: var(--dl-text); text-decoration: underline; }
+.filter-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.manage-cat-link { font-size: 12.5px; font-weight: 600; color: var(--dl-text-secondary); text-decoration: none; white-space: nowrap; }
+.manage-cat-link:hover { color: var(--dl-text); text-decoration: underline; }
 .search-mini { display: flex; align-items: center; height: 38px; padding: 0 14px; border-radius: 999px; background: #fff; border: 1px solid #e2e6dd; }
 .search-mini input { border: 0; outline: 0; font-size: 12.5px; width: 168px; color: var(--dl-text); }
 

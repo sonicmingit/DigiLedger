@@ -1,12 +1,8 @@
 <template>
-  <view
-    class="m-icon"
-    :class="`sz-${size}`"
-    :style="badgeStyle"
-    aria-hidden="true"
-  >
-    <MediaImage v-if="customUrl" :src="customUrl" mode="aspectFit" />
-    <text v-else class="m-glyph" :style="textStyle">{{ glyphText }}</text>
+  <view class="m-icon" :class="`sz-${size}`" aria-hidden="true">
+    <image v-if="presetSrc" class="m-svg" :src="presetSrc" mode="aspectFit" />
+    <MediaImage v-else-if="customUrl" :src="customUrl" mode="aspectFit" />
+    <text v-else class="m-glyph">{{ fallbackText }}</text>
   </view>
 </template>
 
@@ -25,21 +21,12 @@ const props = withDefaults(
   { size: "md" },
 );
 
-const preset = computed(() => findMembershipIconPreset(props.icon));
+const presetSrc = computed(() => findMembershipIconPreset(props.icon)?.src || "");
 const customUrl = computed(() => resolveMembershipIconImageUrl(props.icon, props.iconUrl));
-const glyphText = computed(() => {
-  if (preset.value) return preset.value.glyph;
+const fallbackText = computed(() => {
   const clean = (props.name || "").trim();
   return clean ? Array.from(clean)[0].toUpperCase() : "会";
 });
-const badgeStyle = computed(() =>
-  preset.value
-    ? { backgroundColor: preset.value.bg, borderColor: "transparent" }
-    : {},
-);
-const textStyle = computed(() =>
-  preset.value ? { color: preset.value.fg } : {},
-);
 </script>
 
 <style scoped>
@@ -48,14 +35,19 @@ const textStyle = computed(() =>
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
-  background: #f1f3ee;
-  border: 1px solid rgba(23, 25, 21, 0.08);
+  background: #ffffff;
+  border: 1px solid rgba(23, 25, 21, 0.09);
+  box-shadow: 0 1px 2px rgba(15, 16, 14, 0.04);
   overflow: hidden;
 }
-.m-icon.sz-sm { width: 28px; height: 28px; border-radius: 8px; }
-.m-icon.sz-md { width: 38px; height: 38px; border-radius: 11px; }
-.m-icon.sz-lg { width: 48px; height: 48px; border-radius: 14px; }
+.m-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.m-icon.sz-sm { width: 28px; height: 28px; padding: 3px; border-radius: 8px; }
+.m-icon.sz-md { width: 38px; height: 38px; padding: 4px; border-radius: 11px; }
+.m-icon.sz-lg { width: 48px; height: 48px; padding: 5px; border-radius: 14px; }
 .m-glyph { font-weight: 800; line-height: 1; color: #2f332c; }
 .sz-sm .m-glyph { font-size: 12px; }
 .sz-md .m-glyph { font-size: 14px; }

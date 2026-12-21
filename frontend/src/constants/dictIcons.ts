@@ -33,9 +33,14 @@ const PLATFORM_SVG_MODULES = import.meta.glob<string>('@/assets/dict-icons/platf
   import: 'default',
 })
 
+const MEMBERSHIP_ICON_MODULES = import.meta.glob<string>('@/assets/dict-icons/memberships/*.{svg,png}', {
+  eager: true,
+  import: 'default',
+})
+
 const extractSlug = (filePath: string) => {
   const filename = filePath.split('/').pop() || ''
-  return filename.replace(/\.svg$/i, '')
+  return filename.replace(/\.(svg|png)$/i, '')
 }
 
 const buildSvgMap = (modules: Record<string, string>) => {
@@ -48,6 +53,7 @@ const buildSvgMap = (modules: Record<string, string>) => {
 
 const BRAND_SVG_MAP = buildSvgMap(BRAND_SVG_MODULES)
 const PLATFORM_SVG_MAP = buildSvgMap(PLATFORM_SVG_MODULES)
+const MEMBERSHIP_SVG_MAP = buildSvgMap(MEMBERSHIP_ICON_MODULES)
 
 const BRAND_SEEDS: PresetSeed[] = [
   { slug: 'apple', label: 'Apple 苹果', brandColor: '#111111', keywords: ['apple', '苹果', 'mac', 'iphone', 'ipad'] },
@@ -134,39 +140,28 @@ const PLATFORM_SEEDS: PresetSeed[] = [
   { slug: 'overseas', label: '海淘 / 跨境', brandColor: '#0EA5E9', keywords: ['海淘', '跨境', '代购', '转运'] },
 ]
 
-const membershipGlyphUri = (glyph: string, bg: string, fg = '#ffffff') => {
-  const fontSize = glyph.length >= 2 ? 22 : 28
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-weight="800" font-size="${fontSize}" fill="${fg}">${glyph}</text></svg>`
-  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`
-}
-
-interface MembershipPresetSeed extends PresetSeed {
-  glyph: string
-  fg?: string
-}
-
-const MEMBERSHIP_SEEDS: MembershipPresetSeed[] = [
-  { slug: 'chatgpt', label: 'ChatGPT / GPT Plus', brandColor: '#10A37F', glyph: 'G', keywords: ['gpt', 'chatgpt', 'openai', 'plus'] },
-  { slug: 'deepseek', label: 'DeepSeek API', brandColor: '#4D6BFE', glyph: 'DS', keywords: ['deepseek', 'ds', 'api'] },
-  { slug: 'claude', label: 'Claude', brandColor: '#C15F3C', glyph: 'C', keywords: ['claude', 'anthropic'] },
-  { slug: 'gemini', label: 'Gemini', brandColor: '#4285F4', glyph: '✦', keywords: ['gemini', 'google ai'] },
-  { slug: 'quicker', label: 'Quicker', brandColor: '#2563EB', glyph: 'Q', keywords: ['quicker'] },
-  { slug: 'utools', label: 'uTools', brandColor: '#0F100E', glyph: 'uT', keywords: ['utools'] },
-  { slug: 'pixpin', label: 'PixPin / Snipaste', brandColor: '#0EA5E9', glyph: 'P', keywords: ['pixpin', 'snipaste', '截图'] },
-  { slug: 'listary', label: 'Listary Pro', brandColor: '#6366F1', glyph: 'L', keywords: ['listary'] },
-  { slug: 'yinxiang', label: '印象笔记', brandColor: '#2DBE60', glyph: '印', keywords: ['印象笔记', 'evernote'] },
-  { slug: 'mubu', label: '幕布', brandColor: '#6366F1', glyph: '幕', keywords: ['幕布', 'mubu'] },
-  { slug: 'getnote', label: '得到大脑 / GET笔记', brandColor: '#F59E0B', glyph: '得', keywords: ['得到', 'get笔记', '得到大脑'] },
-  { slug: 'jd-plus', label: '京东 Plus', brandColor: '#E1251B', glyph: '京', keywords: ['京东plus', '京东', 'jd plus'] },
-  { slug: '88vip', label: '淘宝 88VIP', brandColor: '#FF5000', glyph: '88', keywords: ['88vip', '淘宝88', '淘宝'] },
-  { slug: 'qq-music', label: 'QQ 音乐', brandColor: '#22C55E', glyph: 'Q音', keywords: ['qq音乐', 'qqmusic'] },
-  { slug: 'netease-music', label: '网易云音乐', brandColor: '#E60026', glyph: '云', keywords: ['网易云', '云音乐', 'music'] },
-  { slug: 'iqiyi', label: '爱奇艺', brandColor: '#00BE06', glyph: '爱', keywords: ['爱奇艺', 'iqiyi'] },
-  { slug: 'tencent-video', label: '腾讯视频', brandColor: '#FF7D00', glyph: '腾', keywords: ['腾讯视频', 'tencent video'] },
-  { slug: 'emby', label: 'EMBY / 音流', brandColor: '#52B54B', glyph: 'E', keywords: ['emby', '音流', 'plex'] },
-  { slug: 'mtphoto', label: 'MT Photos', brandColor: '#06B6D4', glyph: 'MT', keywords: ['mtphoto', 'mt photos', '相册'] },
-  { slug: 'tasker', label: 'Tasker / 自动化', brandColor: '#F97316', glyph: 'T', keywords: ['tasker', '自动化', 'habridge'] },
-  { slug: 'stash', label: 'Stash / 网络', brandColor: '#8B5CF6', glyph: 'S', keywords: ['stash', 'surge', 'clash', '网络'] },
+const MEMBERSHIP_SEEDS: PresetSeed[] = [
+  { slug: 'chatgpt', label: 'ChatGPT / GPT Plus', brandColor: '#10A37F', keywords: ['gpt', 'chatgpt', 'openai', 'plus'] },
+  { slug: 'deepseek', label: 'DeepSeek API', brandColor: '#4D6BFE', keywords: ['deepseek', 'ds', 'api'] },
+  { slug: 'claude', label: 'Claude', brandColor: '#C15F3C', keywords: ['claude', 'anthropic'] },
+  { slug: 'gemini', label: 'Gemini', brandColor: '#4285F4', keywords: ['gemini', 'google ai'] },
+  { slug: 'quicker', label: 'Quicker', brandColor: '#2563EB', keywords: ['quicker'] },
+  { slug: 'utools', label: 'uTools', brandColor: '#111315', keywords: ['utools'] },
+  { slug: 'pixpin', label: 'PixPin / Snipaste', brandColor: '#0EA5E9', keywords: ['pixpin', 'snipaste', '截图'] },
+  { slug: 'listary', label: 'Listary Pro', brandColor: '#6366F1', keywords: ['listary'] },
+  { slug: 'yinxiang', label: '印象笔记', brandColor: '#2DBE60', keywords: ['印象笔记', 'evernote'] },
+  { slug: 'mubu', label: '幕布', brandColor: '#6366F1', keywords: ['幕布', 'mubu'] },
+  { slug: 'getnote', label: '得到大脑 / GET笔记', brandColor: '#F59E0B', keywords: ['得到', 'get笔记', '得到大脑'] },
+  { slug: 'jd-plus', label: '京东 Plus', brandColor: '#E1251B', keywords: ['京东plus', '京东', 'jd plus'] },
+  { slug: '88vip', label: '淘宝 88VIP', brandColor: '#171717', keywords: ['88vip', '淘宝88', '淘宝'] },
+  { slug: 'qq-music', label: 'QQ 音乐', brandColor: '#14A850', keywords: ['qq音乐', 'qqmusic'] },
+  { slug: 'netease-music', label: '网易云音乐', brandColor: '#E60026', keywords: ['网易云', '云音乐', 'music'] },
+  { slug: 'iqiyi', label: '爱奇艺', brandColor: '#00BE06', keywords: ['爱奇艺', 'iqiyi'] },
+  { slug: 'tencent-video', label: '腾讯视频', brandColor: '#20A8FF', keywords: ['腾讯视频', 'tencent video'] },
+  { slug: 'emby', label: 'EMBY / 音流', brandColor: '#52B54B', keywords: ['emby', '音流', 'plex'] },
+  { slug: 'mtphoto', label: 'MT Photos', brandColor: '#06B6D4', keywords: ['mtphoto', 'mt photos', '相册'] },
+  { slug: 'tasker', label: 'Tasker / 自动化', brandColor: '#F97316', keywords: ['tasker', '自动化', 'habridge'] },
+  { slug: 'stash', label: 'Stash / 网络', brandColor: '#7C3AED', keywords: ['stash', 'surge', 'clash', '网络'] },
 ]
 
 export const BRAND_ICON_PRESETS: DictIconPreset[] = BRAND_SEEDS
@@ -193,15 +188,17 @@ export const PLATFORM_ICON_PRESETS: DictIconPreset[] = PLATFORM_SEEDS
     src: PLATFORM_SVG_MAP[seed.slug],
   }))
 
-export const MEMBERSHIP_ICON_PRESETS: DictIconPreset[] = MEMBERSHIP_SEEDS.map((seed) => ({
-  key: `preset:membership/${seed.slug}`,
-  kind: 'membership',
-  slug: seed.slug,
-  label: seed.label,
-  brandColor: seed.brandColor,
-  keywords: seed.keywords,
-  src: membershipGlyphUri(seed.glyph, seed.brandColor, seed.fg),
-}))
+export const MEMBERSHIP_ICON_PRESETS: DictIconPreset[] = MEMBERSHIP_SEEDS
+  .filter((seed) => Boolean(MEMBERSHIP_SVG_MAP[seed.slug]))
+  .map((seed) => ({
+    key: `preset:membership/${seed.slug}`,
+    kind: 'membership',
+    slug: seed.slug,
+    label: seed.label,
+    brandColor: seed.brandColor,
+    keywords: seed.keywords,
+    src: MEMBERSHIP_SVG_MAP[seed.slug],
+  }))
 
 const PRESET_LOOKUP = new Map<string, DictIconPreset>(
   [...BRAND_ICON_PRESETS, ...PLATFORM_ICON_PRESETS, ...MEMBERSHIP_ICON_PRESETS].map((preset) => [preset.key, preset]),
