@@ -178,6 +178,24 @@
         WHERE id = #{id}
     </update>
 
+    <update id="batchUpdateStatus">
+        UPDATE device_asset
+        SET status = #{status},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <update id="updateCategory">
+        UPDATE device_asset
+        SET category_id = #{categoryId},
+            category_path = #{categoryPath},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
     <update id="updatePrimaryInfo">
         UPDATE device_asset
         SET purchase_id = #{purchaseId},

@@ -55,6 +55,10 @@ public interface AssetMapper {
 
     int updateStatus(@Param("id") Long id, @Param("status") String status);
 
+    int batchUpdateStatus(@Param("ids") List<Long> ids, @Param("status") String status);
+
+    int updateCategory(@Param("id") Long id, @Param("categoryId") Long categoryId, @Param("categoryPath") String categoryPath);
+
     int updatePrimaryInfo(@Param("id") Long id,
                           @Param("purchaseId") Long purchaseId,
                           @Param("purchaseDate") java.time.LocalDate purchaseDate);

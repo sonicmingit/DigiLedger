@@ -3,6 +3,7 @@ package com.digiledger.backend.service;
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.config.StorageProperties;
 import com.digiledger.backend.mapper.*;
+import com.digiledger.backend.model.dto.asset.AssetBatchUpdateRequest;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
 import com.digiledger.backend.model.dto.asset.AssetDetailDTO;
 import com.digiledger.backend.model.dto.asset.AssetSellRequest;
@@ -11,8 +12,10 @@ import com.digiledger.backend.model.dto.asset.PurchaseRequest;
 import com.digiledger.backend.model.dto.asset.SaleDTO;
 import com.digiledger.backend.model.dto.upgrade.AssetUpgradeContext;
 import com.digiledger.backend.model.entity.Sale;
+import com.digiledger.backend.model.entity.AssetTagMap;
 import com.digiledger.backend.model.entity.DeviceAsset;
 import com.digiledger.backend.model.entity.DictCategory;
+import com.digiledger.backend.model.entity.DictTag;
 import com.digiledger.backend.model.entity.Purchase;
 import com.digiledger.backend.model.enums.SaleScope;
 import com.digiledger.backend.service.impl.AssetServiceImpl;
@@ -392,6 +395,89 @@ class AssetServiceImplTest {
         assertEquals(LocalDate.of(2026, 11, 1), summary.latestObservedDate());
         assertEquals(new BigDecimal("-50.0"), summary.priceChangeRate());
         assertEquals(2, summary.priceHistoryCount());
+    }
+
+    @Test
+    void batchUpdateAppliesStatusCategoryAndTags() {
+        AssetMapper assets = mock(AssetMapper.class);
+        AssetTagMapMapper tagMaps = mock(AssetTagMapMapper.class);
+        DictCategoryMapper categories = mock(DictCategoryMapper.class);
+        DictTagMapper tags = mock(DictTagMapper.class);
+
+        DictCategory category = new DictCategory();
+        category.setId(5L);
+        category.setName("相机");
+        category.setLevel(1);
+        when(categories.findAll()).thenReturn(List.of(category));
+
+        DeviceAsset a1 = new DeviceAsset();
+        a1.setId(1L);
+        a1.setName("A");
+        a1.setCategoryId(9L);
+        DeviceAsset a2 = new DeviceAsset();
+        a2.setId(2L);
+        a2.setName("B");
+        a2.setCategoryId(9L);
+        when(assets.findByIds(List.of(1L, 2L))).thenReturn(List.of(a1, a2));
+        when(assets.findSuccessorsInOtherCategoriesForUpdate(anyLong(), eq(5L))).thenReturn(List.of());
+        when(tagMaps.findTagIdsByAssetId(1L)).thenReturn(List.of(10L));
+        when(tagMaps.findTagIdsByAssetId(2L)).thenReturn(List.of());
+
+        DictTag tagA = new DictTag();
+        tagA.setId(10L);
+        tagA.setName("主相机");
+        DictTag tagB = new DictTag();
+        tagB.setId(11L);
+        tagB.setName("备用");
+        when(tags.findByIds(List.of(10L, 11L))).thenReturn(List.of(tagA, tagB));
+        when(tags.findByIds(List.of(10L))).thenReturn(List.of(tagA));
+
+        AssetServiceImpl service = new AssetServiceImpl(assets, standaloneUpgradeService(),
+                mock(PurchaseMapper.class), mock(SaleMapper.class), categories, mock(DictBrandMapper.class),
+                mock(DictPlatformMapper.class), tags, tagMaps, new ObjectMapper(), mock(StoragePathHelper.class));
+
+        AssetBatchUpdateRequest request = new AssetBatchUpdateRequest();
+        request.setAssetIds(List.of(1L, 2L, 1L)); // 含重复项，应去重处理
+        request.setStatus("已闲置");
+        request.setCategoryId(5L);
+        request.setAddTagIds(List.of(10L, 11L));
+        request.setRemoveTagIds(List.of(10L));
+
+        service.batchUpdateAssets(request);
+
+        verify(assets).lockUpgradeRelationships();
+        verify(assets).batchUpdateStatus(List.of(1L, 2L), "已闲置");
+        verify(assets).updateCategory(1L, 5L, "/5");
+        verify(assets).updateCategory(2L, 5L, "/5");
+        // 添加标签：物品1已有标签10，仅补插11；物品2插入10、11。
+        ArgumentCaptor<List<AssetTagMap>> insertCaptor = ArgumentCaptor.forClass(List.class);
+        verify(tagMaps, times(2)).batchInsert(insertCaptor.capture());
+        List<AssetTagMap> firstInsert = insertCaptor.getAllValues().get(0);
+        List<AssetTagMap> secondInsert = insertCaptor.getAllValues().get(1);
+        assertEquals(1, firstInsert.size());
+        assertEquals(11L, firstInsert.get(0).getTagId());
+        assertEquals(2, secondInsert.size());
+        verify(tagMaps).deleteByAssetIdAndTagIds(1L, List.of(10L));
+        verify(tagMaps).deleteByAssetIdAndTagIds(2L, List.of(10L));
+    }
+
+    @Test
+    void batchUpdateRejectsEmptySelectionAndInvalidStatus() {
+        AssetMapper assets = mock(AssetMapper.class);
+        AssetServiceImpl service = new AssetServiceImpl(assets, standaloneUpgradeService(),
+                mock(PurchaseMapper.class), mock(SaleMapper.class), mock(DictCategoryMapper.class),
+                mock(DictBrandMapper.class), mock(DictPlatformMapper.class), mock(DictTagMapper.class),
+                mock(AssetTagMapMapper.class), new ObjectMapper(), mock(StoragePathHelper.class));
+
+        AssetBatchUpdateRequest empty = new AssetBatchUpdateRequest();
+        empty.setAssetIds(List.of());
+        assertThrows(BizException.class, () -> service.batchUpdateAssets(empty));
+
+        AssetBatchUpdateRequest badStatus = new AssetBatchUpdateRequest();
+        badStatus.setAssetIds(List.of(1L));
+        badStatus.setStatus("不存在的状态");
+        when(assets.findByIds(List.of(1L))).thenReturn(List.of(new DeviceAsset()));
+        assertThrows(BizException.class, () -> service.batchUpdateAssets(badStatus));
     }
 
     private AssetServiceImpl service(AssetMapper assets, PurchaseMapper purchases, SaleMapper sales) {

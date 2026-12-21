@@ -178,7 +178,7 @@
         <div class="editor-dark-head">
           <div>
             <h3>{{ selectedId ? `编辑${activeShortLabel}` : `新建${activeShortLabel}` }}</h3>
-            <p>{{ selectedId ? `当前选中 ID #${selectedId}` : `填写下方信息并保存为新的${activeShortLabel}` }}</p>
+            <p>{{ editorSubtitle }}</p>
           </div>
           <span class="editor-mode-pill mono" :class="{ edit: Boolean(selectedId) }">
             {{ selectedId ? 'EDIT' : 'NEW' }}
@@ -186,6 +186,15 @@
         </div>
 
         <div class="editor-body">
+          <button
+            v-if="selectedId && (activeTab === 'categories' || activeTab === 'tags')"
+            type="button"
+            class="editor-child-add"
+            @click="createChild"
+          >
+            ＋ 在此节点下新增子{{ activeShortLabel }}
+          </button>
+
           <el-form label-position="top" class="dl-form" @submit.prevent>
             <el-form-item label="名称" required>
               <el-input v-model="itemForm.name" :placeholder="`输入${activeShortLabel}名称`" />
@@ -479,6 +488,41 @@ function selectSimple(item: SimpleItem) {
 function createNew() {
   resetForm()
 }
+
+// 在当前选中节点下新增子分类 / 子标签：保留该节点为上级，切换到新建模式。
+function createChild() {
+  if (activeTab.value !== 'categories' && activeTab.value !== 'tags') return
+  const parentId = selectedId.value
+  if (parentId == null) return
+  resetForm()
+  itemForm.parentId = parentId
+}
+
+interface NamedTreeNode { id: number; name: string; children?: NamedTreeNode[] }
+
+function findTreeName(nodes: NamedTreeNode[], id: number): string | undefined {
+  for (const node of nodes) {
+    if (node.id === id) return node.name
+    if (node.children) {
+      const found = findTreeName(node.children, id)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
+const childParentName = computed(() => {
+  if (selectedId.value != null || itemForm.parentId == null) return ''
+  if (activeTab.value === 'categories') return findTreeName(categories.value, itemForm.parentId) || ''
+  if (activeTab.value === 'tags') return findTreeName(tags.value, itemForm.parentId) || ''
+  return ''
+})
+
+const editorSubtitle = computed(() => {
+  if (selectedId.value) return `当前选中 ID #${selectedId.value}`
+  if (childParentName.value) return `将在「${childParentName.value}」下新增子${activeShortLabel.value}`
+  return `填写下方信息并保存为新的${activeShortLabel.value}`
+})
 
 function itemCaption(item: SimpleItem): string {
   if (activeTab.value === 'brands') return (item as BrandItem).alias || '未设置别名'
@@ -845,6 +889,24 @@ onMounted(load)
   border: 1px solid rgba(183, 255, 60, .4);
 }
 .editor-body { padding: 20px 22px 22px; }
+.editor-child-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 38px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  border: 1.5px dashed #c9d2bc;
+  background: #f6ffdf;
+  color: #365200;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .14s, border-color .14s, color .14s;
+}
+.editor-child-add:hover { background: #ecffc9; border-color: var(--dl-black); color: #171915; }
 .editor-two-col { display: grid; grid-template-columns: 1fr 110px; gap: 12px; }
 .color-picker-row {
   display: flex;

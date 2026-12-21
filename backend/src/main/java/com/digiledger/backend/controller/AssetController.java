@@ -3,6 +3,7 @@ package com.digiledger.backend.controller;
 import com.digiledger.backend.common.ApiResponse;
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.common.ErrorCode;
+import com.digiledger.backend.model.dto.asset.AssetBatchUpdateRequest;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
 import com.digiledger.backend.model.dto.asset.AssetDetailDTO;
 import com.digiledger.backend.model.dto.asset.AssetPredecessorDTO;
@@ -123,6 +124,13 @@ public class AssetController {
     public ApiResponse<Void> updateStatus(@PathVariable(name = "id") @NotNull @Min(1) Long id,
                                           @RequestBody @Valid AssetStatusUpdateRequest request) {
         assetService.updateAssetStatus(id, request.getStatus());
+        return ApiResponse.success();
+    }
+
+    /** 批量更新物品的状态、分类与标签增删。 */
+    @PatchMapping("/batch")
+    public ApiResponse<Void> batchUpdateAssets(@RequestBody @Valid AssetBatchUpdateRequest request) {
+        assetService.batchUpdateAssets(request);
         return ApiResponse.success();
     }
 

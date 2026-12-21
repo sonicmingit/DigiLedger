@@ -425,6 +425,85 @@ public class AssetServiceImpl implements AssetService {
 
     @Override
     @Transactional
+    public void batchUpdateAssets(AssetBatchUpdateRequest request) {
+        List<Long> ids = request.getAssetIds().stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "请选择至少一个物品");
+        }
+        boolean hasStatus = StringUtils.hasText(request.getStatus());
+        boolean hasCategory = request.getCategoryId() != null;
+        boolean hasAddTags = request.getAddTagIds() != null && !request.getAddTagIds().isEmpty();
+        boolean hasRemoveTags = request.getRemoveTagIds() != null && !request.getRemoveTagIds().isEmpty();
+        if (!hasStatus && !hasCategory && !hasAddTags && !hasRemoveTags) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "未提供任何批量修改内容");
+        }
+        if (hasStatus && !VALID_STATUSES.contains(request.getStatus())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "资产状态非法");
+        }
+
+        // 涉及分类调整时，与单条更新保持一致，先串行化前代与路线关系写入。
+        if (hasCategory) {
+            assetMapper.lockUpgradeRelationships();
+        }
+        List<DeviceAsset> assets = assetMapper.findByIds(ids);
+        if (assets.size() != ids.size()) {
+            throw new BizException(ErrorCode.ASSET_NOT_FOUND);
+        }
+
+        if (hasCategory) {
+            Map<Long, DictCategory> categoryMap = loadCategoryMap();
+            DictCategory category = resolveCategory(request.getCategoryId(), categoryMap);
+            String categoryPath = buildCategoryPath(category.getId(), categoryMap);
+            for (DeviceAsset asset : assets) {
+                if (!Objects.equals(asset.getCategoryId(), category.getId())
+                        && !assetMapper.findSuccessorsInOtherCategoriesForUpdate(asset.getId(), category.getId()).isEmpty()) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR,
+                            "物品「" + asset.getName() + "」已被关联为上代产品，请先解除关联再修改分类");
+                }
+            }
+            for (DeviceAsset asset : assets) {
+                assetMapper.updateCategory(asset.getId(), category.getId(), categoryPath);
+            }
+        }
+
+        if (hasStatus) {
+            assetMapper.batchUpdateStatus(ids, request.getStatus());
+        }
+
+        if (hasAddTags) {
+            List<Long> addTagIds = validateTagIds(request.getAddTagIds());
+            for (Long assetId : ids) {
+                Set<Long> existing = new HashSet<>(assetTagMapMapper.findTagIdsByAssetId(assetId));
+                List<AssetTagMap> toInsert = addTagIds.stream()
+                        .filter(tagId -> !existing.contains(tagId))
+                        .map(tagId -> {
+                            AssetTagMap map = new AssetTagMap();
+                            map.setAssetId(assetId);
+                            map.setTagId(tagId);
+                            return map;
+                        })
+                        .toList();
+                if (!toInsert.isEmpty()) {
+                    assetTagMapMapper.batchInsert(toInsert);
+                }
+            }
+        }
+
+        if (hasRemoveTags) {
+            List<Long> removeTagIds = validateTagIds(request.getRemoveTagIds());
+            if (!removeTagIds.isEmpty()) {
+                for (Long assetId : ids) {
+                    assetTagMapMapper.deleteByAssetIdAndTagIds(assetId, removeTagIds);
+                }
+            }
+        }
+    }
+
+    @Override
+    @Transactional
     public SaleDTO updateSale(Long assetId, Long saleId, AssetSellRequest request) {
         DeviceAsset asset = Optional.ofNullable(assetMapper.findByIdForUpdate(assetId))
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));

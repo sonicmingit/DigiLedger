@@ -132,6 +132,20 @@
     </div>
 
     <template v-else>
+      <!-- 批量操作栏：选中物品后出现 -->
+      <div v-if="selectedIds.length" class="batch-bar" aria-label="批量操作栏">
+        <div class="batch-bar-left">
+          <span class="batch-count mono">已选 <b>{{ selectedIds.length }}</b> 件</span>
+          <button type="button" class="batch-link" @click="toggleSelectAll">{{ allPageSelected ? '取消全选' : '全选本页' }}</button>
+          <button type="button" class="batch-link" @click="clearSelection">取消选择</button>
+        </div>
+        <div class="batch-bar-right">
+          <button type="button" class="batch-btn" @click="openBatchDialog('status')">编辑状态</button>
+          <button type="button" class="batch-btn" @click="openBatchDialog('category')">修改分类</button>
+          <button type="button" class="batch-btn" @click="openBatchDialog('tags')">添加 / 删除标签</button>
+        </div>
+      </div>
+
       <!-- 统计与视图切换栏 -->
       <div class="list-meta-bar">
         <div class="meta-left">
@@ -186,6 +200,17 @@
           <div class="asset-visual" :class="{ soft: index % 2 }">
             <img v-if="asset.coverImageUrl" :src="asset.coverImageUrl" :alt="asset.name" />
             <strong v-else>{{ initials(asset.name) }}</strong>
+            <button
+              type="button"
+              class="asset-check"
+              :class="{ on: isSelected(asset.id) }"
+              :aria-label="isSelected(asset.id) ? '取消选择该物品' : '选择该物品'"
+              @click.stop="toggleSelect(asset.id)"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4.5 10.2l3.6 3.6 7.4-8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
             <span class="status-pill floating" :class="statusClass(asset.status)">{{ asset.status }}</span>
             <span
               v-if="asset.latestObservedPrice != null"
@@ -236,6 +261,19 @@
           <table class="assets-table">
             <thead>
               <tr>
+                <th class="col-check">
+                  <button
+                    type="button"
+                    class="asset-check"
+                    :class="{ on: allPageSelected }"
+                    aria-label="全选本页"
+                    @click.stop="toggleSelectAll"
+                  >
+                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M4.5 10.2l3.6 3.6 7.4-8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </th>
                 <th class="sortable" :class="{ sorted: sortBy === 'name' }" @click="toggleSort('name')">
                   物品 <b class="sort-icon">{{ sortIndicator('name') }}</b>
                 </th>
@@ -268,6 +306,19 @@
                 @click="openDetail(asset.id)"
                 @keyup.enter="openDetail(asset.id)"
               >
+                <td class="col-check" @click.stop>
+                  <button
+                    type="button"
+                    class="asset-check"
+                    :class="{ on: isSelected(asset.id) }"
+                    :aria-label="isSelected(asset.id) ? '取消选择该物品' : '选择该物品'"
+                    @click.stop="toggleSelect(asset.id)"
+                  >
+                    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M4.5 10.2l3.6 3.6 7.4-8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </td>
                 <td>
                   <div class="list-item-name">
                     <div class="list-thumb">
@@ -373,6 +424,118 @@
         </button>
       </template>
     </el-dialog>
+
+    <!-- 批量操作弹窗（曜石黑顶栏，统一视觉体系） -->
+    <el-dialog
+      v-model="batchDialogOpen"
+      :show-close="false"
+      width="min(520px, calc(100vw - 24px))"
+      class="assets-dark-dialog"
+      destroy-on-close
+    >
+      <template #header>
+        <div class="assets-dialog-head">
+          <h3>{{ batchDialogTitle }}</h3>
+          <div class="assets-dialog-right">
+            <span class="batch-dialog-count mono">已选 {{ selectedIds.length }} 件</span>
+            <button type="button" class="dark-close-circle" aria-label="关闭" @click="closeBatchDialog">×</button>
+          </div>
+        </div>
+      </template>
+
+      <div class="batch-dialog-body">
+        <!-- 编辑状态 -->
+        <div v-if="batchDialog === 'status'" class="batch-field">
+          <label class="batch-label">目标状态</label>
+          <div class="batch-status-options">
+            <button
+              v-for="s in statuses"
+              :key="s"
+              type="button"
+              class="status-pill batch-status-pill"
+              :class="[statusClass(s), { on: batchStatus === s }]"
+              @click="batchStatus = s"
+            >
+              {{ s }}
+            </button>
+          </div>
+        </div>
+
+        <!-- 修改分类 -->
+        <div v-else-if="batchDialog === 'category'" class="batch-field">
+          <label class="batch-label">目标分类</label>
+          <el-cascader
+            v-model="batchCategoryId"
+            class="batch-cascader"
+            popper-class="assets-dark-popper assets-dark-cascader-popper"
+            :options="categories"
+            :props="categoryProps"
+            placeholder="选择目标分类"
+          />
+        </div>
+
+        <!-- 添加 / 删除标签 -->
+        <template v-else-if="batchDialog === 'tags'">
+          <div class="batch-field">
+            <label class="batch-label">操作方式</label>
+            <div class="batch-tag-mode" role="tablist" aria-label="标签操作方式">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="batchTagMode === 'add'"
+                :class="{ active: batchTagMode === 'add' }"
+                @click="batchTagMode = 'add'"
+              >
+                添加标签
+              </button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="batchTagMode === 'remove'"
+                :class="{ active: batchTagMode === 'remove' }"
+                @click="batchTagMode = 'remove'"
+              >
+                删除标签
+              </button>
+            </div>
+          </div>
+          <div class="batch-field">
+            <label class="batch-label">{{ batchTagMode === 'add' ? '要添加的标签' : '要删除的标签' }}</label>
+            <el-select
+              v-if="batchTagMode === 'add'"
+              v-model="batchAddTagIds"
+              class="batch-tag-select"
+              multiple
+              filterable
+              collapse-tags
+              :max-collapse-tags="2"
+              placeholder="选择要添加的标签"
+            >
+              <el-option v-for="item in flatTags" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+            <el-select
+              v-else
+              v-model="batchRemoveTagIds"
+              class="batch-tag-select"
+              multiple
+              filterable
+              collapse-tags
+              :max-collapse-tags="2"
+              placeholder="选择要删除的标签"
+            >
+              <el-option v-for="item in flatTags" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+          </div>
+        </template>
+      </div>
+
+      <template #footer>
+        <button type="button" class="dl-btn-cancel" @click="closeBatchDialog">取消</button>
+        <button type="button" class="batch-confirm-btn" :disabled="batchSaving || !batchConfirmEnabled" @click="runBatch">
+          {{ batchSaving ? '处理中…' : '确认更新' }}
+        </button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -380,7 +543,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { deleteAsset, fetchAsset, fetchAssets, fetchAssetsPage, type AssetQuery } from '@/api/assets'
+import { batchUpdateAssets, deleteAsset, fetchAsset, fetchAssets, fetchAssetsPage, type AssetBatchPayload, type AssetQuery } from '@/api/assets'
 import { fetchBrands, fetchCategories, fetchPlatforms, fetchTags } from '@/api/settings'
 import type { AssetStatus, AssetSummary, BrandItem, CategoryNode, PlatformItem, TagItem, TagNode } from '@/types'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -419,6 +582,16 @@ const priceTargetAsset = ref<AssetSummary | null>(null)
 const deleteDialogOpen = ref(false)
 const deleteTarget = ref<AssetSummary | null>(null)
 const deleting = ref(false)
+// 批量选择与批量操作
+const selectedIds = ref<number[]>([])
+const batchDialog = ref<'status' | 'category' | 'tags' | null>(null)
+const batchDialogOpen = ref(false)
+const batchStatus = ref<AssetStatus | ''>('')
+const batchCategoryId = ref<number>()
+const batchTagMode = ref<'add' | 'remove'>('add')
+const batchAddTagIds = ref<number[]>([])
+const batchRemoveTagIds = ref<number[]>([])
+const batchSaving = ref(false)
 let loadId = 0
 
 const statuses: AssetStatus[] = ['使用中', '已闲置', '待出售', '已出售', '已丢弃']
@@ -503,6 +676,7 @@ async function load() {
   const filters = routeFilters.value
   loading.value = true
   error.value = ''
+  clearSelection()
   try {
     const result = await fetchAssetsPage({
       ...filters,
@@ -622,6 +796,70 @@ async function confirmDelete() {
     ElMessage.error((e as Error).message)
   } finally {
     deleting.value = false
+  }
+}
+
+// —— 批量选择与批量操作 ——
+function isSelected(id: number) {
+  return selectedIds.value.includes(id)
+}
+function toggleSelect(id: number) {
+  selectedIds.value = isSelected(id)
+    ? selectedIds.value.filter(v => v !== id)
+    : [...selectedIds.value, id]
+}
+const allPageSelected = computed(() => assets.value.length > 0 && assets.value.every(a => isSelected(a.id)))
+function toggleSelectAll() {
+  selectedIds.value = allPageSelected.value ? [] : assets.value.map(a => a.id)
+}
+function clearSelection() {
+  selectedIds.value = []
+}
+function openBatchDialog(type: 'status' | 'category' | 'tags') {
+  if (!selectedIds.value.length) return
+  batchStatus.value = ''
+  batchCategoryId.value = undefined
+  batchTagMode.value = 'add'
+  batchAddTagIds.value = []
+  batchRemoveTagIds.value = []
+  batchDialog.value = type
+  batchDialogOpen.value = true
+}
+function closeBatchDialog() {
+  batchDialogOpen.value = false
+}
+const batchDialogTitle = computed(() => {
+  if (batchDialog.value === 'status') return '批量编辑状态'
+  if (batchDialog.value === 'category') return '批量修改分类'
+  if (batchDialog.value === 'tags') return '批量添加 / 删除标签'
+  return '批量操作'
+})
+const batchConfirmEnabled = computed(() => {
+  if (batchDialog.value === 'status') return Boolean(batchStatus.value)
+  if (batchDialog.value === 'category') return batchCategoryId.value != null
+  if (batchDialog.value === 'tags') return batchTagMode.value === 'add' ? batchAddTagIds.value.length > 0 : batchRemoveTagIds.value.length > 0
+  return false
+})
+async function runBatch() {
+  if (!batchConfirmEnabled.value || !selectedIds.value.length) return
+  const payload: AssetBatchPayload = { assetIds: [...selectedIds.value] }
+  if (batchDialog.value === 'status') payload.status = batchStatus.value
+  else if (batchDialog.value === 'category') payload.categoryId = batchCategoryId.value
+  else if (batchDialog.value === 'tags') {
+    if (batchTagMode.value === 'add') payload.addTagIds = [...batchAddTagIds.value]
+    else payload.removeTagIds = [...batchRemoveTagIds.value]
+  }
+  batchSaving.value = true
+  try {
+    await batchUpdateAssets(payload)
+    ElMessage.success('批量更新完成')
+    closeBatchDialog()
+    clearSelection()
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    batchSaving.value = false
   }
 }
 
@@ -1253,6 +1491,129 @@ onMounted(async () => {
   cursor: pointer;
 }
 .dl-btn-danger:disabled { opacity: .5; cursor: not-allowed; }
+
+/* 3. 批量选择与批量操作 */
+.asset-check {
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  border: 1.5px solid #cdd3c6;
+  background: #fff;
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background .14s, border-color .14s, color .14s, box-shadow .14s;
+  flex: none;
+}
+.asset-check svg { width: 14px; height: 14px; }
+.asset-check:hover { border-color: var(--dl-black); }
+.asset-check.on {
+  background: var(--dl-lime);
+  border-color: var(--dl-black);
+  color: var(--dl-black);
+  box-shadow: 0 0 0 2px rgba(183, 255, 60, .35);
+}
+.asset-visual .asset-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  box-shadow: 0 4px 10px rgba(15, 16, 14, .14);
+}
+.col-check { width: 46px; text-align: center; }
+.assets-table thead .asset-check { background: #1a1e17; border-color: #3a4133; }
+.assets-table thead .asset-check.on { background: var(--dl-lime); border-color: var(--dl-lime); color: var(--dl-black); }
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background: #f4ffdf;
+  border: 1px solid #cce98f;
+  box-shadow: 0 8px 22px rgba(15, 16, 14, .06);
+}
+.batch-bar-left { display: flex; align-items: center; gap: 12px; }
+.batch-count { font-size: 13px; font-weight: 700; color: #365200; }
+.batch-count b { font-size: 15px; }
+.batch-link {
+  border: 0;
+  background: transparent;
+  color: #365200;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+.batch-link:hover { color: #171915; }
+.batch-bar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.batch-btn {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--dl-black);
+  background: #fff;
+  color: var(--dl-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .14s, color .14s;
+}
+.batch-btn:hover { background: var(--dl-black); color: var(--dl-lime); }
+
+/* 批量操作弹窗 */
+.batch-dialog-body { padding: 4px 2px 0; }
+.batch-field { margin-bottom: 18px; }
+.batch-field:last-child { margin-bottom: 0; }
+.batch-label { display: block; margin-bottom: 8px; font-size: 12.5px; font-weight: 700; color: var(--dl-text-secondary); }
+.batch-status-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.batch-status-pill { cursor: pointer; height: 30px; padding: 0 14px; }
+.batch-status-pill.on { box-shadow: 0 0 0 2px var(--dl-black); }
+.batch-tag-mode { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--dl-black); gap: 4px; }
+.batch-tag-mode button {
+  height: 30px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #aeb6a8;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .14s, color .14s;
+}
+.batch-tag-mode button.active { background: var(--dl-lime); color: var(--dl-black); }
+.batch-cascader,
+.batch-tag-select { width: 100%; }
+.batch-dialog-count {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(183, 255, 60, .16);
+  color: var(--dl-lime);
+  border: 1px solid rgba(183, 255, 60, .4);
+  font-size: 11px;
+  font-weight: 700;
+}
+.batch-confirm-btn {
+  height: 38px;
+  min-width: 104px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--dl-black);
+  color: var(--dl-lime);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.batch-confirm-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 @media (max-width: 1560px) {
   .dark-search-box { flex: 1 1 190px; }
