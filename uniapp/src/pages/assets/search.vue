@@ -2,20 +2,22 @@
   <view class="page search-page">
     <view class="search-page__header">
       <PageBackButton fallback="/pages/assets/home" />
-      <AppHeader title="搜索物品" subtitle="筛选并快速找到物品" />
+      <AppHeader title="搜索物品" subtitle="按名称、品牌、标签快速定位" />
     </view>
-    <view class="search card"
-      ><image
+    <view class="search card">
+      <image
         class="search-icon"
         src="/static/icons/search.svg"
         aria-hidden="true"
-      /><input
+      />
+      <input
         v-model="keyword"
         confirm-type="search"
         placeholder="搜索名称、品牌或备注"
         @confirm="load"
         @input="scheduleLoad"
-      /><text
+      />
+      <text
         v-if="keyword"
         class="clear touch"
         role="button"
@@ -24,8 +26,24 @@
         @keyup.enter="clearKeyword"
         @keyup.space="clearKeyword"
         >清除</text
-    ></view>
-    <text class="section-label">状态</text>
+      >
+    </view>
+    <view class="status-head">
+      <text class="section-label">状态</text>
+      <view
+        class="filter-toggle touch"
+        :class="{ active: filterExpanded || activeFilterCount > 0 }"
+        role="button"
+        tabindex="0"
+        :aria-expanded="filterExpanded"
+        @click="filterExpanded = !filterExpanded"
+        @keyup.enter="filterExpanded = !filterExpanded"
+        @keyup.space="filterExpanded = !filterExpanded"
+      >
+        <text>{{ activeFilterCount ? `筛选 (${activeFilterCount})` : "更多筛选" }}</text>
+        <text class="filter-toggle-cue">{{ filterExpanded ? "收起" : "展开" }}</text>
+      </view>
+    </view>
     <view class="pills">
       <view
         v-for="item in states"
@@ -50,43 +68,35 @@
         >{{ item }}</view
       >
     </view>
-    <view
-      class="filter-toggle touch"
-      role="button"
-      tabindex="0"
-      :aria-expanded="filterExpanded"
-      @click="filterExpanded = !filterExpanded"
-      @keyup.enter="filterExpanded = !filterExpanded"
-      @keyup.space="filterExpanded = !filterExpanded"
-      ><text>{{ activeFilterCount ? `已选 ${activeFilterCount} 项筛选` : "更多筛选" }}</text
-      ><text>{{ filterExpanded ? "收起" : "展开" }}</text></view
-    >
     <view v-if="filterExpanded" class="filter-panel card">
-      <view class="filter-field"
-        ><text>分类</text
-        ><TreeSelect
+      <view class="filter-field">
+        <text>分类</text>
+        <TreeSelect
           v-model="categoryId"
           :nodes="categories"
           placeholder="全部分类"
           clear-label="全部分类"
           search-placeholder="搜索分类"
           @change="load()"
-        /></view
-      ><view class="filter-grid"
-        ><view class="filter-field"
-          ><text>品牌</text
-          ><picker :range="brandOptions" range-key="name" @change="pickBrand"
-            ><view class="picker">{{ selectedBrand?.name || "全部品牌" }}</view></picker
-          ></view
-        ><view class="filter-field"
-          ><text>来源平台</text
-          ><picker :range="platformOptions" range-key="name" @change="pickPlatform"
-            ><view class="picker">{{ selectedPlatform?.name || "全部平台" }}</view></picker
-          ></view
-        ></view
-      ><view class="filter-field"
-        ><text>标签</text
-        ><TreeSelect
+        />
+      </view>
+      <view class="filter-grid">
+        <view class="filter-field">
+          <text>品牌</text>
+          <picker :range="brandOptions" range-key="name" @change="pickBrand">
+            <view class="picker">{{ selectedBrand?.name || "全部品牌" }}</view>
+          </picker>
+        </view>
+        <view class="filter-field">
+          <text>来源平台</text>
+          <picker :range="platformOptions" range-key="name" @change="pickPlatform">
+            <view class="picker">{{ selectedPlatform?.name || "全部平台" }}</view>
+          </picker>
+        </view>
+      </view>
+      <view class="filter-field">
+        <text>标签</text>
+        <TreeSelect
           v-model="tagIds"
           :nodes="tags"
           multiple
@@ -94,9 +104,10 @@
           clear-label="不限标签"
           search-placeholder="搜索标签"
           @change="load()"
-        /></view
-      ><view class="reset-row"
-        ><view
+        />
+      </view>
+      <view class="reset-row">
+        <view
           class="reset touch"
           role="button"
           tabindex="0"
@@ -105,9 +116,9 @@
           @keyup.enter="activeFilterCount && resetFilters()"
           @keyup.space="activeFilterCount && resetFilters()"
           >清除筛选</view
-        ></view
-      ></view
-    >
+        >
+      </view>
+    </view>
     <view class="results">
       <text class="found" aria-live="polite">找到 {{ assets.length }} 件</text>
       <view class="result-actions">
@@ -136,8 +147,8 @@
         </view>
       </view>
     </view>
-    <view v-if="loading" class="loading">搜索中…</view
-    ><view
+    <view v-if="loading" class="loading">搜索中…</view>
+    <view
       v-else-if="error"
       class="error touch"
       role="button"
@@ -146,7 +157,8 @@
       @keyup.enter="load"
       @keyup.space="load"
       >{{ error }}</view
-    ><view v-else-if="!assets.length" class="empty card">没有匹配的物品</view>
+    >
+    <view v-else-if="!assets.length" class="empty card">没有匹配的物品</view>
     <view v-if="viewMode === 'grid'" class="asset-grid">
       <view
         v-for="asset in assets"
@@ -159,7 +171,7 @@
         @keyup.enter="detail(asset.id)"
         @keyup.space="detail(asset.id)"
       >
-        <image
+        <MediaImage
           v-if="asset.coverImageUrl"
           :src="resolveMediaUrl(asset.coverImageUrl)"
           mode="aspectFill"
@@ -185,15 +197,18 @@
         @select="detail"
       />
     </template>
+    <BottomNav active="assets" />
   </view>
 </template>
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import AppHeader from "@/components/AppHeader.vue";
+import BottomNav from "@/components/BottomNav.vue";
 import PageBackButton from "@/components/PageBackButton.vue";
 import AssetCard from "@/components/AssetCard.vue";
 import TreeSelect from "@/components/TreeSelect.vue";
+import MediaImage from "@/components/MediaImage.vue";
 import {
   api,
   type Asset,
@@ -202,8 +217,9 @@ import {
   type DictionaryPlatform,
   type DictionaryTag,
 } from "@/services/api";
-import { categoryPathLabel } from "@/utils/dictionaries";
 import { resolveMediaUrl } from "@/services/media";
+import { categoryPathLabel } from "@/utils/dictionaries";
+
 const keyword = ref(""),
   state = ref("全部"),
   states = ["全部", "使用中", "已闲置", "待出售", "已出售", "已丢弃"],
@@ -221,6 +237,7 @@ const keyword = ref(""),
   platformId = ref<number>(),
   tagIds = ref<number[]>([]),
   sortKey = ref("purchase-desc");
+
 const brandOptions = computed(() => brands.value),
   platformOptions = computed(() => platforms.value),
   selectedBrand = computed(() =>
@@ -236,6 +253,7 @@ const brandOptions = computed(() => brands.value),
       Number(!!platformId.value) +
       tagIds.value.length,
   );
+
 const sortOptions = [
     { label: "最近购买", value: "purchase-desc" },
     { label: "最早购买", value: "purchase-asc" },
@@ -245,6 +263,7 @@ const sortOptions = [
   currentSort = computed(
     () => sortOptions.find((item) => item.value === sortKey.value) || sortOptions[0],
   );
+
 function sortAssets(rows: Asset[]) {
   const copy = [...rows];
   if (sortKey.value === "purchase-asc")
@@ -267,6 +286,7 @@ function sortAssets(rows: Asset[]) {
       new Date(a.purchaseDate || 0).getTime(),
   );
 }
+
 async function load() {
   loading.value = true;
   error.value = "";
@@ -293,6 +313,7 @@ async function load() {
     loading.value = false;
   }
 }
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 function scheduleLoad() {
   clearTimeout(timer);
@@ -330,6 +351,7 @@ const money = (value?: number) =>
   })}`;
 const detail = (id: number) =>
   uni.navigateTo({ url: `/pages/assets/detail?id=${id}` });
+
 onLoad(async () => {
   const [categoryRows, brandRows, platformRows, tagRows] = await Promise.all([
     api.categories().catch(() => []),
@@ -349,77 +371,168 @@ onShow(() => {
 </script>
 <style scoped>
 .search-page {
-  padding-bottom: var(--space-xl);
+  background: var(--dl-bg);
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
 }
 .search-page__header {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-sm);
+  gap: 6px;
+}
+.search-page__header :deep(.page-back) {
+  margin-top: 2px;
 }
 .search-page__header :deep(.header) {
   flex: 1;
   min-width: 0;
 }
 .search {
-  min-height: 56px;
-  padding: 0 var(--space-md);
+  min-height: 52px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
-  border-color: var(--color-rule);
-  box-shadow: var(--shadow-card);
+  border: 0;
+  border-radius: 999px;
+  background: var(--dl-card);
+  box-shadow: var(--shadow-soft);
 }
 .search input {
   flex: 1;
-  height: 54px;
+  height: 52px;
   min-width: 0;
-  font-size: var(--text-base);
+  font-size: 14px;
 }
 .search-icon {
   width: 18px;
   height: 18px;
-  margin-right: var(--space-sm);
+  margin-right: 12px;
   opacity: 0.78;
 }
 .clear {
-  color: var(--color-focus);
-  font-size: var(--text-sm);
+  min-height: 36px;
+  color: var(--dl-deep-accent);
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
+.status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 10px;
+}
 .section-label {
-  display: block;
-  margin: var(--space-lg) 0 var(--space-xs);
-  color: var(--color-ink-2);
-  font-size: var(--text-sm);
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.filter-toggle {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--dl-card);
+  color: var(--dl-text-secondary);
+  box-shadow: 0 2px 8px rgba(15, 16, 14, 0.04);
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.filter-toggle.active {
+  background: var(--dl-accent-soft);
+  color: var(--dl-text);
   font-weight: 600;
+}
+.filter-toggle-cue {
+  color: var(--dl-muted);
+  font-size: 11px;
 }
 .pills {
   display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   width: 100%;
-  gap: var(--space-2xs);
+  gap: 8px;
+  padding-bottom: 2px;
 }
 .pills .pill {
-  min-width: 0;
-  flex: 1;
-  padding: 0 var(--space-2xs);
-  font-size: var(--text-xs);
+  min-height: 36px;
+  flex: 0 0 auto;
+  padding: 0 18px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.filter-panel {
+  margin-top: 12px;
+  padding: 18px;
+  border-radius: 24px;
+  box-shadow: var(--shadow-card);
+}
+.filter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.filter-field + .filter-field,
+.filter-grid + .filter-field {
+  margin-top: 14px;
+}
+.filter-grid .filter-field + .filter-field {
+  margin-top: 0;
+}
+.filter-field > text {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.picker {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--dl-bg);
+  color: var(--dl-text);
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+}
+.reset-row {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dl-bg);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.reset {
+  width: auto;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--dl-bg);
+  color: var(--dl-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
 }
 .results {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--space-xs);
-  margin: var(--space-lg) 0 var(--space-sm);
+  gap: 8px;
+  margin: 22px 0 14px;
 }
 .found {
   font-family: var(--font-display);
-  font-size: var(--text-md);
+  font-size: 18px;
   font-weight: 700;
+  color: var(--dl-text);
 }
 .sort {
-  color: var(--color-focus);
-  font-size: var(--text-sm);
+  color: var(--dl-text-secondary);
+  font-size: 12px;
   white-space: nowrap;
 }
 .result-actions {
@@ -427,16 +540,18 @@ onShow(() => {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-xs);
+  gap: 8px;
 }
 .view-toggle {
-  width: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  border: var(--rule-hairline);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--color-ink);
+  width: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dl-card);
+  color: var(--dl-text);
+  box-shadow: var(--shadow-soft);
 }
 .mode-icon {
   width: 14px;
@@ -446,22 +561,22 @@ onShow(() => {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   grid-template-rows: repeat(2, 1fr);
-  gap: var(--space-3xs);
+  gap: 2px;
 }
 .mode-icon.grid-cue > view {
-  border-radius: var(--space-3xs);
+  border-radius: 2px;
   background: currentColor;
 }
 .mode-icon.list-cue {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: var(--space-3xs);
+  gap: 2px;
 }
 .mode-icon.list-cue > view {
   width: 100%;
   height: 2px;
-  border-radius: var(--radius-pill);
+  border-radius: 999px;
   background: currentColor;
 }
 .mode-icon.list-cue > view:last-child {
@@ -470,7 +585,7 @@ onShow(() => {
 .asset-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-sm);
+  gap: 12px;
 }
 .asset-tile {
   position: relative;
@@ -478,35 +593,32 @@ onShow(() => {
   min-height: 0;
   aspect-ratio: 1;
   padding: 0;
-  border: var(--rule-hairline);
-  border-radius: var(--radius-card);
-  background: var(--color-paper-2);
+  border: 0;
+  border-radius: 24px;
+  background: var(--dl-card);
   box-shadow: var(--shadow-card);
   overflow: hidden;
 }
-.asset-tile > image,
 .tile-fallback {
   width: 100%;
   height: 100%;
-}
-.tile-fallback {
-  background: var(--color-accent-soft);
-  color: var(--color-accent-ink);
+  background: var(--dl-accent-soft);
+  color: var(--dl-text);
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
-  font-size: var(--text-lg);
+  font-size: 24px;
   font-weight: 700;
 }
 .tile-copy {
   position: absolute;
   inset: auto 0 0;
   min-width: 0;
-  min-height: 56px;
-  padding: var(--space-xs) var(--space-sm);
-  background: var(--color-ink);
-  color: var(--color-paper);
+  min-height: 54px;
+  padding: 8px 12px;
+  background: rgba(15, 16, 14, 0.84);
+  color: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -520,87 +632,14 @@ onShow(() => {
   text-overflow: ellipsis;
 }
 .tile-copy text:first-child {
-  font-size: var(--text-sm);
+  font-size: 13px;
   font-weight: 700;
 }
 .tile-copy text:last-child {
-  margin-top: var(--space-2xs);
-  font-family: var(--font-label);
-  font-size: var(--text-xs);
-  font-weight: 700;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dl-lime);
   font-variant-numeric: tabular-nums;
-}
-.filter-toggle {
-  justify-content: space-between;
-  min-height: 48px;
-  margin-top: var(--space-xs);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-input);
-  background: var(--color-cyan-soft);
-  color: var(--color-ink-2);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.filter-panel {
-  margin-top: var(--space-xs);
-  padding: var(--space-md);
-  box-shadow: none;
-}
-.filter-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-xs);
-}
-.filter-field + .filter-field,
-.filter-grid + .filter-field {
-  margin-top: var(--space-sm);
-}
-.filter-grid .filter-field + .filter-field {
-  margin-top: 0;
-}
-.filter-field > text {
-  display: block;
-  margin-bottom: var(--space-xs);
-  color: var(--color-ink-2);
-  font-size: var(--text-sm);
-}
-.picker {
-  min-height: 48px;
-  padding: 0 var(--space-sm);
-  border: var(--rule-hairline);
-  border-radius: var(--radius-input);
-  background: var(--color-paper-2);
-  display: flex;
-  align-items: center;
-  font-size: var(--text-sm);
-}
-.reset {
-  width: auto;
-  min-height: 44px;
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-input);
-  color: var(--color-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.reset-row {
-  margin-top: var(--space-md);
-  padding-top: var(--space-xs);
-  border-top: var(--rule-hairline);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-.reset:active {
-  background: var(--color-paper-2);
-  transform: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .reset:hover {
-    background: var(--color-paper-2);
-    color: var(--color-ink-2);
-    transform: none;
-  }
 }
 </style>

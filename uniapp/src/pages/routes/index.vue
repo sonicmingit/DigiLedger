@@ -30,7 +30,7 @@
       @keyup.space="openRoute(route.id)"
     >
       <view class="route-covers">
-        <image
+        <MediaImage
           v-for="(cover, index) in route.coverImageUrls?.slice(0, 3)"
           :key="cover"
           :src="resolveMediaUrl(cover)"
@@ -58,7 +58,7 @@
         </view>
       </view>
     </view>
-    <BottomNav active="routes" />
+    <BottomNav active="assets" />
   </view>
 </template>
 
@@ -67,9 +67,9 @@ import { ref } from "vue";
 import { onLoad, onPullDownRefresh } from "@dcloudio/uni-app";
 import BottomNav from "@/components/BottomNav.vue";
 import PageBackButton from "@/components/PageBackButton.vue";
+import MediaImage from "@/components/MediaImage.vue";
 import { api, type UpgradeRoute } from "@/services/api";
 import { resolveMediaUrl } from "@/services/media";
-
 const routes = ref<UpgradeRoute[]>([]),
   loading = ref(false),
   error = ref("");
@@ -108,7 +108,8 @@ onPullDownRefresh(load);
 
 <style scoped>
 .route-page {
-  padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  background: var(--dl-bg);
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
 }
 .topbar {
   display: flex;
@@ -133,7 +134,7 @@ onPullDownRefresh(load);
 .route-card {
   min-height: 132px;
   margin-bottom: var(--space-sm);
-  padding: var(--space-sm);
+  padding: var(--space-md);
   justify-content: flex-start;
 }
 .route-covers {
@@ -142,18 +143,19 @@ onPullDownRefresh(load);
   height: 96px;
   position: relative;
 }
-.route-covers > image {
+.route-covers > :deep(image),
+.route-covers > :deep(.media-image) {
   position: absolute;
   width: 72px;
   height: 96px;
-  border: 3px solid var(--color-surface);
-  border-radius: var(--radius-input);
+  border: 3px solid var(--dl-card);
+  border-radius: 14px;
 }
-.route-covers > image:nth-child(2) {
-  left: var(--space-sm);
+.route-covers > :deep(.media-image:nth-child(2)) {
+  left: 12px;
 }
-.route-covers > image:nth-child(3) {
-  left: var(--space-lg);
+.route-covers > :deep(.media-image:nth-child(3)) {
+  left: 24px;
 }
 .route-fallback {
   width: 96px;
@@ -167,6 +169,8 @@ onPullDownRefresh(load);
 .route-fallback image {
   width: 34px;
   height: 34px;
+  filter: brightness(0);
+  opacity: 0.72;
 }
 .route-copy {
   min-width: 0;
@@ -191,6 +195,8 @@ onPullDownRefresh(load);
   padding: var(--space-2xs) var(--space-xs);
   border-radius: var(--radius-pill);
   background: var(--dl-accent-soft);
+  color: var(--dl-text);
+  font-weight: 700;
   font-size: var(--text-xs);
 }
 .route-period {
@@ -208,3 +214,8 @@ onPullDownRefresh(load);
   font-weight: 600;
 }
 </style>
+
+
+
+
+

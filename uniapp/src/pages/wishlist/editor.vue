@@ -12,7 +12,7 @@
       </button>
     </view>
     <view class="cover" @click="chooseImage">
-      <image v-if="form.imageUrl" :src="resolveMediaUrl(form.imageUrl)" mode="aspectFill" />
+      <MediaImage v-if="form.imageUrl" :src="resolveMediaUrl(form.imageUrl)" mode="aspectFill" />
       <template v-else>
         <image class="image-icon" src="/static/icons/image.svg" />
         <text class="cover-title">添加图片</text>
@@ -115,8 +115,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
-import TreeSelect from "@/components/TreeSelect.vue";
 import PageBackButton from "@/components/PageBackButton.vue";
+import TreeSelect from "@/components/TreeSelect.vue";
+import MediaImage from "@/components/MediaImage.vue";
 import {
   api,
   type CategoryNode,
@@ -125,7 +126,6 @@ import {
 } from "@/services/api";
 import { checkUploadSize, uploadFile } from "@/services/http";
 import { resolveMediaUrl } from "@/services/media";
-
 const id = ref(0),
   saving = ref(false),
   categoryTree = ref<CategoryNode[]>([]),
@@ -296,24 +296,25 @@ onLoad(async (query) => {
   height: 36px;
   margin: 0 0 0 auto;
   padding: 0 14px;
-  border: var(--rule-hairline);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--color-ink);
+  border: 0;
+  border-radius: 999px;
+  background: var(--dl-card);
+  color: var(--dl-text);
+  box-shadow: var(--shadow-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-sm);
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
 }
 .save-button[disabled] {
-  color: var(--color-muted);
+  color: var(--dl-muted);
   opacity: 0.6;
 }
 .cover {
-  height: 130px;
+  height: 152px;
   overflow: hidden;
   border-radius: 28px;
   background: var(--dl-accent-soft);
@@ -361,14 +362,15 @@ onLoad(async (query) => {
 .field textarea,
 .picker {
   width: 100%;
-  min-height: 48px;
-  padding: 0 16px;
-  border: var(--rule-hairline);
+  min-height: 50px;
+  padding: 0 18px;
+  border: 0;
   outline: 2px solid transparent;
   outline-offset: 1px;
-  border-radius: 12px;
-  background: #fff;
-  font-size: 14px;
+  border-radius: 18px;
+  background: var(--dl-card);
+  box-shadow: 0 4px 14px rgba(15, 16, 14, 0.035);
+  font-size: 15px;
 }
 .field input:focus-within {
   border-color: var(--color-focus);
@@ -398,16 +400,22 @@ onLoad(async (query) => {
   flex: 1;
 }
 .submit {
-  width: min(calc(100% - (var(--space-xl) * 2)), 296px);
-  min-height: 44px;
-  height: 44px;
-  margin: 34px auto 0;
-  padding: 0 var(--space-lg);
+  width: 100%;
+  min-height: 52px;
+  height: 52px;
+  margin: 28px auto 0;
+  padding: 0 24px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-sm);
+  font-size: 15px;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
 }
 </style>
+
+
+
+
+

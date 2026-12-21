@@ -1,40 +1,63 @@
-/* Hallmark · macrostructure: Workbench · genre: playful · theme: Hum
- * Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4
- * audience: personal use · task: query and maintain items · tone: light and playful
- * enrichment: none · navigation: existing mobile bottom rail · footer: not applicable to app shell
- * contrast: pass (40–41) · nav: app bottom rail · footer: n/a · slop: pass (42–45)
- * honest: pass (46) · chrome: pass (47) · tokens: pass (48) · responsive: pass (49)
- * icons: pass (30) · mobile: pass (34, 49, 50–57)
+/* DigiLedger Figma Design System Tokens
+ * Source: docs/figma-rebuild/DESIGN_CONTRACT.md (Figma 0l4BbT07ZRmYxgNjL89pkz)
  */
 :root {
-  --color-paper: oklch(97% 0.012 95);
-  --color-paper-2: oklch(94% 0.016 95);
-  --color-paper-3: oklch(91% 0.02 95);
-  --color-surface: oklch(99% 0.008 95);
-  --color-ink: oklch(20% 0.012 250);
-  --color-ink-2: oklch(35% 0.014 120);
-  --color-muted: oklch(50% 0.012 110);
-  --color-rule: oklch(87% 0.014 95);
-  --color-accent: oklch(89% 0.2 128);
-  --color-accent-deep: oklch(76% 0.18 128);
-  --color-accent-soft: oklch(94% 0.09 128);
-  --color-accent-ink: oklch(20% 0.012 250);
-  --color-cyan: oklch(70% 0.12 220);
-  --color-cyan-soft: oklch(94% 0.045 220);
-  --color-coral: oklch(68% 0.18 25);
-  --color-coral-soft: oklch(94% 0.045 25);
-  --color-success: oklch(65% 0.16 150);
-  --color-warning: oklch(75% 0.14 75);
-  --color-danger: oklch(56% 0.19 25);
-  --color-focus: oklch(56% 0.17 245);
-  --color-overlay: oklch(20% 0.012 250 / 0.48);
-  --color-shadow-contact: oklch(20% 0.012 250 / 0.08);
-  --color-shadow-ambient: oklch(20% 0.012 250 / 0.1);
+  /* Canonical DigiLedger Figma palette */
+  --dl-text: #171915;
+  --dl-text-secondary: #4e534b;
+  --dl-muted: #7a8075;
+  --dl-black: #0f100e;
+  --dl-lime: #b7ff3c;
+  --dl-white: #ffffff;
+  --dl-card: #ffffff;
+  --dl-accent-soft: #e8ffc0;
+  --dl-accent-circle: #d5ff7a;
+  --dl-deep-accent: #3d5f0b;
+  --dl-bg-alt: #eef0eb;
+  --dl-bg: #f5f6f3;
+  --dl-border: #e3e6de;
+  --dl-success: #29c477;
+  --dl-warning: #f5a623;
+  --dl-danger: #d94b4b;
 
-  --font-display: "Bricolage Grotesque", "Noto Sans SC", sans-serif;
-  --font-body: "Noto Sans SC", sans-serif;
-  --font-label: "Bricolage Grotesque", "Noto Sans SC", sans-serif;
+  /* Radii (12 / 20 / 28 / 999) */
+  --dl-radius-sm: 12px;
+  --dl-radius-md: 20px;
+  --dl-radius-lg: 28px;
+  --dl-radius-full: 999px;
 
+  /* Compatibility aliases for shared sheets and subpages */
+  --color-paper: var(--dl-bg);
+  --color-paper-2: var(--dl-bg-alt);
+  --color-paper-3: #e3e6de;
+  --color-surface: var(--dl-card);
+  --color-ink: var(--dl-text);
+  --color-ink-2: var(--dl-text-secondary);
+  --color-muted: var(--dl-muted);
+  --color-rule: var(--dl-border);
+  --color-rule-strong: #cfd4c8;
+  --color-accent: var(--dl-lime);
+  --color-accent-deep: var(--dl-deep-accent);
+  --color-accent-soft: var(--dl-accent-soft);
+  --color-accent-ink: var(--dl-text);
+  --color-cyan: var(--dl-text-secondary);
+  --color-cyan-soft: var(--dl-bg-alt);
+  --color-coral: var(--dl-danger);
+  --color-coral-soft: #fdecec;
+  --color-success: var(--dl-success);
+  --color-warning: var(--dl-warning);
+  --color-danger: var(--dl-danger);
+  --color-focus: var(--dl-deep-accent);
+  --color-overlay: rgba(15, 16, 14, 0.48);
+  --color-shadow-contact: rgba(15, 16, 14, 0.04);
+  --color-shadow-ambient: rgba(15, 16, 14, 0.08);
+
+  /* Typography */
+  --font-display: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-body: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-label: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+  /* Spacing scale */
   --space-3xs: 2px;
   --space-2xs: 4px;
   --space-xs: 8px;
@@ -43,36 +66,37 @@
   --space-lg: 24px;
   --space-xl: 40px;
   --space-2xl: 64px;
-  --space-3xl: 96px;
 
+  /* Type scale */
   --text-xs: 11px;
   --text-sm: 13px;
-  --text-base: 16px;
-  --text-md: 20px;
-  --text-lg: 25px;
-  --text-xl: 31px;
+  --text-base: 15px;
+  --text-md: 18px;
+  --text-lg: 22px;
+  --text-xl: 28px;
   --text-display: 34px;
 
-  --radius-input: 12px;
+  /* Radius aliases */
+  --radius-input: 16px;
   --radius-card: 20px;
-  --radius-card-strong: 24px;
+  --radius-card-strong: 28px;
   --radius-pill: 999px;
 
+  /* Motion */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms;
-  --dur-short: 220ms;
-  --dur-long: 420ms;
+  --dur-short: 200ms;
+  --dur-long: 320ms;
 
-  --rule-hairline: 1px solid var(--color-rule);
-  --shadow-card:
-    0 2px 4px var(--color-shadow-contact),
-    0 14px 30px -18px var(--color-shadow-ambient);
-  --shadow-raised:
-    0 3px 6px var(--color-shadow-contact),
-    0 20px 34px -18px var(--color-shadow-ambient);
+  /* Surfaces & Elevation */
+  --rule-hairline: 1px solid var(--dl-border);
+  --shadow-card: 0 8px 24px rgba(15, 16, 14, 0.055);
+  --shadow-soft: 0 4px 16px rgba(15, 16, 14, 0.04);
+  --shadow-raised: 0 12px 28px rgba(15, 16, 14, 0.14);
 
+  /* Layers & Layout */
   --z-base: 1;
   --z-raised: 10;
   --z-dropdown: 100;
@@ -82,22 +106,4 @@
   --z-tooltip: 600;
   --app-max: 560px;
   --app-control-max: 528px;
-
-  /* Existing DigiLedger aliases keep all current screens on the same system. */
-  --dl-text: var(--color-ink);
-  --dl-text-secondary: var(--color-ink-2);
-  --dl-muted: var(--color-muted);
-  --dl-black: var(--color-ink);
-  --dl-lime: var(--color-accent);
-  --dl-white: var(--color-surface);
-  --dl-card: var(--color-surface);
-  --dl-accent-soft: var(--color-accent-soft);
-  --dl-bg-alt: var(--color-paper-2);
-  --dl-bg: var(--color-paper);
-  --dl-success: var(--color-success);
-  --dl-warning: var(--color-warning);
-  --dl-radius-sm: var(--radius-input);
-  --dl-radius-md: var(--radius-card);
-  --dl-radius-lg: var(--radius-card-strong);
-  --dl-radius-full: var(--radius-pill);
 }

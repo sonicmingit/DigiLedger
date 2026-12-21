@@ -71,7 +71,7 @@
       <scroll-view class="sheet-scroll" scroll-y>
         <view class="sheet-body purchase-body">
           <view class="purchase-summary">
-            <image
+            <MediaImage
               v-if="wishlist.imageUrl"
               :src="resolveMediaUrl(wishlist.imageUrl)"
               mode="aspectFill"
@@ -195,6 +195,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
+import MediaImage from "@/components/MediaImage.vue";
 import {
   api,
   type AssetPayload,
@@ -203,7 +204,6 @@ import {
 } from "@/services/api";
 import { chooseAndUploadAttachments } from "@/services/attachments";
 import { resolveMediaUrl } from "@/services/media";
-
 const props = defineProps<{ wishlist: Wishlist }>();
 const emit = defineEmits<{
   saved: [];
@@ -720,3 +720,8 @@ defineExpose({
   }
 }
 </style>
+
+
+
+
+

@@ -1,14 +1,14 @@
 {
   "name": "digiledger-uniapp",
   "private": true,
-  "version": "1.0.13",
+  "version": "1.0.17",
   "scripts": {
     "dev:h5": "uni",
     "dev:app-android": "uni -p app-android",
     "build:h5": "uni build",
     "build:app-android": "uni build -p app-android",
     "sync:android": "npm run build:h5 && cap sync android",
-    "build:apk": "npm run sync:android && cd android && gradlew.bat assembleDebug",
+    "build:apk": "powershell -ExecutionPolicy Bypass -File scripts/build-apk-next.ps1",
     "build:apk:version": "powershell -ExecutionPolicy Bypass -File scripts/build-apk.ps1",
     "verify:h5": "tsc --noEmit && node scripts/verify-mobile-alignment.mjs && npm run build:h5"
   },
@@ -32,3 +32,4 @@
     "vite": "^4.0.3"
   }
 }
+

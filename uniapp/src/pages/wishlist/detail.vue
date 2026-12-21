@@ -14,8 +14,8 @@
     <view v-else-if="error" class="error">{{ error }}</view>
     <template v-else-if="item">
       <view class="hero">
-        <image v-if="item.imageUrl" :src="resolveMediaUrl(item.imageUrl)" mode="aspectFill" />
-        <text v-else>{{ item.name.slice(0, 2) }}</text>
+        <MediaImage v-if="item.imageUrl" :src="resolveMediaUrl(item.imageUrl)" mode="aspectFill" />
+        <view v-else class="hero-monogram">{{ item.name.slice(0, 2) }}</view>
         <view class="status">{{ item.status || "未购买" }}</view>
       </view>
       <view class="headline">
@@ -53,6 +53,12 @@
       </view>
       <view class="history-heading">
         <text>价格历史</text><text>{{ history.length }} 条</text>
+      </view>
+      <view v-if="history.length" class="price-chart card">
+        <view v-for="point in history.slice(0, 6).reverse()" :key="'chart-' + point.capturedAt" class="price-column">
+          <view class="price-bar" :style="{ height: priceHeight(point.price) }" />
+          <text>{{ point.capturedAt.slice(5, 10) }}</text>
+        </view>
       </view>
       <view v-if="history.length" class="history card">
         <view v-for="point in history" :key="`${point.capturedAt}-${point.price}`">
@@ -95,11 +101,11 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
+import PageBackButton from "@/components/PageBackButton.vue";
+import WishlistActionSheets from "@/components/WishlistActionSheets.vue";
+import MediaImage from "@/components/MediaImage.vue";
 import { api, type PricePoint, type Wishlist } from "@/services/api";
 import { resolveMediaUrl } from "@/services/media";
-import WishlistActionSheets from "@/components/WishlistActionSheets.vue";
-import PageBackButton from "@/components/PageBackButton.vue";
-
 const id = ref(0),
   item = ref<Wishlist>(),
   history = ref<PricePoint[]>([]),
@@ -119,6 +125,10 @@ const money = (value?: number) =>
   edit = () => uni.navigateTo({ url: `/pages/wishlist/editor?id=${id.value}` });
 const openPrice = () => actionSheets.value?.openPrice();
 const openPurchase = () => actionSheets.value?.openPurchase();
+const priceMax = () =>
+  Math.max(...history.value.map((point) => Number(point.price)), 1);
+const priceHeight = (value: number) =>
+  `${Math.max(20, (Number(value) / priceMax()) * 110)}px`;
 async function load() {
   loading.value = true;
   try {
@@ -209,37 +219,44 @@ onShow(() => {
   min-height: 36px;
   height: 36px;
   margin: 0;
-  padding: 0 var(--space-sm);
-  border: var(--rule-hairline);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--color-ink);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dl-card);
+  color: var(--dl-text);
+  box-shadow: var(--shadow-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-sm);
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
 }
 .delete-top-button {
-  color: var(--color-danger);
+  color: var(--dl-danger);
 }
 .hero {
-  height: 245px;
+  height: 248px;
   position: relative;
   overflow: hidden;
-  border-radius: 0 0 28px 28px;
+  border-radius: 28px;
   background: var(--dl-accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 48px;
-  font-weight: 700;
 }
-.hero image {
-  width: 100%;
-  height: 100%;
+.hero-monogram {
+  width: 184px;
+  height: 184px;
+  border-radius: 50%;
+  background: var(--dl-accent-circle);
+  color: var(--dl-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 52px;
+  font-weight: 700;
 }
 .status {
   position: absolute;
@@ -311,8 +328,34 @@ onShow(() => {
   font-size: 10px;
 }
 .history {
-  padding: 7px 16px;
-  box-shadow: none;
+  padding: 8px 18px;
+}
+.price-chart {
+  height: 148px;
+  margin-top: 10px;
+  padding: 16px 14px 10px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.price-column {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  color: var(--dl-text-secondary);
+  font-size: 9px;
+}
+.price-bar {
+  width: 100%;
+  max-width: 26px;
+  min-height: 20px;
+  border-radius: 8px 8px 2px 2px;
+  background: var(--dl-lime);
 }
 .history view {
   min-height: 48px;
@@ -371,16 +414,16 @@ onShow(() => {
   gap: var(--space-sm);
 }
 .action-button {
-  min-height: 44px;
-  height: 44px;
+  min-height: 52px;
+  height: 52px;
   margin: 0;
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-pill);
+  padding: 0 18px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-sm);
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
   line-height: 1;
   text-align: center;
 }
@@ -391,13 +434,22 @@ onShow(() => {
 }
 .price-button,
 .purchase-button {
-  border: 1px solid var(--color-accent-deep);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  box-shadow: 0 3px 0 var(--color-accent-deep);
+  border: 0;
+  background: var(--dl-lime);
+  color: var(--dl-black);
+  box-shadow: none;
+}
+.price-button {
+  background: var(--dl-black);
+  color: #fff;
 }
 .converted-button {
   width: min(100%, 296px);
   margin: var(--space-lg) auto 0;
 }
 </style>
+
+
+
+
+

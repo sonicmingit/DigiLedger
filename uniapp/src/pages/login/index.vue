@@ -55,5 +55,10 @@ async function submit() {
 }
 </script>
 <style scoped>
-.login-page{min-height:100vh;box-sizing:border-box;padding:100rpx 48rpx 60rpx;background:#f5f6f3;color:#171915;display:flex;flex-direction:column}.login-logo{width:96rpx;height:96rpx}.login-brand{font-size:22rpx;letter-spacing:5rpx;margin-top:24rpx;font-weight:700}.login-title{font-size:48rpx;font-weight:700;margin-top:80rpx}.login-copy{font-size:24rpx;color:#70766a;margin-top:20rpx;line-height:1.8}.login-fields{margin-top:56rpx}.login-label{display:block;font-size:24rpx;font-weight:700;margin:28rpx 0 18rpx}.login-fields input{height:100rpx;border:1px solid #c9cec1;border-radius:20rpx;padding:0 28rpx;background:#fff;font-size:28rpx}.login-error{display:block;min-height:72rpx;margin-top:20rpx;color:#b23636;font-size:24rpx;line-height:1.6}.login-button{background:#b7ff3c;border-radius:20rpx;font-size:28rpx;font-weight:700}.login-caption{margin-top:80rpx;font-size:22rpx;color:#70766a;text-align:center}
+.login-page{min-height:100vh;box-sizing:border-box;padding:100rpx 48rpx 60rpx;background:#f5f6f3;color:#171915;display:flex;flex-direction:column}.login-logo{width:96rpx;height:96rpx;border-radius:24rpx}.login-brand{font-size:22rpx;letter-spacing:5rpx;margin-top:24rpx;font-weight:700}.login-title{font-size:52rpx;font-weight:700;margin-top:72rpx}.login-copy{font-size:26rpx;color:var(--dl-text-secondary);margin-top:16rpx;line-height:1.7}.login-fields{margin-top:52rpx}.login-label{display:block;font-size:26rpx;font-weight:600;color:var(--dl-text-secondary);margin:28rpx 0 14rpx}.login-fields input{height:100rpx;border:0;border-radius:32rpx;padding:0 32rpx;background:#ffffff;box-shadow:0 4px 14px rgba(15,16,14,0.04);font-size:28rpx}.login-error{display:block;min-height:64rpx;margin-top:20rpx;color:var(--dl-danger);font-size:24rpx;line-height:1.6}.login-button{height:104rpx;line-height:104rpx;background:#0f100e;color:#ffffff;border-radius:999px;font-size:30rpx;font-weight:600}.login-caption{margin-top:80rpx;font-size:22rpx;color:var(--dl-muted);text-align:center}
 </style>
+
+
+
+
+

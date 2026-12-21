@@ -7,27 +7,32 @@
     @keyup.enter="$emit('select', asset.id)"
     @keyup.space="$emit('select', asset.id)"
   >
-    <view class="visual" :class="{ soft: index % 2 === 0 }"
-      ><image
+    <view class="visual" :class="{ soft: index % 2 === 0 }">
+      <MediaImage
         v-if="asset.coverImageUrl"
         :src="resolveMediaUrl(asset.coverImageUrl)"
         mode="aspectFill"
-      /><text v-else>{{ initials }}</text></view
-    ><view class="content"
-      ><text class="name">{{ asset.name }}</text
-      ><text class="meta"
-        >{{ asset.categoryName || asset.categoryPath || "未分类" }} ·
-        {{ asset.status || "未设置" }}</text
-      ><text class="price">{{
+      />
+      <text v-else>{{ initials }}</text>
+    </view>
+    <view class="content">
+      <text class="name">{{ asset.name }}</text>
+      <text class="meta">
+        {{ asset.categoryName || asset.categoryPath || "未分类" }} ·
+        {{ asset.status || "未设置" }}
+      </text>
+      <text class="price">{{
         money(asset.totalInvest ?? asset.totalCost ?? asset.currentValue)
-      }}</text></view
-    ></view
-  >
+      }}</text>
+    </view>
+  </view>
 </template>
 <script setup lang="ts">
 import { computed } from "vue";
+import MediaImage from "@/components/MediaImage.vue";
 import type { Asset } from "@/services/api";
 import { resolveMediaUrl } from "@/services/media";
+
 const props = withDefaults(defineProps<{ asset: Asset; index?: number }>(), {
   index: 0,
 });
@@ -37,53 +42,55 @@ const money = (v?: number) => `¥ ${Number(v || 0).toLocaleString("zh-CN")}`;
 </script>
 <style scoped>
 .asset-card {
-  height: 100px;
-  padding: var(--space-sm);
+  height: 108px;
+  padding: 14px;
+  border: 0;
+  border-radius: 28px;
+  background: var(--dl-card);
+  box-shadow: var(--shadow-card);
   justify-content: flex-start;
-  margin-bottom: var(--space-sm);
+  margin-bottom: 14px;
   overflow: hidden;
 }
 .visual {
-  width: 76px;
-  height: 76px;
-  flex: 0 0 auto;
-  border-radius: 16px;
-  background: var(--color-cyan-soft);
+  width: 80px;
+  height: 80px;
+  flex: 0 0 80px;
+  border-radius: 22px;
+  background: var(--dl-bg-alt);
+  color: var(--dl-text);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   font-family: var(--font-display);
-  font-size: var(--text-md);
+  font-size: 18px;
   font-weight: 700;
 }
 .visual.soft {
-  background: var(--color-accent-soft);
-}
-.visual image {
-  width: 100%;
-  height: 100%;
+  background: var(--dl-accent-soft);
 }
 .content {
   align-self: stretch;
   min-width: 0;
-  padding: var(--space-2xs) 0 var(--space-2xs) var(--space-md);
+  flex: 1;
+  padding: 4px 4px 4px 16px;
   display: flex;
   flex-direction: column;
 }
 .name {
-  color: var(--color-ink);
-  font-size: var(--text-base);
-  line-height: 1.4;
+  color: var(--dl-text);
+  font-size: 16px;
+  line-height: 1.35;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .meta {
-  margin-top: var(--space-2xs);
-  color: var(--color-ink-2);
-  font-size: var(--text-xs);
+  margin-top: 5px;
+  color: var(--dl-muted);
+  font-size: 12px;
   line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
@@ -91,9 +98,10 @@ const money = (v?: number) => `¥ ${Number(v || 0).toLocaleString("zh-CN")}`;
 }
 .price {
   margin-top: auto;
+  color: var(--dl-text);
   font-family: var(--font-label);
-  font-size: var(--text-sm);
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 </style>

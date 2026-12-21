@@ -4,6 +4,7 @@ import {
   nodeUrl,
   type NodeName,
 } from "./server-profile";
+import { Capacitor, CapacitorCookies, CapacitorHttp } from "@capacitor/core";
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 type Envelope<T> = { code: number; data: T; msg?: string };
@@ -35,6 +36,26 @@ function responseErrorMessage(body: unknown, status: number) {
   return `请求失败 (${status})`;
 }
 const csrfTokens = new Map<string, string>();
+const nativeCookies = new Map<string, string>();
+export function nativeCookieHeader() {
+  return Array.from(nativeCookies.entries())
+    .map(([key, value]) => `${key}=${value}`)
+    .join("; ");
+}
+async function persistNativeCookie(url: string, headers?: Record<string, string>) {
+  if (!headers) return;
+  const raw = headers["set-cookie"] || headers["Set-Cookie"] || "";
+  const firstCookie = raw.split(/,(?=[^;,]+=)/, 1)[0].split(";", 1)[0];
+  const separator = firstCookie.indexOf("=");
+  if (separator <= 0) return;
+  const key = firstCookie.slice(0, separator).trim();
+  const value = firstCookie.slice(separator + 1).trim();
+  if (!key || !value) return;
+  nativeCookies.set(key, value);
+  try {
+    await CapacitorCookies.setCookie({ url, key, value, path: "/" });
+  } catch (_) {}
+}
 let openingLogin = false;
 function requireLogin() {
   const pages = getCurrentPages();
@@ -52,18 +73,15 @@ function requestOnce<T>(
   timeout = 12000,
 ): Promise<T> {
   const url = `${base}${path.startsWith("/") ? path : `/${path}`}`;
+  const requestHeaders = {
+    "Content-Type": "application/json",
+    "X-CSRF-Token": csrfTokens.get(base) || "",
+    ...header,
+  };
   return new Promise((resolve, reject) =>
-    uni.request({
-      url,
-      // 当前 uni-app 运行时支持 PATCH，但项目锁定的旧版类型声明尚未列出该方法。
-      method: method as any,
-      data: data as any,
-      header: { "Content-Type": "application/json", 'X-CSRF-Token': csrfTokens.get(base) || '', ...header },
-      withCredentials: true,
-      timeout,
-      success: (res) => {
-        const body = res.data as Envelope<T>;
-        if (res.statusCode === 401 && !path.startsWith('/auth/')) {
+    {
+      const handleResponse = (statusCode: number, body: Envelope<T>) => {
+        if (statusCode === 401 && !path.startsWith('/auth/')) {
           csrfTokens.delete(base);
           requireLogin();
         }
@@ -71,25 +89,54 @@ function requestOnce<T>(
           const status = body.data as LoginStatus;
           csrfTokens.set(base, status.csrfToken);
         }
-        if (res.statusCode >= 500)
+        if (statusCode >= 500)
           return reject(
-            new ApiError(responseErrorMessage(body, res.statusCode), res.statusCode),
+            new ApiError(responseErrorMessage(body, statusCode), statusCode),
           );
-        if (res.statusCode >= 400)
+        if (statusCode >= 400)
           return reject(
             new ApiError(
-              responseErrorMessage(body, res.statusCode),
-              res.statusCode,
+              responseErrorMessage(body, statusCode),
+              statusCode,
             ),
           );
         if (!body || body.code !== 200)
           return reject(
-            new ApiError(body?.msg || "服务器未返回有效 API 响应，请检查服务器地址", res.statusCode, true),
+            new ApiError(body?.msg || "服务器未返回有效 API 响应，请检查服务器地址", statusCode, true),
           );
         resolve(body.data);
-      },
-      fail: (e) => reject(new ApiError(e.errMsg || "网络连接失败")),
-    }),
+      };
+
+      if (Capacitor.isNativePlatform() && /^https?:\/\//i.test(base)) {
+        CapacitorHttp.request({
+          url,
+          method,
+          data,
+          headers: requestHeaders,
+          connectTimeout: timeout,
+          readTimeout: timeout,
+          responseType: "json",
+        })
+          .then(async (res) => {
+            await persistNativeCookie(url, res.headers);
+            handleResponse(res.status, res.data as Envelope<T>);
+          })
+          .catch((error) => reject(new ApiError(error?.message || "网络连接失败")));
+        return;
+      }
+
+      uni.request({
+        url,
+        // 当前 uni-app 运行时支持 PATCH，但项目锁定的旧版类型声明尚未列出该方法。
+        method: method as any,
+        data: data as any,
+        header: requestHeaders,
+        withCredentials: true,
+        timeout,
+        success: (res) => handleResponse(res.statusCode, res.data as Envelope<T>),
+        fail: (e) => reject(new ApiError(e.errMsg || "网络连接失败")),
+      });
+    },
   );
 }
 

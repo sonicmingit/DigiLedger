@@ -17,15 +17,14 @@
         :src="item.icon"
         mode="aspectFit"
         aria-hidden="true"
-      /><text>{{
-        item.label
-      }}</text>
+      />
+      <text>{{ item.label }}</text>
     </view>
   </view>
 </template>
 <script setup lang="ts">
 defineProps<{
-  active: "assets" | "wishlist" | "routes" | "statistics" | "settings";
+  active: "assets" | "wishlist" | "statistics" | "settings";
 }>();
 const items = [
   {
@@ -39,12 +38,6 @@ const items = [
     label: "心愿",
     path: "/pages/wishlist/index",
     icon: "/static/icons/heart.svg",
-  },
-  {
-    key: "routes",
-    label: "路线",
-    path: "/pages/routes/index",
-    icon: "/static/icons/upgrade.svg",
   },
   {
     key: "statistics",
@@ -71,15 +64,16 @@ function go(path: string) {
   z-index: var(--z-sticky);
   left: 50%;
   right: auto;
-  width: calc(100% - (var(--space-md) * 2));
+  width: calc(100% - 32px);
   max-width: var(--app-control-max);
-  bottom: calc(var(--space-xs) + env(safe-area-inset-bottom));
-  height: 64px;
-  padding: var(--space-2xs);
-  border: var(--rule-hairline);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-raised);
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  height: 68px;
+  padding: 6px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dl-black);
+  box-shadow: 0 12px 32px rgba(15, 16, 14, 0.18);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -88,48 +82,48 @@ function go(path: string) {
 .nav-item {
   min-width: 0;
   flex: 1;
-  height: 54px;
-  border-radius: var(--radius-pill);
-  color: var(--color-ink-2);
+  height: 56px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.9);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2xs);
-  font-size: var(--text-xs);
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
   transition:
     transform var(--dur-micro) var(--ease-out),
-    background-color var(--dur-short) var(--ease-out);
+    background-color var(--dur-short) var(--ease-out),
+    color var(--dur-short) var(--ease-out);
 }
 .nav-item.active {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  background: var(--dl-lime);
+  color: var(--dl-black);
   font-weight: 700;
 }
 .nav-item:active {
-  transform: translateY(2px);
+  transform: scale(0.96);
 }
 .nav-item:focus-visible {
-  outline: 3px solid var(--color-focus);
+  outline: 2px solid var(--dl-lime);
   outline-offset: 2px;
 }
 .nav-icon {
-  width: 17px;
-  height: 17px;
-  opacity: 0.68;
-  transition: opacity var(--dur-short) var(--ease-out);
-}
-.nav-item:not(.assets) .nav-icon {
-  filter: invert(1);
+  width: 18px;
+  height: 18px;
+  filter: brightness(0) invert(1);
+  transition: filter var(--dur-short) var(--ease-out);
 }
 .nav-item.active .nav-icon {
-  opacity: 1;
+  filter: brightness(0);
 }
 @media (hover: hover) and (pointer: fine) {
   .nav-item:not(.active):hover {
-    background: var(--color-paper-2);
+    background: rgba(255, 255, 255, 0.1);
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -111,7 +111,7 @@
                 @keyup.space.prevent="openNode(node)"
               >
                 <view class="branch-line" aria-hidden="true" />
-                <image
+                <MediaImage
                   v-if="node.coverImageUrl"
                   class="compact-cover"
                   :src="resolveMediaUrl(node.coverImageUrl)"
@@ -186,7 +186,7 @@
               @keyup.enter="openNode(node)"
               @keyup.space.prevent="openNode(node)"
             >
-              <image
+              <MediaImage
                 v-if="node.coverImageUrl"
                 class="tile-cover"
                 :src="resolveMediaUrl(node.coverImageUrl)"
@@ -236,13 +236,13 @@
 import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import PageBackButton from "@/components/PageBackButton.vue";
+import MediaImage from "@/components/MediaImage.vue";
 import {
   api,
   type UpgradeGraph,
   type UpgradeNode,
 } from "@/services/api";
 import { resolveMediaUrl } from "@/services/media";
-
 const id = ref(0),
   graph = ref<UpgradeGraph>(),
   loading = ref(true),
@@ -647,6 +647,8 @@ onLoad((query) => {
 .tile-cover.fallback image {
   width: 22px;
   height: 22px;
+  filter: brightness(0);
+  opacity: 0.65;
 }
 .compact-copy {
   min-width: 0;
@@ -750,6 +752,53 @@ onLoad((query) => {
 .node-tile.clickable {
   cursor: pointer;
 }
+.route-detail {
+  background: var(--dl-bg);
+}
+.route-detail .summary {
+  border: 0;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+}
+.route-detail > .topbar,
+.route-detail > .summary,
+.route-detail > .plan-summary,
+.route-detail > .view-heading,
+.route-detail > .outline-view,
+.route-detail > .cards-view,
+.route-detail > .warnings {
+  position: relative;
+  z-index: 1;
+}
+.route-detail .cards-view {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.route-detail .node-grid {
+  column-gap: 12px;
+  row-gap: 12px;
+}
+.route-detail .summary > view {
+  background: var(--dl-black);
+  color: #ffffff;
+}
+.route-detail .summary text:first-child {
+  color: rgba(255, 255, 255, 0.62);
+}
+.route-detail .summary text:last-child {
+  color: #ffffff;
+}
+.outline-node.planned,
+.node-tile.planned,
+.type-badge {
+  background: var(--dl-accent-soft);
+}
+.route-detail .outline-node.main,
+.route-detail .node-tile.main {
+  border-color: var(--dl-lime);
+}
 .tile-cover {
   width: 100%;
   height: 92px;
@@ -802,3 +851,8 @@ onLoad((query) => {
   }
 }
 </style>
+
+
+
+
+

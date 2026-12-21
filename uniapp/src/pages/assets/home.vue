@@ -1,42 +1,80 @@
 <template>
-  <view class="page home"
-    ><AppHeader title="我的物品" subtitle="管理物品与使用成本" /><view
-      class="summary"
-      ><text>物品总值</text
-      ><text class="value">{{ money(summary?.totalAssetValue) }}</text
-      ><text class="count"
-        >共 {{ summary?.assetCount || assets.length }} 件 · 使用中
-        {{ summary?.activeCount || 0 }} 件</text
-      ><view class="rate">{{
-        signed(summary?.monthValueChangeRate)
-      }}</view></view
-    ><view class="workbench"
-      ><view
-        class="query-dock card touch"
+  <view class="page home">
+    <AppHeader title="我的物品" subtitle="让每件物品都清楚、有去处">
+      <view
+        class="route-entry touch"
+        role="button"
+        tabindex="0"
+        aria-label="查看升级路线"
+        @click="openRoutes"
+        @keyup.enter="openRoutes"
+        @keyup.space="openRoutes"
+      >
+        <image src="/static/icons/upgrade.svg" mode="aspectFit" aria-hidden="true" />
+        <text>路线</text>
+      </view>
+    </AppHeader>
+
+    <view class="summary">
+      <view class="summary-main">
+        <text class="summary-label">物品总值</text>
+        <text class="value">{{ money(summary?.totalAssetValue) }}</text>
+        <text class="count">
+          共 {{ summary?.assetCount || assets.length }} 件 · 使用中
+          {{ summary?.activeCount || 0 }} 件
+        </text>
+      </view>
+      <view class="rate">{{ signed(summary?.monthValueChangeRate) }}</view>
+    </view>
+
+    <view class="filter-bar">
+      <scroll-view scroll-x class="chip-scroll" :show-scrollbar="false">
+        <view class="chip-row">
+          <view
+            class="pill"
+            :class="{ active: activeFilter === 'all' }"
+            role="button"
+            tabindex="0"
+            @click="activeFilter = 'all'"
+          >
+            全部
+          </view>
+          <view
+            v-for="cat in quickCategories"
+            :key="cat.id"
+            class="pill"
+            :class="{ active: activeFilter === `cat:${cat.id}` }"
+            role="button"
+            tabindex="0"
+            @click="activeFilter = `cat:${cat.id}`"
+          >
+            {{ cat.name }}
+          </view>
+          <view
+            class="pill"
+            :class="{ active: activeFilter === 'idle' }"
+            role="button"
+            tabindex="0"
+            @click="activeFilter = 'idle'"
+          >
+            闲置
+          </view>
+        </view>
+      </scroll-view>
+      <view
+        class="see-all touch"
         role="button"
         tabindex="0"
         @click="openSearch"
         @keyup.enter="openSearch"
         @keyup.space="openSearch"
-        ><view class="query-icon"
-          ><image src="/static/icons/search.svg" aria-hidden="true" /></view
-        ><view class="query-copy"
-          ><text>查找物品</text><text>名称、品牌、备注与多条件筛选</text></view
-        ><text class="query-action">开始</text></view
-      ></view
-    ><view class="list-head"
-      ><text>物品列表</text
-      ><text
-        class="list-action touch"
-        role="button"
-        tabindex="0"
-        @click="openSearch"
-        @keyup.enter="openSearch"
-        @keyup.space="openSearch"
-        >查看全部</text
-      ></view
-    ><view v-if="loading" class="loading">正在整理物品…</view
-    ><view
+      >
+        <text>查看全部 →</text>
+      </view>
+    </view>
+
+    <view v-if="loading" class="loading">正在整理物品…</view>
+    <view
       v-else-if="error"
       class="error touch"
       role="button"
@@ -44,15 +82,21 @@
       @click="load"
       @keyup.enter="load"
       @keyup.space="load"
-      >{{ error }}，点击重试</view
-    ><view v-else-if="!assets.length" class="card empty"
-      >还没有物品，先添加第一件吧</view
-    ><AssetCard
-      v-for="(asset, index) in assets.slice(0, 6)"
+    >
+      {{ error }}，点击重试
+    </view>
+    <view v-else-if="!visibleAssets.length" class="card empty">
+      {{ activeFilter === "all" ? "还没有物品，先添加第一件吧" : "该筛选下暂无物品" }}
+    </view>
+    <AssetCard
+      v-for="(asset, index) in visibleAssets"
       :key="asset.id"
       :asset="asset"
       :index="index"
-      @select="detail" /><view
+      @select="detail"
+    />
+
+    <view
       class="add touch"
       role="button"
       tabindex="0"
@@ -61,12 +105,14 @@
       @keyup.enter="editor"
       @keyup.space="editor"
     >
-      <image src="/static/icons/plus.svg" aria-hidden="true" /></view
-    ><BottomNav active="assets"
-  /></view>
+      <image src="/static/icons/plus.svg" aria-hidden="true" />
+    </view>
+
+    <BottomNav active="assets" />
+  </view>
 </template>
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { onLoad, onPullDownRefresh, onShow } from "@dcloudio/uni-app";
 import AppHeader from "@/components/AppHeader.vue";
 import BottomNav from "@/components/BottomNav.vue";
@@ -78,21 +124,46 @@ import {
   type Dashboard,
 } from "@/services/api";
 import { categoryPathLabel } from "@/utils/dictionaries";
+
 const assets = ref<Asset[]>([]),
   summary = ref<Dashboard>(),
   categories = ref<CategoryNode[]>([]),
+  activeFilter = ref("all"),
   loading = ref(false),
   error = ref("");
+
+const quickCategories = computed(() => categories.value.slice(0, 2));
+
+function collectCategoryIds(node: CategoryNode): Set<number> {
+  const ids = new Set<number>([node.id]);
+  for (const child of node.children || []) {
+    for (const id of collectCategoryIds(child)) ids.add(id);
+  }
+  return ids;
+}
+
+const visibleAssets = computed(() => {
+  if (activeFilter.value === "idle") {
+    return assets.value.filter((asset) => asset.status === "已闲置");
+  }
+  if (activeFilter.value.startsWith("cat:")) {
+    const targetId = Number(activeFilter.value.slice(4));
+    const root = categories.value.find((cat) => cat.id === targetId);
+    const ids = root ? collectCategoryIds(root) : new Set([targetId]);
+    return assets.value.filter(
+      (asset) => asset.categoryId != null && ids.has(asset.categoryId),
+    );
+  }
+  return assets.value;
+});
+
 async function load() {
   loading.value = true;
   error.value = "";
   try {
     if (!categories.value.length)
       categories.value = await api.categories().catch(() => []);
-    const [a, s] = await Promise.all([
-      api.assets(),
-      api.dashboard(),
-    ]);
+    const [a, s] = await Promise.all([api.assets(), api.dashboard()]);
     assets.value = a.map((asset) => ({
       ...asset,
       categoryName:
@@ -107,13 +178,16 @@ async function load() {
     uni.stopPullDownRefresh();
   }
 }
+
 const money = (n?: number) => `¥ ${Number(n || 0).toLocaleString("zh-CN")}`,
   signed = (n?: number) =>
     `${Number(n || 0) >= 0 ? "+" : ""}${Number(n || 0).toFixed(1)}%`;
 const detail = (id: number) =>
     uni.navigateTo({ url: `/pages/assets/detail?id=${id}` }),
   editor = () => uni.navigateTo({ url: "/pages/assets/editor" }),
-  openSearch = () => uni.navigateTo({ url: "/pages/assets/search" });
+  openSearch = () => uni.navigateTo({ url: "/pages/assets/search" }),
+  openRoutes = () => uni.navigateTo({ url: "/pages/routes/index" });
+
 onLoad(load);
 onShow(() => {
   if (assets.value.length) load();
@@ -122,180 +196,139 @@ onPullDownRefresh(load);
 </script>
 <style scoped>
 .home {
-  padding-left: max(var(--space-md), env(safe-area-inset-left));
-  padding-right: max(var(--space-md), env(safe-area-inset-right));
+  background: var(--dl-bg);
+}
+.route-entry {
+  flex: 0 0 auto;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 14px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: var(--dl-card);
+  color: var(--dl-text);
+  box-shadow: var(--shadow-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.route-entry image {
+  width: 14px;
+  height: 14px;
+  filter: brightness(0);
 }
 .summary {
-  min-height: 128px;
-  position: relative;
-  overflow: hidden;
-  padding: var(--space-md) var(--space-lg);
-  border: var(--rule-hairline);
-  border-radius: var(--radius-card-strong);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: var(--text-sm);
-  box-shadow: var(--shadow-card);
+  min-height: 144px;
+  padding: 22px 24px;
+  border: 0;
+  border-radius: 28px;
+  background: var(--dl-lime);
+  color: var(--dl-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
-.summary::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--space-xs);
-  background: var(--color-accent);
+.summary-main {
+  min-width: 0;
+  flex: 1;
 }
+.summary-label,
 .value,
 .count {
   display: block;
 }
+.summary-label {
+  color: var(--dl-text);
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.85;
+}
 .value {
-  margin-top: var(--space-2xs);
+  margin-top: 8px;
+  color: var(--dl-text);
   font-family: var(--font-display);
-  font-size: var(--text-display);
+  font-size: 36px;
   font-weight: 700;
-  line-height: 1.18;
-  letter-spacing: -0.025em;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .count {
-  margin-top: var(--space-xs);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  margin-top: 10px;
+  color: var(--dl-text);
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.85;
 }
 .rate {
-  position: absolute;
-  right: var(--space-md);
-  top: var(--space-md);
-  min-width: 64px;
-  height: 36px;
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-pill);
-  background: var(--color-coral-soft);
-  color: var(--color-ink);
+  flex: 0 0 auto;
+  min-width: 74px;
+  height: 74px;
+  padding: 0 12px;
+  border-radius: 22px;
+  background: var(--dl-black);
+  color: #ffffff;
   font-family: var(--font-label);
-  font-size: var(--text-xs);
+  font-size: 15px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-variant-numeric: tabular-nums;
 }
-.workbench {
-  margin-top: var(--space-sm);
-}
-.query-dock {
-  min-height: 76px;
-  padding: var(--space-sm);
-  justify-content: flex-start;
-}
-.query-icon {
-  width: 48px;
-  height: 48px;
-  flex: 0 0 auto;
-  border-radius: 16px;
-  background: var(--color-cyan-soft);
-  display: grid;
-  place-items: center;
-}
-.query-icon image {
-  width: 22px;
-  height: 22px;
-}
-.query-copy {
-  min-width: 0;
-  margin-left: var(--space-sm);
-}
-.query-copy text {
-  display: block;
-}
-.query-copy text:first-child {
-  font-family: var(--font-display);
-  font-size: var(--text-base);
-  font-weight: 700;
-}
-.query-copy text:last-child {
-  margin-top: var(--space-2xs);
-  color: var(--color-ink-2);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.query-action {
-  margin-left: auto;
-  padding: 0 var(--space-sm);
-  color: var(--color-focus);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  white-space: nowrap;
-}
-.list-head {
-  min-height: 42px;
-  margin-top: var(--space-md);
+.filter-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  margin: 18px 0 16px;
 }
-.list-head > text:first-child {
-  font-family: var(--font-display);
-  font-size: var(--text-md);
-  font-weight: 700;
+.chip-scroll {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
 }
-.list-action {
-  min-height: 44px;
-  color: var(--color-focus);
-  font-size: var(--text-sm);
-  font-weight: 600;
+.chip-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+}
+.chip-row .pill {
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+.see-all {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 2px 0 6px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .add {
   position: fixed;
   z-index: var(--z-raised);
-  right: max(
-    var(--space-md),
-    calc((100% - var(--app-max)) / 2 + var(--space-md))
-  );
-  bottom: calc(86px + env(safe-area-inset-bottom));
-  width: 48px;
-  min-width: 48px;
-  height: 48px;
+  right: max(20px, calc((100% - var(--app-max)) / 2 + 20px));
+  bottom: calc(98px + env(safe-area-inset-bottom));
+  width: 56px;
+  min-width: 56px;
+  height: 56px;
   padding: 0;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-accent-deep);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  box-shadow: var(--shadow-raised);
+  border: 0;
+  border-radius: 50%;
+  background: var(--dl-black);
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 16, 14, 0.24);
 }
 .add image {
-  width: 20px;
-  height: 20px;
-  filter: invert(1);
-  transition: transform var(--dur-short) var(--ease-out);
-  animation: add-cue 1.8s var(--ease-in-out) 2;
-}
-@keyframes add-cue {
-  0%,
-  66%,
-  100% {
-    transform: rotate(0);
-  }
-  82% {
-    transform: rotate(90deg);
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  .add:hover {
-    transform: none;
-  }
-  .add:hover image {
-    transform: rotate(90deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .add image {
-    animation: none;
-    transition: none;
-  }
-  .add:hover image {
-    transform: none;
-  }
+  width: 22px;
+  height: 22px;
+  filter: brightness(0) invert(1);
 }
 </style>
