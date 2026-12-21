@@ -3,6 +3,7 @@ package com.digiledger.backend.service.impl;
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.common.ErrorCode;
 import com.digiledger.backend.mapper.FileAttachmentMapper;
+import com.digiledger.backend.mapper.MembershipRecordMapper;
 import com.digiledger.backend.model.dto.attachment.AttachmentResponse;
 import com.digiledger.backend.model.entity.FileAttachment;
 import com.digiledger.backend.service.AttachmentService;
@@ -28,13 +29,16 @@ public class AttachmentServiceImpl implements AttachmentService {
     private static final Logger log = LoggerFactory.getLogger(AttachmentServiceImpl.class);
 
     private final FileAttachmentMapper fileAttachmentMapper;
+    private final MembershipRecordMapper membershipRecordMapper;
     private final FileService fileService;
     private final StoragePathHelper storagePathHelper;
 
     public AttachmentServiceImpl(FileAttachmentMapper fileAttachmentMapper,
+                                 MembershipRecordMapper membershipRecordMapper,
                                  FileService fileService,
                                  StoragePathHelper storagePathHelper) {
         this.fileAttachmentMapper = fileAttachmentMapper;
+        this.membershipRecordMapper = membershipRecordMapper;
         this.fileService = fileService;
         this.storagePathHelper = storagePathHelper;
     }
@@ -42,9 +46,14 @@ public class AttachmentServiceImpl implements AttachmentService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AttachmentResponse upload(MultipartFile file, String bizType, Long bizId, String extra) {
+        String normalizedType = normalizeBizType(bizType);
+        if ("MEMBERSHIP_RECORD".equals(normalizedType)
+                && (bizId == null || membershipRecordMapper.findById(bizId) == null)) {
+            throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND, "关联的会员消费记录不存在");
+        }
         String objectKey = fileService.upload(file);
         FileAttachment attachment = new FileAttachment();
-        attachment.setBizType(normalizeBizType(bizType));
+        attachment.setBizType(normalizedType);
         attachment.setBizId(bizId);
         attachment.setObjectKey(objectKey);
         attachment.setFileName(file.getOriginalFilename());

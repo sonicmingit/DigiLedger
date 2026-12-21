@@ -57,6 +57,13 @@
         WHERE id = #{id} AND is_deleted = 0
     </update>
 
+    <update id="softDeleteByBiz">
+        UPDATE file_attachment
+        SET is_deleted = 1,
+            updated_at = NOW()
+        WHERE biz_type = #{bizType} AND biz_id = #{bizId} AND is_deleted = 0
+    </update>
+
     <update id="updateBizInfo">
         UPDATE file_attachment
         SET biz_type = #{bizType},

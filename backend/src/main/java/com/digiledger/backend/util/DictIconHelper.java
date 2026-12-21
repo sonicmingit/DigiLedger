@@ -25,8 +25,8 @@ public class DictIconHelper {
     /** 自定义字典图标在对象存储中的目录前缀。 */
     public static final String DICT_ICON_OBJECT_PREFIX = "dict-icons/";
 
-    /** 合法的内置图标标识正则，仅允许 brand/platform 分组与小写字母数字短横线。 */
-    private static final Pattern PRESET_PATTERN = Pattern.compile("^preset:(brand|platform)/[a-z0-9-]+$");
+    /** 合法的内置图标标识正则，支持 brand / platform / membership 分组与小写字母数字短横线。 */
+    private static final Pattern PRESET_PATTERN = Pattern.compile("^preset:(brand|platform|membership)/[a-z0-9-]+$");
 
     private final StoragePathHelper storagePathHelper;
 

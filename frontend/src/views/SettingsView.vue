@@ -45,8 +45,10 @@
       <button type="button" class="dark-ghost-pill" @click="load">重新加载</button>
     </div>
 
-    <!-- 四个功能子页面 -->
+    <!-- 五个功能子页面 -->
     <UploadTester v-else-if="activeTab === 'upload'" />
+    <MembershipSettingsPanel v-else-if="activeTab === 'membershipCategories'" section="categories" @categories-change="onMembershipCatsChange" />
+    <MembershipSettingsPanel v-else-if="activeTab === 'membership'" section="remind" @open-categories="activeTab = 'membershipCategories'" />
     <ExternalApiSettings v-else-if="activeTab === 'externalApis'" />
     <ImageSearchSettings v-else-if="activeTab === 'imageSearch'" />
     <OpenApiSkillSettings v-else-if="activeTab === 'openApi'" />
@@ -294,7 +296,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { fetchMembershipCategories } from '@/api/memberships'
 import {
   createBrand,
   createCategory,
@@ -317,6 +321,7 @@ import type { BrandItem, CategoryNode, PlatformItem, TagNode } from '@/types'
 import PageHeader from '@/components/PageHeader.vue'
 import PrimaryButton from '@/components/PrimaryButton.vue'
 import UploadTester from '@/components/UploadTester.vue'
+import MembershipSettingsPanel from '@/components/MembershipSettingsPanel.vue'
 import ExternalApiSettings from '@/components/ExternalApiSettings.vue'
 import ImageSearchSettings from '@/components/ImageSearchSettings.vue'
 import OpenApiSkillSettings from '@/components/OpenApiSkillSettings.vue'
@@ -325,8 +330,8 @@ import DictIconPicker from '@/components/DictIconPicker.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 import searchIcon from '@/assets/icons/search.svg'
 
-type DictTabKey = 'categories' | 'brands' | 'tags' | 'platforms'
-type ServiceTabKey = 'externalApis' | 'imageSearch' | 'upload' | 'openApi'
+type DictTabKey = 'categories' | 'brands' | 'tags' | 'platforms' | 'membershipCategories'
+type ServiceTabKey = 'membership' | 'externalApis' | 'imageSearch' | 'upload' | 'openApi'
 type TabKey = DictTabKey | ServiceTabKey
 type SimpleItem = BrandItem | TagNode | PlatformItem
 
@@ -334,9 +339,11 @@ const dictTabs: ReadonlyArray<{ key: DictTabKey; label: string }> = [
   { key: 'categories', label: '分类管理' },
   { key: 'brands', label: '品牌管理' },
   { key: 'tags', label: '标签管理' },
-  { key: 'platforms', label: '平台管理' }
+  { key: 'platforms', label: '平台管理' },
+  { key: 'membershipCategories', label: '会员分类' }
 ]
 const serviceTabs: ReadonlyArray<{ key: ServiceTabKey; label: string }> = [
+  { key: 'membership', label: '数字会员' },
   { key: 'externalApis', label: '外接 API' },
   { key: 'imageSearch', label: '搜图配置' },
   { key: 'upload', label: '上传测试' },
@@ -344,12 +351,19 @@ const serviceTabs: ReadonlyArray<{ key: ServiceTabKey; label: string }> = [
 ]
 const tagColorPresets = ['#b7ff3c', '#29c477', '#38bdf8', '#f5a623', '#f472b6', '#a78bfa', '#171915']
 
-const activeTab = ref<TabKey>('categories')
+const route = useRoute()
+const allTabKeys = new Set<string>([...dictTabs, ...serviceTabs].map(t => t.key))
+const initialTab = typeof route.query.tab === 'string' && allTabKeys.has(route.query.tab)
+  ? (route.query.tab as TabKey)
+  : 'categories'
+
+const activeTab = ref<TabKey>(initialTab)
 const dictKeyword = ref('')
 const categories = ref<CategoryNode[]>([])
 const brands = ref<BrandItem[]>([])
 const tags = ref<TagNode[]>([])
 const platforms = ref<PlatformItem[]>([])
+const membershipCategoryCount = ref(0)
 const selectedId = ref<number>()
 const loading = ref(true)
 const error = ref('')
@@ -383,7 +397,12 @@ function tabCount(key: TabKey): number {
   if (key === 'brands') return brands.value.length
   if (key === 'tags') return countTree(tags.value)
   if (key === 'platforms') return platforms.value.length
+  if (key === 'membershipCategories') return membershipCategoryCount.value
   return 0
+}
+
+function onMembershipCatsChange(count: number) {
+  membershipCategoryCount.value = count
 }
 
 /** 搜索时保留命中节点及其祖先链；命中节点保留完整子树，便于查看其层级结构。 */
@@ -455,11 +474,18 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [c, b, t, p] = await Promise.all([fetchCategories(), fetchBrands(), fetchTags(), fetchPlatforms()])
+    const [c, b, t, p, mc] = await Promise.all([
+      fetchCategories(),
+      fetchBrands(),
+      fetchTags(),
+      fetchPlatforms(),
+      fetchMembershipCategories().catch(() => [])
+    ])
     categories.value = Array.isArray(c) ? c : []
     brands.value = Array.isArray(b) ? b : []
     tags.value = Array.isArray(t) ? t : []
     platforms.value = Array.isArray(p) ? p : []
+    membershipCategoryCount.value = Array.isArray(mc) ? mc.length : 0
     if (!selectedId.value && activeTab.value === 'categories' && categories.value[0]) {
       selectCategory(categories.value[0])
     }
@@ -580,7 +606,7 @@ async function confirmRemoveItem() {
   deletingItem.value = true
   try {
     const actions = { categories: deleteCategory, brands: deleteBrand, tags: deleteTag, platforms: deletePlatform }
-    await actions[activeTab.value as DictTabKey](selectedId.value)
+    await actions[activeTab.value as 'categories' | 'brands' | 'tags' | 'platforms'](selectedId.value)
     deleteConfirmOpen.value = false
     ElMessage.success('已删除')
     resetForm()
@@ -591,6 +617,15 @@ async function confirmRemoveItem() {
     deletingItem.value = false
   }
 }
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (typeof tab === 'string' && allTabKeys.has(tab)) {
+      activeTab.value = tab as TabKey
+    }
+  }
+)
 
 watch(activeTab, () => {
   dictKeyword.value = ''

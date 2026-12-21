@@ -31,6 +31,8 @@ public class SystemSetting {
     private String dateFormat;
     private Boolean autoBackupEnabled;
     private String autoBackupTime;
+    /** 数字会员默认到期提醒天数（1-365） */
+    private Integer membershipRemindDays;
     /** 创建时间 */
     private LocalDateTime createdAt;
     /** 更新时间 */

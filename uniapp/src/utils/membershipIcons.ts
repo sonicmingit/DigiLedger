@@ -1,0 +1,56 @@
+import { resolveMediaUrl } from "@/services/media";
+
+export type MembershipIconPreset = {
+  key: string;
+  slug: string;
+  label: string;
+  src: string;
+};
+
+const SEED_LIST: Array<{ slug: string; file: string; label: string }> = [
+  { slug: "chatgpt", file: "chatgpt.svg", label: "GPT" },
+  { slug: "deepseek", file: "deepseek.svg", label: "DeepSeek" },
+  { slug: "claude", file: "claude.svg", label: "Claude" },
+  { slug: "gemini", file: "gemini.svg", label: "Gemini" },
+  { slug: "quicker", file: "quicker.png", label: "Quicker" },
+  { slug: "utools", file: "utools.png", label: "uTools" },
+  { slug: "pixpin", file: "pixpin.svg", label: "PixPin" },
+  { slug: "listary", file: "listary.png", label: "Listary" },
+  { slug: "yinxiang", file: "yinxiang.svg", label: "印象笔记" },
+  { slug: "mubu", file: "mubu.png", label: "幕布" },
+  { slug: "getnote", file: "getnote.png", label: "得到大脑" },
+  { slug: "jd-plus", file: "jd-plus.png", label: "京东Plus" },
+  { slug: "88vip", file: "88vip.svg", label: "88VIP" },
+  { slug: "qq-music", file: "qq-music.png", label: "QQ音乐" },
+  { slug: "netease-music", file: "netease-music.svg", label: "网易云" },
+  { slug: "iqiyi", file: "iqiyi.png", label: "爱奇艺" },
+  { slug: "tencent-video", file: "tencent-video.svg", label: "腾讯视频" },
+  { slug: "emby", file: "emby.svg", label: "EMBY" },
+  { slug: "mtphoto", file: "mtphoto.png", label: "MT Photos" },
+  { slug: "tasker", file: "tasker.png", label: "Tasker" },
+  { slug: "stash", file: "stash.png", label: "Stash" },
+];
+
+export const MEMBERSHIP_ICON_PRESETS: MembershipIconPreset[] = SEED_LIST.map((item) => ({
+  key: `preset:membership/${item.slug}`,
+  slug: item.slug,
+  label: item.label,
+  src: `/static/membership-icons/${item.file}`,
+}));
+
+const LOOKUP = new Map(MEMBERSHIP_ICON_PRESETS.map((p) => [p.key, p]));
+
+export function findMembershipIconPreset(icon?: string | null) {
+  if (!icon) return undefined;
+  return LOOKUP.get(icon.trim().toLowerCase());
+}
+
+export function isPresetMembershipIcon(icon?: string | null) {
+  return Boolean(icon && icon.trim().toLowerCase().startsWith("preset:"));
+}
+
+export function resolveMembershipIconImageUrl(icon?: string | null, iconUrl?: string | null) {
+  if (iconUrl && !isPresetMembershipIcon(iconUrl)) return resolveMediaUrl(iconUrl);
+  if (icon && !isPresetMembershipIcon(icon)) return resolveMediaUrl(icon);
+  return "";
+}

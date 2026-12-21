@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.digiledger.backend.mapper.MembershipImportSourceMapper">
+
+    <resultMap id="ImportSourceMap" type="com.digiledger.backend.model.entity.MembershipImportSource">
+        <id column="id" property="id"/>
+        <result column="source_system" property="sourceSystem"/>
+        <result column="source_scope" property="sourceScope"/>
+        <result column="source_record_id" property="sourceRecordId"/>
+        <result column="source_payload_hash" property="sourcePayloadHash"/>
+        <result column="membership_id" property="membershipId"/>
+        <result column="record_id" property="recordId"/>
+        <result column="resolution" property="resolution"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <select id="findByKey" resultMap="ImportSourceMap">
+        SELECT id, source_system, source_scope, source_record_id, source_payload_hash,
+               membership_id, record_id, resolution, created_at, updated_at
+        FROM membership_import_source
+        WHERE source_system = #{sourceSystem}
+          AND source_scope = #{sourceScope}
+          AND source_record_id = #{sourceRecordId}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO membership_import_source (
+            source_system, source_scope, source_record_id, source_payload_hash,
+            membership_id, record_id, resolution
+        ) VALUES (
+            #{sourceSystem}, #{sourceScope}, #{sourceRecordId}, #{sourcePayloadHash},
+            #{membershipId}, #{recordId}, #{resolution}
+        )
+    </insert>
+
+    <update id="updateHash">
+        UPDATE membership_import_source
+        SET source_payload_hash = #{sourcePayloadHash}, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+</mapper>

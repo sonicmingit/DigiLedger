@@ -20,6 +20,8 @@ public interface FileAttachmentMapper {
 
     int softDelete(@Param("id") Long id);
 
+    int softDeleteByBiz(@Param("bizType") String bizType, @Param("bizId") Long bizId);
+
     int updateBizInfo(@Param("id") Long id,
                       @Param("bizType") String bizType,
                       @Param("bizId") Long bizId);

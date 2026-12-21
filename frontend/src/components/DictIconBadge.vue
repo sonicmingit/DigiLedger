@@ -46,7 +46,7 @@ const fallbackText = computed(() => {
     return init.slice(0, 2).toUpperCase()
   }
   const cleanName = (props.name || '').trim()
-  if (!cleanName) return props.kind === 'platform' ? '平' : '品'
+  if (!cleanName) return props.kind === 'platform' ? '平' : props.kind === 'membership' ? '会' : '品'
   const firstChar = Array.from(cleanName)[0] || ''
   return /[a-z]/i.test(firstChar) ? firstChar.toUpperCase() : firstChar
 })

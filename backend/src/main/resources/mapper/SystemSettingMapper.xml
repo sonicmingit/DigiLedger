@@ -18,12 +18,13 @@
         <result column="date_format" property="dateFormat" />
         <result column="auto_backup_enabled" property="autoBackupEnabled" />
         <result column="auto_backup_time" property="autoBackupTime" />
+        <result column="membership_remind_days" property="membershipRemindDays" />
         <result column="created_at" property="createdAt" />
         <result column="updated_at" property="updatedAt" />
     </resultMap>
 
     <select id="findLatest" resultMap="settingResultMap">
-        SELECT * FROM sys_setting ORDER BY updated_at DESC LIMIT 1
+        SELECT * FROM sys_setting ORDER BY updated_at DESC, id DESC LIMIT 1
     </select>
 
     <insert id="insertDefaultProvider">
@@ -57,6 +58,14 @@
         UPDATE sys_setting SET currency = #{currency}, date_format = #{dateFormat},
             auto_backup_enabled = #{autoBackupEnabled}, auto_backup_time = #{autoBackupTime},
             updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+    </update>
+
+    <insert id="insertMembershipRemindDays">
+        INSERT INTO sys_setting (membership_remind_days) VALUES (#{days})
+    </insert>
+
+    <update id="updateMembershipRemindDays">
+        UPDATE sys_setting SET membership_remind_days = #{days}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
     </update>
 
 </mapper>

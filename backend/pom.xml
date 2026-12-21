@@ -120,6 +120,12 @@
                     <target>${java.version}</target>
                 </configuration>
             </plugin>
+            <!-- 显式锁定 Surefire 3.x：Maven 3.6.3 默认的 2.12.4 不识别 JUnit 5，会静默跳过全部单测。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+            </plugin>
         </plugins>
     </build>
 </project>

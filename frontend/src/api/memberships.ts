@@ -1,0 +1,118 @@
+import { http } from './http'
+import type {
+  MembershipCategory,
+  MembershipCreatePayload,
+  MembershipDetail,
+  MembershipExpiringResponse,
+  MembershipListQuery,
+  MembershipPage,
+  MembershipPatchSnapshot,
+  MembershipRecordPayload,
+  MembershipRenewalIntent,
+  MembershipSetting,
+  MembershipSummary,
+} from '@/types/membership'
+
+export const fetchMembershipCategories = (includeStats = false) =>
+  http.get<MembershipCategory[]>('/membership-categories', { params: { includeStats } })
+
+export const createMembershipCategory = (payload: {
+  code: string
+  name: string
+  color?: string | null
+  sort?: number
+}) => http.post<number>('/membership-categories', payload)
+
+export const updateMembershipCategory = (
+  id: number,
+  payload: { code?: string; name: string; color?: string | null; sort?: number },
+) => http.put<void>(`/membership-categories/${id}`, payload)
+
+export const deleteMembershipCategory = (id: number) =>
+  http.delete<void>(`/membership-categories/${id}`)
+
+export const fetchMemberships = (params: MembershipListQuery = {}) =>
+  http.get<MembershipPage>('/memberships', { params })
+
+export const fetchExpiringMemberships = (params?: {
+  withinDays?: number
+  includeOverdue?: boolean
+  includeMuted?: boolean
+  limit?: number
+}) => http.get<MembershipExpiringResponse>('/memberships/expiring', { params })
+
+export const fetchMembershipDetail = (id: number) =>
+  http.get<MembershipDetail>(`/memberships/${id}`)
+
+/** 显式 POST 揭示激活码明文（复用会话 CSRF + no-store + 服务端限流与审计） */
+export const revealMembershipLicenseKey = (id: number) =>
+  http.post<{ licenseKey: string | null }>(`/memberships/${id}/license-key/reveal`, {})
+
+export const createMembership = (payload: MembershipCreatePayload) =>
+  http.post<number>('/memberships', payload)
+
+/** 局部/完整更新主档（三态清空；不可传入 billingType / manualStatus / renewalIntent） */
+export const updateMembership = (id: number, payload: Record<string, unknown>) =>
+  http.put<void>(`/memberships/${id}`, payload)
+
+export const updateMembershipIntent = (id: number, renewalIntent: MembershipRenewalIntent) =>
+  http.patch<MembershipPatchSnapshot>(`/memberships/${id}/intent`, { renewalIntent })
+
+export const updateMembershipStatus = (id: number, status: 'ACTIVE' | 'STOPPED' | 'LOST') =>
+  http.patch<MembershipPatchSnapshot>(`/memberships/${id}/status`, { status })
+
+export const deleteMembership = (id: number) =>
+  http.delete<void>(`/memberships/${id}`)
+
+export const createMembershipRecord = (membershipId: number, payload: MembershipRecordPayload) =>
+  http.post<number>(`/memberships/${membershipId}/records`, payload)
+
+export const updateMembershipRecord = (
+  membershipId: number,
+  recordId: number,
+  payload: Record<string, unknown>,
+) => http.put<void>(`/memberships/${membershipId}/records/${recordId}`, payload)
+
+export const exhaustMembershipRecord = (
+  membershipId: number,
+  recordId: number,
+  exhaustedDate: string | null,
+) =>
+  http.patch<MembershipPatchSnapshot>(
+    `/memberships/${membershipId}/records/${recordId}/exhaust`,
+    { exhaustedDate },
+  )
+
+export const deleteMembershipRecord = (membershipId: number, recordId: number) =>
+  http.delete<void>(`/memberships/${membershipId}/records/${recordId}`)
+
+export const fetchMembershipSummary = (params?: {
+  dateFrom?: string
+  dateTo?: string
+  categoryId?: number | null
+  billingType?: string
+  granularity?: 'month' | 'year'
+}) => http.get<MembershipSummary>('/memberships/summary', { params })
+
+export const fetchMembershipSettings = () =>
+  http.get<MembershipSetting>('/settings/membership')
+
+export const saveMembershipSettings = (payload: MembershipSetting) =>
+  http.put<void>('/settings/membership', payload)
+
+export interface DataExportPayload {
+  format: string
+  filename: string
+  contentType: string
+  content: unknown
+}
+
+export const exportMemberships = (
+  format: 'json' | 'csv' = 'csv',
+  scope: 'memberships' | 'records' = 'memberships',
+) => http.get<DataExportPayload>('/memberships/export', { params: { format, scope } })
+
+export const membershipExportUrl = (
+  format: 'json' | 'csv' = 'csv',
+  scope: 'memberships' | 'records' = 'memberships',
+) => `${import.meta.env.VITE_API_BASE || '/api'}/memberships/export?format=${format}&scope=${scope}`
