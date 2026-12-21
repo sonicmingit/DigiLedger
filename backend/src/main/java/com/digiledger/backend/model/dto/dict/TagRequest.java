@@ -22,5 +22,6 @@ public class TagRequest {
     @Size(max = 64, message = "图标标识长度需在 64 字以内")
     private String icon;
 
-    private Integer sort = 0;
+    /** 排序值；省略时由服务端追加到同级末尾。 */
+    private Integer sort;
 }

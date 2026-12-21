@@ -69,35 +69,24 @@
           </div>
         </div>
 
-        <!-- 分类树 / 标签树 -->
+        <!-- 分类树 / 标签树（扁平化后按深度缩进渲染，支持任意层级） -->
         <template v-if="activeTab === 'categories'">
-          <div v-if="filteredCategories.length" class="tree-list">
-            <template v-for="root in filteredCategories" :key="root.id">
-              <button
-                type="button"
-                class="dict-row tree-root"
-                :class="{ selected: selectedId === root.id }"
-                @click="selectCategory(root)"
-              >
-                <span class="root-chip mono">L1</span>
-                <strong class="row-name">{{ root.name }}</strong>
-                <span class="row-meta">{{ root.children?.length || 0 }} 个子分类</span>
-                <span class="row-sort mono">#{{ root.sort ?? 0 }}</span>
-              </button>
-              <button
-                v-for="child in root.children || []"
-                :key="child.id"
-                type="button"
-                class="dict-row tree-child"
-                :class="{ selected: selectedId === child.id }"
-                @click="selectCategory(child)"
-              >
-                <span class="tree-elbow" aria-hidden="true" />
-                <strong class="row-name">{{ child.name }}</strong>
-                <span class="row-meta">子分类</span>
-                <span class="row-sort mono">#{{ child.sort ?? 0 }}</span>
-              </button>
-            </template>
+          <div v-if="flatCategories.length" class="tree-list">
+            <button
+              v-for="row in flatCategories"
+              :key="row.node.id"
+              type="button"
+              class="dict-row"
+              :class="{ selected: selectedId === row.node.id, 'tree-child': row.depth > 0 }"
+              :style="row.depth ? { marginLeft: `${row.depth * 28}px`, width: `calc(100% - ${row.depth * 28}px)` } : undefined"
+              @click="selectCategory(row.node)"
+            >
+              <span v-if="row.depth === 0" class="root-chip mono">L1</span>
+              <span v-else class="tree-elbow" aria-hidden="true" />
+              <strong class="row-name">{{ row.node.name }}</strong>
+              <span class="row-meta">{{ nodeMeta(row.node, row.depth, '分类', '子分类') }}</span>
+              <span class="row-sort mono">#{{ row.node.sort ?? 0 }}</span>
+            </button>
           </div>
           <div v-else class="dict-empty-dark">
             <strong>{{ dictKeyword ? '没有匹配的分类' : '暂无分类数据' }}</strong>
@@ -106,34 +95,23 @@
         </template>
 
         <template v-else-if="activeTab === 'tags'">
-          <div v-if="filteredTags.length" class="tree-list">
-            <template v-for="root in filteredTags" :key="root.id">
-              <button
-                type="button"
-                class="dict-row tree-root"
-                :class="{ selected: selectedId === root.id }"
-                @click="selectSimple(root)"
-              >
-                <span class="tag-swatch" :style="{ background: root.color || '#b7ff3c' }" />
-                <strong class="row-name">{{ root.name }}</strong>
-                <span class="row-meta">{{ root.children?.length ? `${root.children.length} 个子标签` : '标签' }}</span>
-                <span class="row-sort mono">#{{ root.sort ?? 0 }}</span>
-              </button>
-              <button
-                v-for="child in root.children || []"
-                :key="child.id"
-                type="button"
-                class="dict-row tree-child"
-                :class="{ selected: selectedId === child.id }"
-                @click="selectSimple(child)"
-              >
-                <span class="tree-elbow" aria-hidden="true" />
-                <span class="tag-swatch" :style="{ background: child.color || '#b7ff3c' }" />
-                <strong class="row-name">{{ child.name }}</strong>
-                <span class="row-meta">子标签</span>
-                <span class="row-sort mono">#{{ child.sort ?? 0 }}</span>
-              </button>
-            </template>
+          <div v-if="flatTags.length" class="tree-list">
+            <button
+              v-for="row in flatTags"
+              :key="row.node.id"
+              type="button"
+              class="dict-row"
+              :class="{ selected: selectedId === row.node.id, 'tree-child': row.depth > 0 }"
+              :style="row.depth ? { marginLeft: `${row.depth * 28}px`, width: `calc(100% - ${row.depth * 28}px)` } : undefined"
+              @click="selectSimple(row.node)"
+            >
+              <span v-if="row.depth === 0" class="root-chip mono">L1</span>
+              <span v-else class="tree-elbow" aria-hidden="true" />
+              <span class="tag-swatch" :style="{ background: row.node.color || '#b7ff3c' }" />
+              <strong class="row-name">{{ row.node.name }}</strong>
+              <span class="row-meta">{{ nodeMeta(row.node, row.depth, '标签', '子标签') }}</span>
+              <span class="row-sort mono">#{{ row.node.sort ?? 0 }}</span>
+            </button>
           </div>
           <div v-else class="dict-empty-dark">
             <strong>{{ dictKeyword ? '没有匹配的标签' : '暂无标签数据' }}</strong>
@@ -203,12 +181,15 @@
             <el-form-item v-if="activeTab === 'categories' || activeTab === 'tags'" label="上级节点">
               <el-tree-select
                 v-model="itemForm.parentId"
-                :data="activeTab === 'categories' ? categories : tags"
+                :data="parentOptions"
                 check-strictly
                 clearable
                 :props="{ label: 'name', value: 'id', children: 'children' }"
                 placeholder="无（作为根节点）"
               />
+              <p v-if="selectedId && itemForm.parentId == null" class="parent-root-hint">
+                保存后该{{ activeShortLabel }}将移到根层级。
+              </p>
             </el-form-item>
 
             <div v-if="activeTab === 'brands'" class="editor-two-col">
@@ -255,7 +236,10 @@
             </el-form-item>
 
             <el-form-item label="排序权重（数字越小越靠前）">
-              <el-input-number v-model="itemForm.sort" :min="0" />
+              <el-input-number v-model="itemForm.sort" :min="0" placeholder="留空则追加到末尾" />
+              <p v-if="!selectedId && (activeTab === 'categories' || activeTab === 'tags')" class="parent-root-hint">
+                留空则自动排到同级末尾；填 0 会排到同级最前。
+              </p>
             </el-form-item>
           </el-form>
 
@@ -382,7 +366,8 @@ const itemForm = reactive<{
   color?: string
   link?: string
   icon?: string | null
-  sort: number
+  /** 分类/标签新建时留空，交由服务端追加到同级末尾；品牌/平台沿用 0。 */
+  sort?: number
 }>({ name: '', color: '#b7ff3c', icon: null, sort: 0 })
 
 const isDictTab = computed(() => ['categories', 'brands', 'tags', 'platforms'].includes(activeTab.value))
@@ -401,32 +386,57 @@ function tabCount(key: TabKey): number {
   return 0
 }
 
-const filteredCategories = computed(() => {
-  const q = dictKeyword.value.toLowerCase()
-  if (!q) return categories.value
-  return categories.value
-    .map(root => {
-      const matchedChildren = (root.children || []).filter(c => c.name.toLowerCase().includes(q))
-      if (root.name.toLowerCase().includes(q) || matchedChildren.length) {
-        return { ...root, children: root.name.toLowerCase().includes(q) ? root.children : matchedChildren }
-      }
-      return null
-    })
-    .filter((item): item is CategoryNode => Boolean(item))
-})
+/** 搜索时保留命中节点及其祖先链；命中节点保留完整子树，便于查看其层级结构。 */
+function filterTree<T extends { id: number; name: string; children?: T[] }>(nodes: T[], q: string): T[] {
+  if (!q) return nodes
+  return nodes.reduce<T[]>((acc, node) => {
+    if (node.name.toLowerCase().includes(q)) {
+      acc.push(node)
+      return acc
+    }
+    const children = filterTree(node.children || [], q)
+    if (children.length) {
+      acc.push({ ...node, children } as T)
+    }
+    return acc
+  }, [])
+}
 
-const filteredTags = computed(() => {
-  const q = dictKeyword.value.toLowerCase()
-  if (!q) return tags.value
-  return tags.value
-    .map(root => {
-      const matchedChildren = (root.children || []).filter(c => c.name.toLowerCase().includes(q))
-      if (root.name.toLowerCase().includes(q) || matchedChildren.length) {
-        return { ...root, children: root.name.toLowerCase().includes(q) ? root.children : matchedChildren }
-      }
-      return null
-    })
-    .filter((item): item is TagNode => Boolean(item))
+/** 把树按先序拍平成带缩进深度的行，供列表渲染任意层级。 */
+function flattenTree<T extends { id: number; children?: T[] }>(nodes: T[], depth = 0): Array<{ node: T; depth: number }> {
+  return nodes.flatMap(node => [{ node, depth }, ...flattenTree(node.children || [], depth + 1)])
+}
+
+const filteredCategories = computed(() => filterTree(categories.value, dictKeyword.value.toLowerCase()))
+const filteredTags = computed(() => filterTree(tags.value, dictKeyword.value.toLowerCase()))
+const flatCategories = computed(() => flattenTree(filteredCategories.value))
+const flatTags = computed(() => flattenTree(filteredTags.value))
+
+function nodeMeta(
+  node: { children?: unknown[] },
+  depth: number,
+  rootLabel: string,
+  childLabel: string
+): string {
+  const count = Array.isArray(node.children) ? node.children.length : 0
+  if (count) return `${count} 个子${rootLabel}`
+  return depth === 0 ? rootLabel : childLabel
+}
+
+/** 编辑时上级节点不得选自身及自己的子孙，避免形成环路。 */
+function excludeSelfAndDescendants<T extends { id: number; children?: T[] }>(nodes: T[], excludeId?: number): T[] {
+  if (excludeId == null) return nodes
+  return nodes.reduce<T[]>((acc, node) => {
+    if (node.id === excludeId) return acc
+    acc.push({ ...node, children: excludeSelfAndDescendants(node.children || [], excludeId) } as T)
+    return acc
+  }, [])
+}
+
+const parentOptions = computed(() => {
+  if (activeTab.value === 'categories') return excludeSelfAndDescendants(categories.value, selectedId.value)
+  if (activeTab.value === 'tags') return excludeSelfAndDescendants(tags.value, selectedId.value)
+  return []
 })
 
 const filteredSimpleItems = computed<SimpleItem[]>(() => {
@@ -463,7 +473,9 @@ async function load() {
 function resetForm() {
   selectedId.value = undefined
   uploadingIcon.value = false
-  Object.assign(itemForm, { name: '', parentId: undefined, alias: '', initial: '', color: '#b7ff3c', link: '', icon: null, sort: 0 })
+  const isTree = activeTab.value === 'categories' || activeTab.value === 'tags'
+  // 分类/标签新建时排序留空，由服务端追加到同级末尾，避免默认 0 插到最前面。
+  Object.assign(itemForm, { name: '', parentId: undefined, alias: '', initial: '', color: '#b7ff3c', link: '', icon: null, sort: isTree ? undefined : 0 })
 }
 
 function selectCategory(item: CategoryNode) {
@@ -544,13 +556,13 @@ async function saveItem() {
       const p = { name: itemForm.name.trim(), parentId: itemForm.parentId, sort: itemForm.sort }
       selectedId.value ? await updateCategory(selectedId.value, p) : await createCategory(p)
     } else if (activeTab.value === 'brands') {
-      const p = { name: itemForm.name.trim(), alias: itemForm.alias, initial: itemForm.initial, icon: itemForm.icon ?? '', sort: itemForm.sort }
+      const p = { name: itemForm.name.trim(), alias: itemForm.alias, initial: itemForm.initial, icon: itemForm.icon ?? '', sort: itemForm.sort ?? 0 }
       selectedId.value ? await updateBrand(selectedId.value, p) : await createBrand(p)
     } else if (activeTab.value === 'tags') {
       const p = { name: itemForm.name.trim(), parentId: itemForm.parentId, color: itemForm.color, sort: itemForm.sort }
       selectedId.value ? await updateTag(selectedId.value, p) : await createTag(p)
     } else {
-      const p = { name: itemForm.name.trim(), link: itemForm.link, icon: itemForm.icon ?? '', sort: itemForm.sort }
+      const p = { name: itemForm.name.trim(), link: itemForm.link, icon: itemForm.icon ?? '', sort: itemForm.sort ?? 0 }
       selectedId.value ? await updatePlatform(selectedId.value, p) : await createPlatform(p)
     }
     ElMessage.success('字典项已保存')
@@ -771,11 +783,8 @@ onMounted(load)
   background: #f6ffdf;
   box-shadow: 0 0 0 2px var(--dl-lime);
 }
-.dict-row.tree-child {
-  width: calc(100% - 28px);
-  margin-left: 28px;
-  background: #fff;
-}
+/* 缩进由行内 style 按深度计算，此处只区分背景。 */
+.dict-row.tree-child { background: #fff; }
 .dict-row.tree-child.selected { background: #f6ffdf; }
 
 .root-chip {
@@ -907,6 +916,12 @@ onMounted(load)
   transition: background .14s, border-color .14s, color .14s;
 }
 .editor-child-add:hover { background: #ecffc9; border-color: var(--dl-black); color: #171915; }
+.parent-root-hint {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dl-muted);
+}
 .editor-two-col { display: grid; grid-template-columns: 1fr 110px; gap: 12px; }
 .color-picker-row {
   display: flex;

@@ -48,6 +48,9 @@ import java.util.stream.Collectors;
 @Service
 public class DictServiceImpl implements DictService {
 
+    /** 新建节点追加到同级末尾时的排序间隔，与既有数据每 10 一档的约定保持一致。 */
+    private static final int SORT_STEP = 10;
+
     private final DictCategoryMapper dictCategoryMapper;
     private final DictPlatformMapper dictPlatformMapper;
     private final DictTagMapper dictTagMapper;
@@ -127,7 +130,7 @@ public class DictServiceImpl implements DictService {
         DictCategory category = new DictCategory();
         category.setName(request.getName());
         category.setParentId(request.getParentId());
-        category.setSort(Optional.ofNullable(request.getSort()).orElse(0));
+        category.setSort(resolveNewSort(request.getSort(), dictCategoryMapper.maxSortByParent(request.getParentId())));
         category.setLevel(parent == null ? 1 : parent.getLevel() + 1);
         dictCategoryMapper.insert(category);
         return category.getId();
@@ -157,7 +160,10 @@ public class DictServiceImpl implements DictService {
         DictCategory parent = newParentId == null ? null : categoryMap.get(newParentId);
         existing.setName(request.getName());
         existing.setParentId(newParentId);
-        existing.setSort(Optional.ofNullable(request.getSort()).orElse(0));
+        // 省略 sort 时保留原排序值，避免旧客户端未传该字段时把节点重置到同级最前。
+        if (request.getSort() != null) {
+            existing.setSort(request.getSort());
+        }
         existing.setLevel(parent == null ? 1 : parent.getLevel() + 1);
         dictCategoryMapper.update(existing);
         categoryMap.put(existing.getId(), existing);
@@ -357,7 +363,7 @@ public class DictServiceImpl implements DictService {
         tag.setParentId(request.getParentId());
         tag.setColor(request.getColor());
         tag.setIcon(request.getIcon());
-        tag.setSort(Optional.ofNullable(request.getSort()).orElse(0));
+        tag.setSort(resolveNewSort(request.getSort(), dictTagMapper.maxSortByParent(request.getParentId())));
         dictTagMapper.insert(tag);
         return tag.getId();
     }
@@ -380,7 +386,10 @@ public class DictServiceImpl implements DictService {
         existing.setParentId(request.getParentId());
         existing.setColor(request.getColor());
         existing.setIcon(request.getIcon());
-        existing.setSort(Optional.ofNullable(request.getSort()).orElse(0));
+        // 省略 sort 时保留原排序值，避免旧客户端未传该字段时把节点重置到同级最前。
+        if (request.getSort() != null) {
+            existing.setSort(request.getSort());
+        }
         dictTagMapper.update(existing);
     }
 
@@ -396,6 +405,22 @@ public class DictServiceImpl implements DictService {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "标签已关联物品或心愿，无法删除");
         }
         dictTagMapper.delete(tag.getId());
+    }
+
+    /**
+     * 计算新建节点的排序值：调用方显式指定时按指定值写入，否则追加到同级末尾。
+     * <p>同级已有节点时取最大排序值加 {@link #SORT_STEP}，避免新节点因默认 0 而插到同级最前面；
+     * 同级无节点时从 0 开始。</p>
+     *
+     * @param requested  请求中显式指定的排序值，为 null 表示交由服务端追加
+     * @param currentMax 同级现有节点的最大排序值，无同级节点时为 null
+     * @return 最终写入的排序值
+     */
+    private int resolveNewSort(Integer requested, Integer currentMax) {
+        if (requested != null) {
+            return requested;
+        }
+        return currentMax == null ? 0 : currentMax + SORT_STEP;
     }
 
     private void sortCategoryNodes(List<CategoryTreeNodeDTO> nodes) {

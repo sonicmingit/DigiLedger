@@ -14,7 +14,8 @@ public class CategoryRequest {
 
     private Long parentId;
 
-    private Integer sort = 0;
+    /** 排序值；省略时由服务端追加到同级末尾。 */
+    private Integer sort;
 
     public String getName() {
         return name;

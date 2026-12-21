@@ -1,8 +1,8 @@
 import { http } from './http'
 import type { BrandItem, CategoryNode, ExternalApiConfig, ExternalApiTestResponse, ImageSearchProvidersResponse, MtPhotosSearchResponse, PlatformItem, Preferences, TagNode } from '@/types'
 export const fetchCategories = () => http.get<CategoryNode[]>('/dict/categories/tree')
-export const createCategory = (payload: { name: string; parentId?: number | null; sort?: number }) => http.post<number>('/dict/categories', payload)
-export const updateCategory = (id: number, payload: { name: string; parentId?: number | null; sort?: number }) => http.put<void>(`/dict/categories/${id}`, payload)
+export const createCategory = (payload: { name: string; parentId?: number | null; sort?: number | null }) => http.post<number>('/dict/categories', payload)
+export const updateCategory = (id: number, payload: { name: string; parentId?: number | null; sort?: number | null }) => http.put<void>(`/dict/categories/${id}`, payload)
 export const deleteCategory = (id: number) => http.delete<void>(`/dict/categories/${id}`)
 export const fetchBrands = () => http.get<BrandItem[]>('/dict/brands')
 export const createBrand = (payload: Partial<BrandItem>) => http.post<number>('/dict/brands', payload)

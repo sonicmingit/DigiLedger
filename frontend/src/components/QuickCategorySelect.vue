@@ -27,7 +27,9 @@ async function save() {
   if (!form.name.trim()) return ElMessage.warning('请输入分类名称')
   saving.value = true
   try {
-    const category = { id: await createCategory({ name: form.name.trim(), parentId: form.parentId, sort: 0 }), name: form.name.trim(), parentId: form.parentId || null, level: 1, sort: 0, children: [] }
+    // 省略 sort，由服务端追加到同级末尾，避免新分类插到同级最前。
+    const id = await createCategory({ name: form.name.trim(), parentId: form.parentId })
+    const category = { id, name: form.name.trim(), parentId: form.parentId || null, level: 1, sort: 0, children: [] }
     emit('created', category); emit('update:modelValue', category.id); open.value = false; form.name = ''; form.parentId = undefined
     ElMessage.success('分类已新增并选中')
   } catch (error) { ElMessage.error((error as Error).message) } finally { saving.value = false }

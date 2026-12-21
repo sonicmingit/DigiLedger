@@ -14,10 +14,14 @@ import com.digiledger.backend.mapper.WishlistMapper;
 import com.digiledger.backend.mapper.WishlistTagMapMapper;
 import com.digiledger.backend.model.dto.dict.BrandDTO;
 import com.digiledger.backend.model.dto.dict.BrandRequest;
+import com.digiledger.backend.model.dto.dict.CategoryRequest;
 import com.digiledger.backend.model.dto.dict.PlatformDTO;
 import com.digiledger.backend.model.dto.dict.PlatformRequest;
+import com.digiledger.backend.model.dto.dict.TagRequest;
 import com.digiledger.backend.model.entity.DictBrand;
+import com.digiledger.backend.model.entity.DictCategory;
 import com.digiledger.backend.model.entity.DictPlatform;
+import com.digiledger.backend.model.entity.DictTag;
 import com.digiledger.backend.service.impl.DictServiceImpl;
 import com.digiledger.backend.util.DictIconHelper;
 import com.digiledger.backend.util.StoragePathHelper;
@@ -42,6 +46,8 @@ class DictServiceImplTest {
 
     private DictBrandMapper dictBrandMapper;
     private DictPlatformMapper dictPlatformMapper;
+    private DictCategoryMapper dictCategoryMapper;
+    private DictTagMapper dictTagMapper;
     private DictIconHelper dictIconHelper;
     private DictServiceImpl dictService;
 
@@ -49,15 +55,17 @@ class DictServiceImplTest {
     void setUp() {
         dictBrandMapper = mock(DictBrandMapper.class);
         dictPlatformMapper = mock(DictPlatformMapper.class);
+        dictCategoryMapper = mock(DictCategoryMapper.class);
+        dictTagMapper = mock(DictTagMapper.class);
         StorageProperties storageProperties = new StorageProperties();
         storageProperties.setBucket("digiledger");
         storageProperties.setEndpoint("http://minio:9000");
         StoragePathHelper storagePathHelper = new StoragePathHelper(storageProperties);
         dictIconHelper = new DictIconHelper(storagePathHelper);
         dictService = new DictServiceImpl(
-                mock(DictCategoryMapper.class),
+                dictCategoryMapper,
                 dictPlatformMapper,
-                mock(DictTagMapper.class),
+                dictTagMapper,
                 dictBrandMapper,
                 mock(AssetMapper.class),
                 mock(PurchaseMapper.class),
@@ -67,6 +75,100 @@ class DictServiceImplTest {
                 mock(WishlistMapper.class),
                 dictIconHelper
         );
+    }
+
+    @Test
+    void createCategoryAppendsToSiblingEndWhenSortOmitted() {
+        DictCategory parent = new DictCategory();
+        parent.setId(1L);
+        parent.setLevel(1);
+        when(dictCategoryMapper.findById(1L)).thenReturn(parent);
+        when(dictCategoryMapper.countByNameAndParent(1L, "微单", null)).thenReturn(0L);
+        // 同级已有 10、20、30，末尾应为 40，而不是旧逻辑的 0。
+        when(dictCategoryMapper.maxSortByParent(1L)).thenReturn(30);
+
+        CategoryRequest request = new CategoryRequest();
+        request.setName("微单");
+        request.setParentId(1L);
+
+        dictService.createCategory(request);
+
+        ArgumentCaptor<DictCategory> captor = ArgumentCaptor.forClass(DictCategory.class);
+        verify(dictCategoryMapper).insert(captor.capture());
+        assertEquals(40, captor.getValue().getSort());
+        assertEquals(2, captor.getValue().getLevel());
+    }
+
+    @Test
+    void createCategoryUsesZeroWhenNoSiblingExists() {
+        when(dictCategoryMapper.countByNameAndParent(null, "穿戴", null)).thenReturn(0L);
+        when(dictCategoryMapper.maxSortByParent(null)).thenReturn(null);
+
+        CategoryRequest request = new CategoryRequest();
+        request.setName("穿戴");
+
+        dictService.createCategory(request);
+
+        ArgumentCaptor<DictCategory> captor = ArgumentCaptor.forClass(DictCategory.class);
+        verify(dictCategoryMapper).insert(captor.capture());
+        assertEquals(0, captor.getValue().getSort());
+        assertEquals(1, captor.getValue().getLevel());
+    }
+
+    @Test
+    void createCategoryHonoursExplicitSort() {
+        when(dictCategoryMapper.countByNameAndParent(null, "相机", null)).thenReturn(0L);
+        when(dictCategoryMapper.maxSortByParent(null)).thenReturn(100);
+
+        CategoryRequest request = new CategoryRequest();
+        request.setName("相机");
+        request.setSort(5);
+
+        dictService.createCategory(request);
+
+        ArgumentCaptor<DictCategory> captor = ArgumentCaptor.forClass(DictCategory.class);
+        verify(dictCategoryMapper).insert(captor.capture());
+        assertEquals(5, captor.getValue().getSort());
+    }
+
+    @Test
+    void createTagAppendsToSiblingEndWhenSortOmitted() {
+        when(dictTagMapper.countByNameAndParent(null, "常用", null)).thenReturn(0L);
+        when(dictTagMapper.maxSortByParent(null)).thenReturn(20);
+
+        TagRequest request = new TagRequest();
+        request.setName("常用");
+
+        dictService.createTag(request);
+
+        ArgumentCaptor<DictTag> captor = ArgumentCaptor.forClass(DictTag.class);
+        verify(dictTagMapper).insert(captor.capture());
+        assertEquals(30, captor.getValue().getSort());
+    }
+
+    @Test
+    void updateCategoryKeepsSortWhenOmittedAndResetsLevelOnReparent() {
+        DictCategory existing = new DictCategory();
+        existing.setId(2L);
+        existing.setName("微单");
+        existing.setParentId(1L);
+        existing.setLevel(2);
+        existing.setSort(30);
+        DictCategory root = new DictCategory();
+        root.setId(1L);
+        root.setLevel(1);
+        when(dictCategoryMapper.findAll()).thenReturn(List.of(root, existing));
+        when(dictCategoryMapper.countByNameAndParent(null, "微单", 2L)).thenReturn(0L);
+
+        // 省略 sort 时保留原排序值，不能被重置为 0。
+        CategoryRequest request = new CategoryRequest();
+        request.setName("微单");
+        dictService.updateCategory(2L, request);
+
+        ArgumentCaptor<DictCategory> captor = ArgumentCaptor.forClass(DictCategory.class);
+        verify(dictCategoryMapper).update(captor.capture());
+        assertEquals(30, captor.getValue().getSort());
+        assertEquals(1, captor.getValue().getLevel());
     }
 
     @Test

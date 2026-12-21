@@ -64,4 +64,16 @@
         </if>
     </select>
 
+    <select id="maxSortByParent" resultType="java.lang.Integer">
+        SELECT MAX(sort) FROM dict_category
+        <where>
+            <if test="parentId == null">
+                AND parent_id IS NULL
+            </if>
+            <if test="parentId != null">
+                AND parent_id = #{parentId}
+            </if>
+        </where>
+    </select>
+
 </mapper>
