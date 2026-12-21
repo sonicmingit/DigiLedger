@@ -16,4 +16,6 @@ public interface SystemSettingMapper {
     void updateImageSearchProviders(@Param("id") Long id, @Param("providers") String providers);
     void insertPreferences(SystemSetting setting);
     void updatePreferences(SystemSetting setting);
+    void insertMembershipRemindDays(@Param("days") int days);
+    void updateMembershipRemindDays(@Param("id") Long id, @Param("days") int days);
 }

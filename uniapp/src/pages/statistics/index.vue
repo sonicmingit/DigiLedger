@@ -115,6 +115,18 @@
         </text>
       </view>
 
+      <view class="membership-entry touch" role="button" tabindex="0" @click="openMemberships">
+        <view class="entry-left">
+          <text class="entry-title">数字会员</text>
+          <text class="entry-sub">
+            {{ memberNotice > 0 ? `${memberNotice} 项待关注 · 独立统计` : "永久买断 / 周期会员 / 一次性额度" }}
+          </text>
+        </view>
+        <view class="entry-pill">
+          <text>{{ memberNotice > 0 ? `${memberNotice} 待看` : "进入 ›" }}</text>
+        </view>
+      </view>
+
       <view v-if="categories.length" class="cat-list">
         <view
           v-for="(row, index) in categories.slice(0, 6)"
@@ -143,10 +155,12 @@ import { computed, ref } from "vue";
 import { onLoad, onPullDownRefresh } from "@dcloudio/uni-app";
 import BottomNav from "@/components/BottomNav.vue";
 import { api, type Dashboard } from "@/services/api";
+import { membershipApi } from "@/services/memberships";
 
 const data = ref<Dashboard>(),
   subView = ref<"overview" | "analysis">("overview"),
   selectedMonth = ref(-1),
+  memberNotice = ref(0),
   loading = ref(false),
   error = ref("");
 
@@ -190,7 +204,12 @@ async function load() {
   loading.value = true;
   error.value = "";
   try {
-    data.value = await api.dashboard();
+    const [d, exp] = await Promise.all([
+      api.dashboard(),
+      membershipApi.expiring(1).catch(() => undefined),
+    ]);
+    data.value = d;
+    memberNotice.value = exp?.noticeCount || 0;
     selectedMonth.value = -1;
   } catch (e) {
     error.value = (e as Error).message;
@@ -201,6 +220,7 @@ async function load() {
 }
 
 const openSettings = () => uni.navigateTo({ url: "/pages/settings/index" });
+const openMemberships = () => uni.navigateTo({ url: "/pages/memberships/index" });
 
 onLoad(load);
 onPullDownRefresh(load);
@@ -208,6 +228,38 @@ onPullDownRefresh(load);
 <style scoped>
 .stats-page {
   background: var(--dl-accent-soft);
+}
+.membership-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  margin-bottom: 14px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid #ecefe8;
+}
+.entry-title {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--dl-ink);
+}
+.entry-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--dl-muted);
+}
+.entry-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--dl-bg-alt);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dl-ink);
+  flex: 0 0 auto;
 }
 .hero {
   background: var(--dl-accent-soft);

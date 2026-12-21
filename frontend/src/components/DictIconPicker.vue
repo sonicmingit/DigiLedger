@@ -59,7 +59,7 @@
         v-model="keyword"
         type="search"
         class="preset-search"
-        :placeholder="kind === 'brand' ? '搜索品牌名或英文，如 Apple / 索尼 / 拓竹' : '搜索平台，如 京东 / 淘宝 / 闲鱼 / 天猫'"
+        :placeholder="kind === 'brand' ? '搜索品牌名或英文，如 Apple / 索尼 / 拓竹' : kind === 'membership' ? '搜索常用软件，如 GPT / DeepSeek / Quicker / 印象笔记' : '搜索平台，如 京东 / 淘宝 / 闲鱼 / 天猫'"
       />
       <div v-if="filteredPresets.length" class="preset-grid">
         <button
@@ -174,7 +174,7 @@ const filteredPresets = computed(() => {
 const sourceSummary = computed(() => {
   if (activePreset.value) return activePreset.value.label
   if (isCustomOss.value) return '自定义上传图标'
-  return props.name?.trim() || (props.kind === 'brand' ? '未选择品牌图标' : '未选择平台图标')
+  return props.name?.trim() || (props.kind === 'brand' ? '未选择品牌图标' : props.kind === 'membership' ? '未选择软件图标' : '未选择平台图标')
 })
 
 const sourceBadgeText = computed(() => {

@@ -28,7 +28,14 @@
                 <SidebarNavIcon :name="item.icon" />
               </span>
               <span class="nav-label">{{ item.label }}</span>
-              <i class="nav-indicator" aria-hidden="true" />
+              <span
+                v-if="item.to === '/memberships' && membershipNoticeCount > 0"
+                class="nav-badge"
+                :aria-label="`${membershipNoticeCount} 项数字会员待关注`"
+              >
+                {{ membershipNoticeCount > 99 ? '99+' : membershipNoticeCount }}
+              </span>
+              <i v-else class="nav-indicator" aria-hidden="true" />
             </RouterLink>
           </nav>
         </div>
@@ -47,7 +54,14 @@
                 <SidebarNavIcon :name="item.icon" />
               </span>
               <span class="nav-label">{{ item.label }}</span>
-              <i class="nav-indicator" aria-hidden="true" />
+              <span
+                v-if="item.to === '/memberships' && membershipNoticeCount > 0"
+                class="nav-badge"
+                :aria-label="`${membershipNoticeCount} 项数字会员待关注`"
+              >
+                {{ membershipNoticeCount > 99 ? '99+' : membershipNoticeCount }}
+              </span>
+              <i v-else class="nav-indicator" aria-hidden="true" />
             </RouterLink>
           </nav>
         </div>
@@ -86,15 +100,25 @@
 
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { logout, authError } from '@/auth'
+import { fetchExpiringMemberships } from '@/api/memberships'
 import AssetEditorDrawer from './AssetEditorDrawer.vue'
 import SidebarNavIcon from './SidebarNavIcon.vue'
 
 const route = useRoute()
 const loggingOut = ref(false)
+const membershipNoticeCount = ref(0)
 const appVersion = __APP_VERSION__
+onMounted(async () => {
+  try {
+    const res = await fetchExpiringMemberships({ limit: 1 })
+    membershipNoticeCount.value = res.noticeCount || 0
+  } catch {
+    // 角标静默降级，不阻塞侧栏导航
+  }
+})
 async function signOut() {
   loggingOut.value = true
   try {
@@ -109,6 +133,7 @@ async function signOut() {
 const primaryNav = [
   { to: '/', label: '总览', icon: 'dashboard' as const },
   { to: '/assets', label: '物品中心', icon: 'assets' as const },
+  { to: '/memberships', label: '数字会员', icon: 'membership' as const },
   { to: '/wishlist', label: '心愿单', icon: 'wishlist' as const },
   { to: '/upgrade-routes', label: '升级路线', icon: 'upgrade' as const }
 ]
@@ -252,6 +277,24 @@ const isActive = (path: string) => (path === '/' ? route.path === '/' : route.pa
   border-radius: 999px;
   background: transparent;
   transition: background .16s ease, transform .16s ease;
+}
+.nav-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #d94b4b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.nav-link.active .nav-badge {
+  background: var(--dl-black);
+  color: var(--dl-lime);
 }
 
 .nav-link:hover {

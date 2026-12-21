@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.digiledger.backend.mapper.DictMembershipCategoryMapper">
+
+    <resultMap id="CategoryMap" type="com.digiledger.backend.model.entity.DictMembershipCategory">
+        <id column="id" property="id"/>
+        <result column="code" property="code"/>
+        <result column="name" property="name"/>
+        <result column="color" property="color"/>
+        <result column="sort" property="sort"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <select id="findAll" resultMap="CategoryMap">
+        SELECT id, code, name, color, sort, created_at, updated_at
+        FROM dict_membership_category
+        ORDER BY sort ASC, id ASC
+    </select>
+
+    <select id="findById" resultMap="CategoryMap">
+        SELECT id, code, name, color, sort, created_at, updated_at
+        FROM dict_membership_category WHERE id = #{id}
+    </select>
+
+    <select id="findByCode" resultMap="CategoryMap">
+        SELECT id, code, name, color, sort, created_at, updated_at
+        FROM dict_membership_category WHERE code = #{code}
+    </select>
+
+    <select id="findByNameIgnoreCase" resultMap="CategoryMap">
+        SELECT id, code, name, color, sort, created_at, updated_at
+        FROM dict_membership_category WHERE LOWER(TRIM(name)) = LOWER(TRIM(#{name})) LIMIT 1
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO dict_membership_category (code, name, color, sort)
+        VALUES (#{code}, #{name}, #{color}, #{sort})
+    </insert>
+
+    <update id="update">
+        UPDATE dict_membership_category
+        SET code = #{code}, name = #{name}, color = #{color}, sort = #{sort},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM dict_membership_category WHERE id = #{id}
+    </delete>
+
+    <select id="countMembershipsAll" resultType="int">
+        SELECT COUNT(*) FROM digital_membership WHERE category_id = #{categoryId}
+    </select>
+</mapper>

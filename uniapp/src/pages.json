@@ -25,7 +25,14 @@
       "style": { "navigationStyle": "custom", "enablePullDownRefresh": true }
     },
     { "path": "pages/settings/index", "style": { "navigationStyle": "custom" } },
-    { "path": "pages/settings/dictionary", "style": { "navigationStyle": "custom" } }
+    { "path": "pages/settings/dictionary", "style": { "navigationStyle": "custom" } },
+    {
+      "path": "pages/memberships/index",
+      "style": { "navigationStyle": "custom", "enablePullDownRefresh": true }
+    },
+    { "path": "pages/memberships/detail", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/memberships/editor", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/memberships/stats", "style": { "navigationStyle": "custom" } }
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",

@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.digiledger.backend.mapper.MembershipRecordMapper">
+
+    <resultMap id="RecordMap" type="com.digiledger.backend.model.entity.MembershipRecord">
+        <id column="id" property="id"/>
+        <result column="membership_id" property="membershipId"/>
+        <result column="record_type" property="recordType"/>
+        <result column="plan_name" property="planName"/>
+        <result column="platform_id" property="platformId"/>
+        <result column="platform_name" property="platformName"/>
+        <result column="purchase_date" property="purchaseDate"/>
+        <result column="period_start" property="periodStart"/>
+        <result column="period_end" property="periodEnd"/>
+        <result column="period_days" property="periodDays"/>
+        <result column="billing_cycle_snapshot" property="billingCycleSnapshot"/>
+        <result column="extends_period" property="extendsPeriod"/>
+        <result column="exhausted_date" property="exhaustedDate"/>
+        <result column="original_amount" property="originalAmount"/>
+        <result column="currency" property="currency"/>
+        <result column="exchange_rate" property="exchangeRate"/>
+        <result column="amount_cny" property="amountCny"/>
+        <result column="order_no" property="orderNo"/>
+        <result column="purchase_url" property="purchaseUrl"/>
+        <result column="notes" property="notes"/>
+        <result column="source_record_key" property="sourceRecordKey"/>
+        <result column="client_request_id" property="clientRequestId"/>
+        <result column="client_request_hash" property="clientRequestHash"/>
+        <result column="is_deleted" property="deleted"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="Cols">
+        id, membership_id, record_type, plan_name, platform_id, platform_name,
+        purchase_date, period_start, period_end, period_days, billing_cycle_snapshot,
+        extends_period, exhausted_date, original_amount, currency, exchange_rate, amount_cny,
+        order_no, purchase_url, notes, source_record_key, client_request_id, client_request_hash,
+        is_deleted, created_at, updated_at
+    </sql>
+
+    <select id="findByMembershipId" resultMap="RecordMap">
+        SELECT <include refid="Cols"/> FROM membership_record
+        WHERE membership_id = #{membershipId} AND is_deleted = 0
+        ORDER BY purchase_date IS NULL ASC, purchase_date DESC, id DESC
+    </select>
+
+    <select id="findByMembershipIds" resultMap="RecordMap">
+        SELECT <include refid="Cols"/> FROM membership_record
+        WHERE is_deleted = 0 AND membership_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY purchase_date IS NULL ASC, purchase_date DESC, id DESC
+    </select>
+
+    <select id="findAllActive" resultMap="RecordMap">
+        SELECT <include refid="Cols"/> FROM membership_record
+        WHERE is_deleted = 0
+        ORDER BY purchase_date IS NULL ASC, purchase_date DESC, id DESC
+    </select>
+
+    <select id="findById" resultMap="RecordMap">
+        SELECT <include refid="Cols"/> FROM membership_record WHERE id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="findByIdAndMembership" resultMap="RecordMap">
+        SELECT <include refid="Cols"/> FROM membership_record
+        WHERE id = #{id} AND membership_id = #{membershipId} AND is_deleted = 0
+    </select>
+
+    <select id="findByClientRequestId" resultMap="RecordMap">
+        SELECT <include refid="Cols"/> FROM membership_record WHERE client_request_id = #{clientRequestId}
+    </select>
+
+    <select id="findBySourceRecordKey" resultMap="RecordMap">
+        SELECT <include refid="Cols"/> FROM membership_record WHERE source_record_key = #{sourceRecordKey}
+    </select>
+
+    <select id="countByPlatformAll" resultType="int">
+        SELECT COUNT(*) FROM membership_record WHERE platform_id = #{platformId}
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO membership_record (
+            membership_id, record_type, plan_name, platform_id, platform_name,
+            purchase_date, period_start, period_end, period_days, billing_cycle_snapshot,
+            extends_period, exhausted_date, original_amount, currency, exchange_rate, amount_cny,
+            order_no, purchase_url, notes, source_record_key, client_request_id, client_request_hash, is_deleted
+        ) VALUES (
+            #{membershipId}, #{recordType}, #{planName}, #{platformId}, #{platformName},
+            #{purchaseDate}, #{periodStart}, #{periodEnd}, #{periodDays}, #{billingCycleSnapshot},
+            #{extendsPeriod}, #{exhaustedDate}, #{originalAmount}, #{currency}, #{exchangeRate}, #{amountCny},
+            #{orderNo}, #{purchaseUrl}, #{notes}, #{sourceRecordKey}, #{clientRequestId}, #{clientRequestHash}, 0
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE membership_record SET
+            record_type = #{recordType},
+            plan_name = #{planName},
+            platform_id = #{platformId},
+            platform_name = #{platformName},
+            purchase_date = #{purchaseDate},
+            period_start = #{periodStart},
+            period_end = #{periodEnd},
+            period_days = #{periodDays},
+            extends_period = #{extendsPeriod},
+            exhausted_date = #{exhaustedDate},
+            original_amount = #{originalAmount},
+            currency = #{currency},
+            exchange_rate = #{exchangeRate},
+            amount_cny = #{amountCny},
+            order_no = #{orderNo},
+            purchase_url = #{purchaseUrl},
+            notes = #{notes},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="updateExhaustedDate">
+        UPDATE membership_record SET exhausted_date = #{exhaustedDate}, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="softDelete">
+        UPDATE membership_record SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="softDeleteByMembershipId">
+        UPDATE membership_record SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE membership_id = #{membershipId} AND is_deleted = 0
+    </update>
+</mapper>

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.digiledger.backend.mapper.DigitalMembershipMapper">
+
+    <resultMap id="MembershipMap" type="com.digiledger.backend.model.entity.DigitalMembership">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="category_id" property="categoryId"/>
+        <result column="billing_type" property="billingType"/>
+        <result column="billing_cycle" property="billingCycle"/>
+        <result column="cycle_days" property="cycleDays"/>
+        <result column="manual_status" property="manualStatus"/>
+        <result column="renewal_intent" property="renewalIntent"/>
+        <result column="use_platform" property="usePlatform"/>
+        <result column="account_hint" property="accountHint"/>
+        <result column="seat_limit" property="seatLimit"/>
+        <result column="license_key_enc" property="licenseKeyEnc"/>
+        <result column="license_key_last4" property="licenseKeyLast4"/>
+        <result column="website_url" property="websiteUrl"/>
+        <result column="external_note_url" property="externalNoteUrl"/>
+        <result column="icon" property="icon"/>
+        <result column="description" property="description"/>
+        <result column="notes" property="notes"/>
+        <result column="first_purchase_date" property="firstPurchaseDate"/>
+        <result column="legacy_first_purchase_date" property="legacyFirstPurchaseDate"/>
+        <result column="current_expire_date" property="currentExpireDate"/>
+        <result column="legacy_expire_date" property="legacyExpireDate"/>
+        <result column="long_term_until" property="longTermUntil"/>
+        <result column="remind_enabled" property="remindEnabled"/>
+        <result column="remind_days" property="remindDays"/>
+        <result column="client_request_id" property="clientRequestId"/>
+        <result column="client_request_hash" property="clientRequestHash"/>
+        <result column="is_deleted" property="deleted"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="Cols">
+        id, name, category_id, billing_type, billing_cycle, cycle_days, manual_status,
+        renewal_intent, use_platform, account_hint, seat_limit, license_key_enc, license_key_last4,
+        website_url, external_note_url, icon, description, notes,
+        first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until,
+        remind_enabled, remind_days, client_request_id, client_request_hash, is_deleted, created_at, updated_at
+    </sql>
+
+    <select id="findAllActive" resultMap="MembershipMap">
+        SELECT <include refid="Cols"/> FROM digital_membership
+        WHERE is_deleted = 0
+        ORDER BY updated_at DESC, id DESC
+    </select>
+
+    <select id="findById" resultMap="MembershipMap">
+        SELECT <include refid="Cols"/> FROM digital_membership
+        WHERE id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="findByIdIncludeDeleted" resultMap="MembershipMap">
+        SELECT <include refid="Cols"/> FROM digital_membership WHERE id = #{id}
+    </select>
+
+    <select id="findByIdForUpdate" resultMap="MembershipMap">
+        SELECT <include refid="Cols"/> FROM digital_membership
+        WHERE id = #{id} AND is_deleted = 0
+        FOR UPDATE
+    </select>
+
+    <select id="findByClientRequestId" resultMap="MembershipMap">
+        SELECT <include refid="Cols"/> FROM digital_membership
+        WHERE client_request_id = #{clientRequestId}
+    </select>
+
+    <select id="findAllActiveIcons" resultType="string">
+        SELECT icon FROM digital_membership
+        WHERE is_deleted = 0 AND icon IS NOT NULL AND TRIM(icon) != ''
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO digital_membership (
+            name, category_id, billing_type, billing_cycle, cycle_days, manual_status,
+            renewal_intent, use_platform, account_hint, seat_limit, license_key_enc, license_key_last4,
+            website_url, external_note_url, icon, description, notes,
+            first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until,
+            remind_enabled, remind_days, client_request_id, client_request_hash, is_deleted
+        ) VALUES (
+            #{name}, #{categoryId}, #{billingType}, #{billingCycle}, #{cycleDays}, #{manualStatus},
+            #{renewalIntent}, #{usePlatform}, #{accountHint}, #{seatLimit}, #{licenseKeyEnc}, #{licenseKeyLast4},
+            #{websiteUrl}, #{externalNoteUrl}, #{icon}, #{description}, #{notes},
+            #{firstPurchaseDate}, #{legacyFirstPurchaseDate}, #{currentExpireDate}, #{legacyExpireDate}, #{longTermUntil},
+            #{remindEnabled}, #{remindDays}, #{clientRequestId}, #{clientRequestHash}, 0
+        )
+    </insert>
+
+    <update id="update">
+        UPDATE digital_membership SET
+            name = #{name},
+            category_id = #{categoryId},
+            billing_cycle = #{billingCycle},
+            cycle_days = #{cycleDays},
+            use_platform = #{usePlatform},
+            account_hint = #{accountHint},
+            seat_limit = #{seatLimit},
+            license_key_enc = #{licenseKeyEnc},
+            license_key_last4 = #{licenseKeyLast4},
+            website_url = #{websiteUrl},
+            external_note_url = #{externalNoteUrl},
+            icon = #{icon},
+            description = #{description},
+            notes = #{notes},
+            long_term_until = #{longTermUntil},
+            remind_enabled = #{remindEnabled},
+            remind_days = #{remindDays},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="updateDerivedDates">
+        UPDATE digital_membership SET
+            first_purchase_date = #{firstPurchaseDate},
+            current_expire_date = #{currentExpireDate},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="updateIntent">
+        UPDATE digital_membership SET renewal_intent = #{renewalIntent}, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="updateManualStatus">
+        UPDATE digital_membership SET manual_status = #{manualStatus}, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="softDelete">
+        UPDATE digital_membership SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+</mapper>

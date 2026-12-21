@@ -47,6 +47,7 @@
 
     <!-- 四个功能子页面 -->
     <UploadTester v-else-if="activeTab === 'upload'" />
+    <MembershipSettingsPanel v-else-if="activeTab === 'membership'" />
     <ExternalApiSettings v-else-if="activeTab === 'externalApis'" />
     <ImageSearchSettings v-else-if="activeTab === 'imageSearch'" />
     <OpenApiSkillSettings v-else-if="activeTab === 'openApi'" />
@@ -317,6 +318,7 @@ import type { BrandItem, CategoryNode, PlatformItem, TagNode } from '@/types'
 import PageHeader from '@/components/PageHeader.vue'
 import PrimaryButton from '@/components/PrimaryButton.vue'
 import UploadTester from '@/components/UploadTester.vue'
+import MembershipSettingsPanel from '@/components/MembershipSettingsPanel.vue'
 import ExternalApiSettings from '@/components/ExternalApiSettings.vue'
 import ImageSearchSettings from '@/components/ImageSearchSettings.vue'
 import OpenApiSkillSettings from '@/components/OpenApiSkillSettings.vue'
@@ -326,7 +328,7 @@ import plusIcon from '@/assets/icons/plus.svg'
 import searchIcon from '@/assets/icons/search.svg'
 
 type DictTabKey = 'categories' | 'brands' | 'tags' | 'platforms'
-type ServiceTabKey = 'externalApis' | 'imageSearch' | 'upload' | 'openApi'
+type ServiceTabKey = 'membership' | 'externalApis' | 'imageSearch' | 'upload' | 'openApi'
 type TabKey = DictTabKey | ServiceTabKey
 type SimpleItem = BrandItem | TagNode | PlatformItem
 
@@ -337,6 +339,7 @@ const dictTabs: ReadonlyArray<{ key: DictTabKey; label: string }> = [
   { key: 'platforms', label: '平台管理' }
 ]
 const serviceTabs: ReadonlyArray<{ key: ServiceTabKey; label: string }> = [
+  { key: 'membership', label: '数字会员' },
   { key: 'externalApis', label: '外接 API' },
   { key: 'imageSearch', label: '搜图配置' },
   { key: 'upload', label: '上传测试' },

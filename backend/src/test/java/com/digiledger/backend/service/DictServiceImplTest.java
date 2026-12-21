@@ -8,6 +8,7 @@ import com.digiledger.backend.mapper.DictBrandMapper;
 import com.digiledger.backend.mapper.DictCategoryMapper;
 import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.DictTagMapper;
+import com.digiledger.backend.mapper.MembershipRecordMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
@@ -70,6 +71,7 @@ class DictServiceImplTest {
                 mock(AssetMapper.class),
                 mock(PurchaseMapper.class),
                 mock(SaleMapper.class),
+                mock(MembershipRecordMapper.class),
                 mock(AssetTagMapMapper.class),
                 mock(WishlistTagMapMapper.class),
                 mock(WishlistMapper.class),

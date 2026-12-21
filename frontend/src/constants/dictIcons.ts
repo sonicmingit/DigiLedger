@@ -1,6 +1,6 @@
 import { buildOssUrl } from '@/utils/storage'
 
-export type DictIconKind = 'brand' | 'platform'
+export type DictIconKind = 'brand' | 'platform' | 'membership'
 
 export interface DictIconPreset {
   /** 落库与接口传输使用的唯一标识，格式 preset:brand/<slug> 或 preset:platform/<slug> */
@@ -134,6 +134,41 @@ const PLATFORM_SEEDS: PresetSeed[] = [
   { slug: 'overseas', label: '海淘 / 跨境', brandColor: '#0EA5E9', keywords: ['海淘', '跨境', '代购', '转运'] },
 ]
 
+const membershipGlyphUri = (glyph: string, bg: string, fg = '#ffffff') => {
+  const fontSize = glyph.length >= 2 ? 22 : 28
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${bg}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif" font-weight="800" font-size="${fontSize}" fill="${fg}">${glyph}</text></svg>`
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`
+}
+
+interface MembershipPresetSeed extends PresetSeed {
+  glyph: string
+  fg?: string
+}
+
+const MEMBERSHIP_SEEDS: MembershipPresetSeed[] = [
+  { slug: 'chatgpt', label: 'ChatGPT / GPT Plus', brandColor: '#10A37F', glyph: 'G', keywords: ['gpt', 'chatgpt', 'openai', 'plus'] },
+  { slug: 'deepseek', label: 'DeepSeek API', brandColor: '#4D6BFE', glyph: 'DS', keywords: ['deepseek', 'ds', 'api'] },
+  { slug: 'claude', label: 'Claude', brandColor: '#C15F3C', glyph: 'C', keywords: ['claude', 'anthropic'] },
+  { slug: 'gemini', label: 'Gemini', brandColor: '#4285F4', glyph: '✦', keywords: ['gemini', 'google ai'] },
+  { slug: 'quicker', label: 'Quicker', brandColor: '#2563EB', glyph: 'Q', keywords: ['quicker'] },
+  { slug: 'utools', label: 'uTools', brandColor: '#0F100E', glyph: 'uT', keywords: ['utools'] },
+  { slug: 'pixpin', label: 'PixPin / Snipaste', brandColor: '#0EA5E9', glyph: 'P', keywords: ['pixpin', 'snipaste', '截图'] },
+  { slug: 'listary', label: 'Listary Pro', brandColor: '#6366F1', glyph: 'L', keywords: ['listary'] },
+  { slug: 'yinxiang', label: '印象笔记', brandColor: '#2DBE60', glyph: '印', keywords: ['印象笔记', 'evernote'] },
+  { slug: 'mubu', label: '幕布', brandColor: '#6366F1', glyph: '幕', keywords: ['幕布', 'mubu'] },
+  { slug: 'getnote', label: '得到大脑 / GET笔记', brandColor: '#F59E0B', glyph: '得', keywords: ['得到', 'get笔记', '得到大脑'] },
+  { slug: 'jd-plus', label: '京东 Plus', brandColor: '#E1251B', glyph: '京', keywords: ['京东plus', '京东', 'jd plus'] },
+  { slug: '88vip', label: '淘宝 88VIP', brandColor: '#FF5000', glyph: '88', keywords: ['88vip', '淘宝88', '淘宝'] },
+  { slug: 'qq-music', label: 'QQ 音乐', brandColor: '#22C55E', glyph: 'Q音', keywords: ['qq音乐', 'qqmusic'] },
+  { slug: 'netease-music', label: '网易云音乐', brandColor: '#E60026', glyph: '云', keywords: ['网易云', '云音乐', 'music'] },
+  { slug: 'iqiyi', label: '爱奇艺', brandColor: '#00BE06', glyph: '爱', keywords: ['爱奇艺', 'iqiyi'] },
+  { slug: 'tencent-video', label: '腾讯视频', brandColor: '#FF7D00', glyph: '腾', keywords: ['腾讯视频', 'tencent video'] },
+  { slug: 'emby', label: 'EMBY / 音流', brandColor: '#52B54B', glyph: 'E', keywords: ['emby', '音流', 'plex'] },
+  { slug: 'mtphoto', label: 'MT Photos', brandColor: '#06B6D4', glyph: 'MT', keywords: ['mtphoto', 'mt photos', '相册'] },
+  { slug: 'tasker', label: 'Tasker / 自动化', brandColor: '#F97316', glyph: 'T', keywords: ['tasker', '自动化', 'habridge'] },
+  { slug: 'stash', label: 'Stash / 网络', brandColor: '#8B5CF6', glyph: 'S', keywords: ['stash', 'surge', 'clash', '网络'] },
+]
+
 export const BRAND_ICON_PRESETS: DictIconPreset[] = BRAND_SEEDS
   .filter((seed) => Boolean(BRAND_SVG_MAP[seed.slug]))
   .map((seed) => ({
@@ -158,15 +193,28 @@ export const PLATFORM_ICON_PRESETS: DictIconPreset[] = PLATFORM_SEEDS
     src: PLATFORM_SVG_MAP[seed.slug],
   }))
 
+export const MEMBERSHIP_ICON_PRESETS: DictIconPreset[] = MEMBERSHIP_SEEDS.map((seed) => ({
+  key: `preset:membership/${seed.slug}`,
+  kind: 'membership',
+  slug: seed.slug,
+  label: seed.label,
+  brandColor: seed.brandColor,
+  keywords: seed.keywords,
+  src: membershipGlyphUri(seed.glyph, seed.brandColor, seed.fg),
+}))
+
 const PRESET_LOOKUP = new Map<string, DictIconPreset>(
-  [...BRAND_ICON_PRESETS, ...PLATFORM_ICON_PRESETS].map((preset) => [preset.key, preset]),
+  [...BRAND_ICON_PRESETS, ...PLATFORM_ICON_PRESETS, ...MEMBERSHIP_ICON_PRESETS].map((preset) => [preset.key, preset]),
 )
 
 export const isPresetIcon = (icon?: string | null): boolean =>
   Boolean(icon && icon.trim().toLowerCase().startsWith('preset:'))
 
-export const getDictIconPresets = (kind: DictIconKind): DictIconPreset[] =>
-  kind === 'brand' ? BRAND_ICON_PRESETS : PLATFORM_ICON_PRESETS
+export const getDictIconPresets = (kind: DictIconKind): DictIconPreset[] => {
+  if (kind === 'brand') return BRAND_ICON_PRESETS
+  if (kind === 'platform') return PLATFORM_ICON_PRESETS
+  return MEMBERSHIP_ICON_PRESETS
+}
 
 export const findDictIconPreset = (icon?: string | null): DictIconPreset | undefined => {
   if (!icon) return undefined

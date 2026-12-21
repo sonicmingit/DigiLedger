@@ -10,6 +10,7 @@ import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.DictTagMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.mapper.SaleMapper;
+import com.digiledger.backend.mapper.MembershipRecordMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
 import com.digiledger.backend.mapper.WishlistTagMapMapper;
 import com.digiledger.backend.model.dto.dict.BrandDTO;
@@ -58,6 +59,7 @@ public class DictServiceImpl implements DictService {
     private final AssetMapper assetMapper;
     private final PurchaseMapper purchaseMapper;
     private final SaleMapper saleMapper;
+    private final MembershipRecordMapper membershipRecordMapper;
     private final AssetTagMapMapper assetTagMapMapper;
     private final WishlistTagMapMapper wishlistTagMapMapper;
     private final WishlistMapper wishlistMapper;
@@ -70,6 +72,7 @@ public class DictServiceImpl implements DictService {
                            AssetMapper assetMapper,
                            PurchaseMapper purchaseMapper,
                            SaleMapper saleMapper,
+                           MembershipRecordMapper membershipRecordMapper,
                            AssetTagMapMapper assetTagMapMapper,
                            WishlistTagMapMapper wishlistTagMapMapper,
                            WishlistMapper wishlistMapper,
@@ -81,6 +84,7 @@ public class DictServiceImpl implements DictService {
         this.assetMapper = assetMapper;
         this.purchaseMapper = purchaseMapper;
         this.saleMapper = saleMapper;
+        this.membershipRecordMapper = membershipRecordMapper;
         this.assetTagMapMapper = assetTagMapMapper;
         this.wishlistTagMapMapper = wishlistTagMapMapper;
         this.wishlistMapper = wishlistMapper;
@@ -244,7 +248,8 @@ public class DictServiceImpl implements DictService {
     public void deletePlatform(Long id) {
         DictPlatform existing = Optional.ofNullable(dictPlatformMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "平台不存在"));
-        if (purchaseMapper.countByPlatform(id) > 0 || saleMapper.countByPlatform(id) > 0) {
+        if (purchaseMapper.countByPlatform(id) > 0 || saleMapper.countByPlatform(id) > 0
+                || membershipRecordMapper.countByPlatformAll(id) > 0) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "平台已被使用，无法删除");
         }
         dictPlatformMapper.delete(existing.getId());

@@ -1,0 +1,456 @@
+<template>
+  <div class="page membership-detail-page">
+    <div class="detail-top">
+      <RouterLink to="/memberships" class="secondary-button back-link">← 返回列表</RouterLink>
+      <div v-if="detail" class="top-actions">
+        <button type="button" class="secondary-button" @click="drawerOpen = true">编辑</button>
+        <button
+          v-if="detail.billingType === 'RECURRING' && detail.manualStatus !== 'STOPPED'"
+          type="button"
+          class="secondary-button"
+          @click="toggleIntent"
+        >
+          {{ detail.renewalIntent === 'DO_NOT_RENEW' ? '恢复计划续费' : '设为到期不续' }}
+        </button>
+        <button
+          v-if="detail.billingType === 'ONE_TIME' && (detail.oneTimeStats?.activeQuotaCount || 0) > 0"
+          type="button"
+          class="pill-button dark-button"
+          @click="openExhaust(null)"
+        >
+          标记用完
+        </button>
+        <button type="button" class="pill-button primary-button" @click="recordModalOpen = true">
+          {{ detail.billingType === 'RECURRING' ? '+ 续费' : (detail.billingType === 'ONE_TIME' ? '+ 充值额度' : '+ 升级/赠送') }}
+        </button>
+      </div>
+    </div>
+
+    <AsyncState :loading="loading" :error="error" :empty="!detail" @retry="load">
+      <template v-if="detail">
+        <div class="detail-hero-head">
+          <DictIconBadge :icon="detail.icon" :name="detail.name" kind="membership" size="lg" />
+          <div>
+            <h1>{{ detail.name }}</h1>
+            <p class="subtle">
+              {{ detail.categoryName || '未分类' }} · {{ BILLING_TYPE_LABEL[detail.billingType] }}
+              <template v-if="detail.billingType === 'RECURRING'"> · {{ BILLING_CYCLE_LABEL[detail.billingCycle] }}</template>
+              <template v-if="detail.usePlatform"> · {{ detail.usePlatform }}</template>
+            </p>
+          </div>
+        </div>
+
+        <div class="detail-grid">
+          <div class="detail-left">
+            <!-- 暗色核心状态卡片 -->
+            <section class="dark-card hero-status">
+              <span class="status-chip">{{ heroChipText }}</span>
+              <strong>{{ heroMainValue }}</strong>
+              <p>{{ heroSubLine }}</p>
+              <p v-if="heroHint" class="hero-hint">{{ heroHint }}</p>
+            </section>
+
+            <!-- 档案信息卡片 -->
+            <section class="card info-card">
+              <h2>档案信息</h2>
+              <div class="kv"><span>当前状态</span><strong>{{ STATUS_LABEL[detail.status] }}</strong></div>
+              <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>续费意向</span><strong>{{ INTENT_LABEL[detail.renewalIntent] }}</strong></div>
+              <div v-if="detail.seatLimit" class="kv"><span>设备 / 席位限制</span><strong>{{ detail.seatLimit }}</strong></div>
+              <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>提醒阈值</span><strong>{{ detail.remindEnabled ? `${detail.effectiveRemindDays} 天` : '已静音' }}</strong></div>
+              <div v-if="detail.accountHint" class="kv"><span>账号提示</span><strong>{{ detail.accountHint }}</strong></div>
+              <div v-if="detail.websiteUrl" class="kv">
+                <span>官网</span>
+                <a :href="detail.websiteUrl" target="_blank" rel="noopener noreferrer" class="ext-link">打开链接 ↗</a>
+              </div>
+              <div v-if="detail.externalNoteUrl" class="kv">
+                <span>外部笔记</span>
+                <a :href="detail.externalNoteUrl" target="_blank" rel="noopener noreferrer" class="ext-link">查看笔记 ↗</a>
+              </div>
+              <p v-if="detail.description" class="desc-text">{{ detail.description }}</p>
+            </section>
+
+            <!-- 激活码安全模块（详情不解密，点击 POST 揭示） -->
+            <section v-if="detail.hasLicenseKey" class="card license-card">
+              <h2>授权激活码</h2>
+              <div class="license-box">
+                <span class="mono key-text">{{ revealedKey !== null ? revealedKey : (detail.licenseKeyMasked || '********') }}</span>
+                <button type="button" class="mini-dark-btn" :disabled="revealing" @click="handleReveal">
+                  {{ revealing ? '读取中…' : (revealedKey !== null ? '复制 / 隐藏' : '揭示 / 复制') }}
+                </button>
+              </div>
+              <p class="license-note">AES-256-GCM 密文存储；离开页面或切到后台自动清理明文。</p>
+            </section>
+
+            <!-- 状态操作 -->
+            <section class="card ops-card">
+              <button
+                v-if="detail.manualStatus"
+                type="button"
+                class="secondary-button"
+                @click="changeStatus('ACTIVE')"
+              >
+                恢复使用
+              </button>
+              <button
+                v-else
+                type="button"
+                class="secondary-button"
+                @click="changeStatus('STOPPED')"
+              >
+                标记停用
+              </button>
+              <button
+                v-if="detail.billingType === 'PERMANENT' && detail.manualStatus !== 'LOST'"
+                type="button"
+                class="text-button danger"
+                @click="changeStatus('LOST')"
+              >
+                标记丢失
+              </button>
+              <button type="button" class="text-button danger" @click="removeMembership">删除档案</button>
+            </section>
+          </div>
+
+          <div class="detail-right">
+            <section class="card records-card">
+              <div class="card-head">
+                <h2>消费与权益流水（累计 {{ money(detail.totalSpendCny) }} · {{ detail.recordCount }} 笔）</h2>
+              </div>
+
+              <div v-if="detail.records.length" class="record-list">
+                <article v-for="r in detail.records" :key="r.id" class="record-item">
+                  <div class="rec-main">
+                    <div class="rec-title">
+                      <strong>#{{ r.id }} {{ RECORD_TYPE_LABEL[r.recordType] }}</strong>
+                      <span v-if="r.planName">· {{ r.planName }}</span>
+                      <span v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP')" class="quota-tag" :class="{ done: Boolean(r.exhaustedDate) }">
+                        {{ r.exhaustedDate ? '已用完' : '进行中' }}
+                      </span>
+                    </div>
+                    <div class="rec-meta">
+                      <span>购入 {{ r.purchaseDate || '无日期' }}</span>
+                      <span v-if="r.platformName">· {{ r.platformName }}</span>
+                      <span v-if="r.periodStart || r.periodEnd">· 周期 {{ r.periodStart || '—' }} ~ {{ r.periodEnd || '—' }}</span>
+                      <span v-if="r.exhaustedDate">· 用完 {{ r.exhaustedDate }}</span>
+                    </div>
+                    <div v-if="detail.billingType === 'ONE_TIME' && r.durationDays != null" class="rec-calc">
+                      {{ r.isOngoing ? '进行中' : '持续' }} {{ r.durationDays }} 天
+                      <template v-if="r.avgDailySpendCny != null"> · ¥{{ r.avgDailySpendCny.toFixed(2) }}/天 · ¥{{ r.avgMonthlySpendCny?.toFixed(2) }}/月{{ r.isOngoing ? '（估算）' : '' }}</template>
+                    </div>
+                    <div v-if="r.currency !== 'CNY'" class="rec-fx">
+                      原币 {{ r.originalAmount ?? '—' }} {{ r.currency }}
+                      <template v-if="r.exchangeRate"> × {{ r.exchangeRate }}</template>
+                      <template v-else-if="r.amountCny == null">（待补汇率/折算）</template>
+                    </div>
+                  </div>
+                  <div class="rec-side">
+                    <strong>{{ r.amountCny != null ? money(r.amountCny) : (r.originalAmount != null ? `${r.originalAmount} ${r.currency}` : '缺价') }}</strong>
+                    <div class="rec-actions">
+                      <button
+                        v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP') && !r.exhaustedDate"
+                        type="button"
+                        class="text-button"
+                        @click="openExhaust(r.id)"
+                      >
+                        标记用完
+                      </button>
+                      <button
+                        v-if="detail.billingType === 'ONE_TIME' && r.exhaustedDate"
+                        type="button"
+                        class="text-button"
+                        @click="undoExhaust(r.id)"
+                      >
+                        撤销用完
+                      </button>
+                      <button type="button" class="text-button danger" @click="removeRecord(r.id)">删除</button>
+                    </div>
+                  </div>
+                </article>
+              </div>
+              <div v-else class="empty-records">暂无流水记录</div>
+            </section>
+          </div>
+        </div>
+
+        <MembershipEditorDrawer
+          v-model:open="drawerOpen"
+          :detail="detail"
+          :categories="categories"
+          :platforms="platforms"
+          @saved="load"
+        />
+        <MembershipRecordModal
+          v-model:open="recordModalOpen"
+          :membership="detail"
+          :platforms="platforms"
+          @saved="load"
+        />
+        <MembershipExhaustModal
+          v-model:open="exhaustModalOpen"
+          :membership="detail"
+          :fixed-record-id="exhaustRecordId"
+          @saved="load"
+        />
+      </template>
+    </AsyncState>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import AsyncState from '@/components/AsyncState.vue'
+import DictIconBadge from '@/components/DictIconBadge.vue'
+import MembershipEditorDrawer from '@/components/MembershipEditorDrawer.vue'
+import MembershipRecordModal from '@/components/MembershipRecordModal.vue'
+import MembershipExhaustModal from '@/components/MembershipExhaustModal.vue'
+import {
+  deleteMembership,
+  deleteMembershipRecord,
+  exhaustMembershipRecord,
+  fetchMembershipCategories,
+  fetchMembershipDetail,
+  revealMembershipLicenseKey,
+  updateMembershipIntent,
+  updateMembershipStatus,
+} from '@/api/memberships'
+import { fetchPlatforms } from '@/api/settings'
+import {
+  BILLING_CYCLE_LABEL,
+  BILLING_TYPE_LABEL,
+  INTENT_LABEL,
+  RECORD_TYPE_LABEL,
+  STATUS_LABEL,
+  type MembershipCategory,
+  type MembershipDetail,
+} from '@/types/membership'
+import type { PlatformItem } from '@/types'
+
+const route = useRoute()
+const router = useRouter()
+const id = computed(() => Number(route.params.id))
+
+const loading = ref(true)
+const error = ref('')
+const detail = ref<MembershipDetail>()
+const categories = ref<MembershipCategory[]>([])
+const platforms = ref<PlatformItem[]>([])
+
+const drawerOpen = ref(false)
+const recordModalOpen = ref(false)
+const exhaustModalOpen = ref(false)
+const exhaustRecordId = ref<number | null>(null)
+
+const revealedKey = ref<string | null>(null)
+const revealing = ref(false)
+
+const money = (v = 0) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+const heroChipText = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  if (d.billingType === 'PERMANENT') return '永久买断 · 不参与周期提醒'
+  if (d.billingType === 'ONE_TIME') return `一次性购入 · ${d.oneTimeStats?.activeQuotaCount || 0} 笔进行中`
+  if (d.renewalIntent === 'AUTO_RENEW') return '周期会员 · 自动续费'
+  return `周期会员 · ${STATUS_LABEL[d.status]}`
+})
+
+const heroMainValue = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  if (d.billingType === 'PERMANENT') return d.useMonths != null ? `已用 ${d.useMonths} 个月` : '永久有效'
+  if (d.billingType === 'ONE_TIME') {
+    const w = d.oneTimeStats?.weightedMonthlySpendCny
+    return w != null ? `¥ ${w.toFixed(2)} / 月` : money(d.totalSpendCny)
+  }
+  if (!d.currentExpireDate || d.daysRemaining == null) return '未设到期日'
+  return d.daysRemaining < 0 ? `逾期 ${Math.abs(d.daysRemaining)} 天` : `剩余 ${d.daysRemaining} 天`
+})
+
+const heroSubLine = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  if (d.billingType === 'PERMANENT') return `首次购入：${d.firstPurchaseDate || '未记录'} · 累计 ${money(d.totalSpendCny)}`
+  if (d.billingType === 'ONE_TIME') {
+    const avg = d.oneTimeStats?.avgExhaustDays
+    return avg != null ? `已用完平均 ${avg} 天 · 累计 ${money(d.totalSpendCny)}` : `累计充值 ${money(d.totalSpendCny)}`
+  }
+  return `最后有效日：${d.currentExpireDate || '未填写'}（含当日）`
+})
+
+const heroHint = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  if (d.billingType === 'PERMANENT' && d.longTermUntil) return `长效有效期备注至 ${d.longTermUntil}`
+  if (d.billingType === 'ONE_TIME') return '全部充值标记用完后主档自动切为「已用完」'
+  return ''
+})
+
+function clearRevealedKey() {
+  revealedKey.value = null
+}
+
+function onVisibilityChange() {
+  if (document.hidden) clearRevealedKey()
+}
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  clearRevealedKey()
+  try {
+    const [d, cats, plats] = await Promise.all([
+      fetchMembershipDetail(id.value),
+      fetchMembershipCategories().catch(() => []),
+      fetchPlatforms().catch(() => []),
+    ])
+    detail.value = d
+    categories.value = cats
+    platforms.value = plats
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    loading.value = false
+  }
+}
+
+async function handleReveal() {
+  if (!detail.value) return
+  if (revealedKey.value !== null) {
+    try {
+      await navigator.clipboard.writeText(revealedKey.value)
+      ElMessage.success('已复制激活码并隐藏')
+    } catch {
+      ElMessage.info('请手动复制激活码')
+    }
+    clearRevealedKey()
+    return
+  }
+  revealing.value = true
+  try {
+    const res = await revealMembershipLicenseKey(detail.value.id)
+    revealedKey.value = res.licenseKey || ''
+    if (res.licenseKey) {
+      navigator.clipboard?.writeText(res.licenseKey).catch(() => {})
+      ElMessage.success('已揭示并复制，切离页面自动清除')
+    }
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    revealing.value = false
+  }
+}
+
+async function toggleIntent() {
+  if (!detail.value) return
+  const next = detail.value.renewalIntent === 'DO_NOT_RENEW' ? 'PLANNED' : 'DO_NOT_RENEW'
+  try {
+    await updateMembershipIntent(detail.value.id, next)
+    ElMessage.success(next === 'DO_NOT_RENEW' ? '已设为到期不续（不再提醒）' : '已恢复计划续费')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
+async function changeStatus(status: 'ACTIVE' | 'STOPPED' | 'LOST') {
+  if (!detail.value) return
+  try {
+    await updateMembershipStatus(detail.value.id, status)
+    ElMessage.success('状态已更新')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
+function openExhaust(recordId: number | null) {
+  exhaustRecordId.value = recordId
+  exhaustModalOpen.value = true
+}
+
+async function undoExhaust(recordId: number) {
+  if (!detail.value) return
+  try {
+    await exhaustMembershipRecord(detail.value.id, recordId, null)
+    ElMessage.success('已撤销用完标记')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
+async function removeRecord(recordId: number) {
+  if (!detail.value) return
+  try {
+    await ElMessageBox.confirm('确认删除这条消费记录？主档日期与状态将自动重算。', '删除确认', { type: 'warning' })
+    await deleteMembershipRecord(detail.value.id, recordId)
+    ElMessage.success('记录已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error((e as Error).message)
+  }
+}
+
+async function removeMembership() {
+  if (!detail.value) return
+  try {
+    await ElMessageBox.confirm(`确认删除「${detail.value.name}」及其全部流水？`, '删除确认', { type: 'warning' })
+    await deleteMembership(detail.value.id)
+    ElMessage.success('档案已删除')
+    router.push('/memberships')
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error((e as Error).message)
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  load()
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  clearRevealedKey()
+})
+</script>
+
+<style scoped>
+.detail-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+.back-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--dl-text); }
+.top-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.detail-hero-head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+.detail-hero-head h1 { margin: 0; font-size: 28px; }
+.detail-hero-head p { margin: 4px 0 0; font-size: 13px; }
+.detail-grid { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
+.detail-left { display: flex; flex-direction: column; gap: 16px; }
+.hero-status { padding: 24px; }
+.status-chip { display: inline-flex; padding: 4px 12px; border-radius: 999px; background: var(--dl-lime); color: var(--dl-black); font-size: 11px; font-weight: 700; }
+.hero-status strong { display: block; margin-top: 12px; font-size: 30px; color: var(--dl-lime); }
+.hero-status p { margin: 6px 0 0; font-size: 13px; color: rgba(255,255,255,.85); }
+.hero-status p.hero-hint { font-size: 11px; color: rgba(255,255,255,.55); }
+.info-card, .license-card, .records-card { padding: 22px 24px; }
+.info-card h2, .license-card h2, .card-head h2 { margin: 0 0 14px; font-size: 15.5px; }
+.kv { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid #f2f4ef; }
+.kv:last-of-type { border-bottom: 0; }
+.kv span { color: var(--dl-muted); }
+.ext-link { color: #2563eb; text-decoration: none; font-weight: 600; }
+.desc-text { margin: 12px 0 0; font-size: 12.5px; color: var(--dl-text-secondary); line-height: 1.5; }
+.license-box { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--dl-bg); }
+.key-text { font-size: 15px; font-weight: 700; word-break: break-all; }
+.mini-dark-btn { border: 0; border-radius: 999px; padding: 6px 12px; background: var(--dl-black); color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.license-note { margin: 10px 0 0; font-size: 11px; color: var(--dl-muted); }
+.ops-card { padding: 14px 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.record-list { display: flex; flex-direction: column; gap: 12px; }
+.record-item { display: flex; justify-content: space-between; gap: 16px; padding: 16px; border-radius: 16px; background: #fafbf8; border: 1px solid #ecefe8; }
+.rec-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.rec-meta, .rec-calc, .rec-fx { margin-top: 4px; font-size: 11.5px; color: var(--dl-muted); }
+.rec-calc { color: var(--dl-text-secondary); }
+.quota-tag { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: #dcfaec; color: #177a49; }
+.quota-tag.done { background: var(--dl-bg-alt); color: var(--dl-muted); }
+.rec-side { text-align: right; flex: none; }
+.rec-side strong { font-size: 16px; }
+.rec-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.empty-records { padding: 36px 0; text-align: center; color: var(--dl-muted); font-size: 13px; }
+@media (max-width: 980px) { .detail-grid { grid-template-columns: 1fr; } }
+</style>

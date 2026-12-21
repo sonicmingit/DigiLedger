@@ -1,0 +1,1318 @@
+package com.digiledger.backend.service.impl;
+
+import com.digiledger.backend.common.BizException;
+import com.digiledger.backend.common.ErrorCode;
+import com.digiledger.backend.mapper.*;
+import com.digiledger.backend.model.dto.export.DataExportDTO;
+import com.digiledger.backend.model.dto.membership.MembershipRequests.*;
+import com.digiledger.backend.model.dto.membership.MembershipResponses.*;
+import com.digiledger.backend.model.entity.*;
+import com.digiledger.backend.model.enums.*;
+import com.digiledger.backend.util.DictIconHelper;
+import com.digiledger.backend.util.MembershipCryptoHelper;
+import com.digiledger.backend.util.SafeUrlValidator;
+import com.digiledger.backend.util.StoragePathHelper;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+
+import static com.digiledger.backend.service.impl.MembershipDomainSupport.*;
+
+/**
+ * 数字会员核心业务服务。
+ *
+ * <p>覆盖档案/流水 CRUD、行锁事务回算、状态派生真值表、提醒分级、独立汇总统计、
+ * 激活码安全揭示（限流 + 脱敏审计）、受控幂等导入与防公式注入导出。</p>
+ */
+@Service
+public class MembershipService {
+
+    private static final Logger log = LoggerFactory.getLogger(MembershipService.class);
+    private static final int REVEAL_LIMIT_PER_MIN = 10;
+    private static final Set<String> ALLOWED_UPDATE_FIELDS = Set.of(
+            "name", "categoryId", "billingCycle", "cycleDays", "usePlatform", "accountHint",
+            "seatLimit", "icon", "licenseKey", "websiteUrl", "externalNoteUrl",
+            "description", "notes", "longTermUntil", "remindEnabled", "remindDays"
+    );
+    private static final Set<String> ALLOWED_RECORD_UPDATE_FIELDS = Set.of(
+            "recordType", "planName", "platformId", "purchaseDate", "periodStart", "periodEnd",
+            "extendsPeriod", "exhaustedDate", "originalAmount", "currency", "exchangeRate",
+            "amountCny", "orderNo", "purchaseUrl", "notes", "isCorrection"
+    );
+
+    private final DigitalMembershipMapper membershipMapper;
+    private final MembershipRecordMapper recordMapper;
+    private final DictMembershipCategoryMapper categoryMapper;
+    private final DictPlatformMapper platformMapper;
+    private final MembershipImportSourceMapper importSourceMapper;
+    private final FileAttachmentMapper attachmentMapper;
+    private final MembershipSettingsService settingsService;
+    private final DictIconHelper dictIconHelper;
+    private final StoragePathHelper storagePathHelper;
+    private final MembershipCryptoHelper cryptoHelper;
+    private final boolean importEnabled;
+
+    /** 按会话 ID 的激活码揭示简易滑窗限流（每分钟 10 次）。 */
+    private final Map<String, Deque<Long>> revealHits = new ConcurrentHashMap<>();
+
+    public MembershipService(DigitalMembershipMapper membershipMapper,
+                             MembershipRecordMapper recordMapper,
+                             DictMembershipCategoryMapper categoryMapper,
+                             DictPlatformMapper platformMapper,
+                             MembershipImportSourceMapper importSourceMapper,
+                             FileAttachmentMapper attachmentMapper,
+                             MembershipSettingsService settingsService,
+                             DictIconHelper dictIconHelper,
+                             StoragePathHelper storagePathHelper,
+                             MembershipCryptoHelper cryptoHelper,
+                             @Value("${DL_MEMBERSHIP_IMPORT_ENABLED:false}") boolean importEnabled) {
+        this.membershipMapper = membershipMapper;
+        this.recordMapper = recordMapper;
+        this.categoryMapper = categoryMapper;
+        this.platformMapper = platformMapper;
+        this.importSourceMapper = importSourceMapper;
+        this.attachmentMapper = attachmentMapper;
+        this.settingsService = settingsService;
+        this.dictIconHelper = dictIconHelper;
+        this.storagePathHelper = storagePathHelper;
+        this.cryptoHelper = cryptoHelper;
+        this.importEnabled = importEnabled;
+    }
+
+    // ───────────────────────── 列表与提醒 ─────────────────────────
+
+    public PageDTO list(String q, Long categoryId, String billingType, String status, String statusIn,
+                        String renewalIntent, Long platformId, String expireBucket, Integer withinDays,
+                        boolean includeOverdue, boolean includeMuted, String sortBy, String sortOrder,
+                        int page, int pageSize) {
+        if (page < 1) throw new BizException(ErrorCode.VALIDATION_ERROR, "page 必须 >= 1");
+        if (pageSize < 1 || pageSize > 100) throw new BizException(ErrorCode.VALIDATION_ERROR, "pageSize 须在 1..100 之间");
+        if (expireBucket != null && !expireBucket.isBlank() && withinDays != null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "expireBucket 与 withinDays 不能同时传入");
+        }
+        if (withinDays != null && (withinDays < 1 || withinDays > 365)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "withinDays 须在 1..365 之间");
+        }
+        if (billingType != null && !billingType.isBlank()) parseEnum(MembershipBillingType.class, billingType, "billingType");
+        if (status != null && !status.isBlank()) parseEnum(MembershipStatus.class, status, "status");
+        if (renewalIntent != null && !renewalIntent.isBlank()) parseEnum(MembershipRenewalIntent.class, renewalIntent, "renewalIntent");
+        if (expireBucket != null && !expireBucket.isBlank()
+                && !Set.of("OVERDUE", "WITHIN_7", "WITHIN_30", "WITHIN_90", "LONG_TERM").contains(expireBucket)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的 expireBucket");
+        }
+
+        Set<String> statusInSet = new HashSet<>();
+        if (statusIn != null && !statusIn.isBlank()) {
+            for (String s : statusIn.split(",")) {
+                if (!s.isBlank()) {
+                    parseEnum(MembershipStatus.class, s.trim(), "statusIn");
+                    statusInSet.add(s.trim());
+                }
+            }
+        }
+
+        LocalDate today = todayShanghai();
+        int defaultRemindDays = settingsService.getDefaultRemindDays();
+        Map<Long, DictMembershipCategory> catMap = categoryMap();
+        List<DigitalMembership> all = membershipMapper.findAllActive();
+        Map<Long, List<MembershipRecord>> recordsMap = groupRecords(all);
+
+        String kw = (q == null || q.isBlank()) ? null : q.trim().toLowerCase(Locale.ROOT);
+        List<ListItemDTO> filtered = new ArrayList<>();
+        for (DigitalMembership m : all) {
+            List<MembershipRecord> recs = recordsMap.getOrDefault(m.getId(), List.of());
+            if (kw != null && !matchesKeyword(m, kw)) continue;
+            if (categoryId != null) {
+                if (categoryId == 0L ? m.getCategoryId() != null : !Objects.equals(m.getCategoryId(), categoryId)) continue;
+            }
+            if (billingType != null && !billingType.isBlank() && !billingType.equals(m.getBillingType())) continue;
+            if (renewalIntent != null && !renewalIntent.isBlank() && !renewalIntent.equals(m.getRenewalIntent())) continue;
+            if (platformId != null && recs.stream().noneMatch(r -> Objects.equals(r.getPlatformId(), platformId))) continue;
+
+            ListItemDTO dto = toListItem(m, recs, catMap.get(m.getCategoryId()), today, defaultRemindDays);
+            if (status != null && !status.isBlank() && !status.equals(dto.status())) continue;
+            if (!statusInSet.isEmpty() && !statusInSet.contains(dto.status())) continue;
+            if (!matchesExpireFilter(dto, expireBucket, withinDays, includeOverdue, includeMuted)) continue;
+            filtered.add(dto);
+        }
+
+        String effSortBy = (sortBy == null || sortBy.isBlank())
+                ? ((expireBucket != null && !expireBucket.isBlank()) || withinDays != null ? "expireDate" : "updatedAt")
+                : sortBy;
+        if (!Set.of("expireDate", "totalSpend", "firstPurchaseDate", "updatedAt").contains(effSortBy)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的 sortBy");
+        }
+        String effOrder = (sortOrder == null || sortOrder.isBlank())
+                ? ("expireDate".equals(effSortBy) ? "asc" : "desc")
+                : sortOrder.toLowerCase(Locale.ROOT);
+        boolean asc = "asc".equals(effOrder);
+        filtered.sort(buildComparator(effSortBy, asc));
+
+        int total = filtered.size();
+        int from = Math.min((page - 1) * pageSize, total);
+        int to = Math.min(from + pageSize, total);
+        return new PageDTO(today, total, page, pageSize, filtered.subList(from, to));
+    }
+
+    public ExpiringResponseDTO expiring(Integer withinDays, boolean includeOverdue, boolean includeMuted, int limit) {
+        if (withinDays != null && (withinDays < 1 || withinDays > 365)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "withinDays 须在 1..365 之间");
+        }
+        if (limit < 1 || limit > 100) throw new BizException(ErrorCode.VALIDATION_ERROR, "limit 须在 1..100 之间");
+
+        LocalDate today = todayShanghai();
+        int defaultRemindDays = settingsService.getDefaultRemindDays();
+        Map<Long, DictMembershipCategory> catMap = categoryMap();
+        List<DigitalMembership> all = membershipMapper.findAllActive();
+        Map<Long, List<MembershipRecord>> recordsMap = groupRecords(all);
+
+        int noticeCount = 0, overdueCount = 0, urgentCount = 0, within30Count = 0, within90Count = 0, autoRenewUrgentCount = 0;
+        List<ExpiringItemDTO> eligibleItems = new ArrayList<>();
+        List<ExpiringItemDTO> mutedItems = new ArrayList<>();
+
+        for (DigitalMembership m : all) {
+            if (!MembershipBillingType.RECURRING.name().equals(m.getBillingType())) continue;
+            List<MembershipRecord> recs = recordsMap.getOrDefault(m.getId(), List.of());
+            LocalDate expire = effectiveExpireDate(m, recs);
+            if (expire == null) continue;
+            long days = ChronoUnit.DAYS.between(today, expire);
+            boolean eligible = isRemindEligible(m, expire);
+            int effDays = m.getRemindDays() != null ? m.getRemindDays() : defaultRemindDays;
+            MembershipExpireLevel lvl = expireLevel(m, expire, today);
+            MembershipRecord lastRec = recs.isEmpty() ? null : recs.get(0);
+            ExpiringItemDTO item = new ExpiringItemDTO(
+                    m.getId(), m.getName(),
+                    m.getCategoryId() != null && catMap.containsKey(m.getCategoryId()) ? catMap.get(m.getCategoryId()).getName() : null,
+                    m.getBillingCycle(), m.getRenewalIntent(),
+                    m.getIcon(), DictIconHelper.toDisplayValue(m.getIcon(), storagePathHelper),
+                    expire, days, lvl.name(),
+                    lastRec == null ? null : lastRec.getAmountCny(),
+                    lastRec == null ? null : lastRec.getCurrency(),
+                    lastRec == null ? null : lastRec.getOriginalAmount()
+            );
+
+            if (eligible) {
+                if (days < 0) overdueCount++;
+                else if (days <= 7) urgentCount++;
+                if (days >= 0 && days <= 30) within30Count++;
+                if (days >= 0 && days <= 90) within90Count++;
+                if (days <= 7 && MembershipRenewalIntent.AUTO_RENEW.name().equals(m.getRenewalIntent())) {
+                    autoRenewUrgentCount++;
+                }
+                if (days <= effDays) noticeCount++;
+
+                int window = withinDays != null ? withinDays : effDays;
+                boolean inWindow = (includeOverdue && days < 0) || (days >= 0 && days <= window);
+                if (inWindow) eligibleItems.add(item);
+            } else if (includeMuted) {
+                int window = withinDays != null ? withinDays : effDays;
+                if ((includeOverdue && days < 0) || (days >= 0 && days <= window)) mutedItems.add(item);
+            }
+        }
+
+        List<ExpiringItemDTO> combined = new ArrayList<>(eligibleItems);
+        if (includeMuted) combined.addAll(mutedItems);
+        combined.sort(Comparator.comparingLong(ExpiringItemDTO::daysRemaining).thenComparingLong(ExpiringItemDTO::id));
+        if (combined.size() > limit) combined = combined.subList(0, limit);
+
+        return new ExpiringResponseDTO(today, defaultRemindDays, noticeCount, overdueCount, urgentCount,
+                within30Count, within90Count, autoRenewUrgentCount, combined);
+    }
+
+    // ───────────────────────── 详情与激活码揭示 ─────────────────────────
+
+    public DetailDTO detail(Long id) {
+        DigitalMembership m = membershipMapper.findById(id);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+
+        LocalDate today = todayShanghai();
+        int defaultRemindDays = settingsService.getDefaultRemindDays();
+        List<MembershipRecord> recs = recordMapper.findByMembershipId(id);
+        DictMembershipCategory cat = m.getCategoryId() == null ? null : categoryMapper.findById(m.getCategoryId());
+        ListItemDTO base = toListItem(m, recs, cat, today, defaultRemindDays);
+
+        List<RecordDTO> recordDTOs = recs.stream().map(r -> toRecordDTO(m, r, today)).toList();
+        OneTimeStatsDTO otStats = MembershipBillingType.ONE_TIME.name().equals(m.getBillingType())
+                ? computeOneTimeStats(recs, today) : null;
+        boolean hasKey = m.getLicenseKeyEnc() != null && !m.getLicenseKeyEnc().isBlank();
+        return new DetailDTO(
+                base.id(), base.name(), base.categoryId(), base.categoryName(), base.categoryColor(),
+                base.billingType(), base.billingCycle(), m.getCycleDays(),
+                base.status(), base.manualStatus(), base.renewalIntent(),
+                base.usePlatform(), m.getAccountHint(), base.seatLimit(),
+                hasKey, MembershipCryptoHelper.formatMask(hasKey, m.getLicenseKeyLast4()),
+                base.icon(), base.iconUrl(), m.getWebsiteUrl(), m.getExternalNoteUrl(),
+                m.getDescription(), m.getNotes(),
+                base.firstPurchaseDate(), m.getLegacyFirstPurchaseDate(),
+                base.currentExpireDate(), m.getLegacyExpireDate(), base.longTermUntil(),
+                base.daysRemaining(), base.expireLevel(), base.isRemindEligible(),
+                base.remindEnabled(), m.getRemindDays(), base.effectiveRemindDays(),
+                base.totalSpendCny(), base.recordCount(), base.pendingFxRecordCount(),
+                base.missingAmountRecordCount(), base.useMonths(), otStats, recordDTOs, base.updatedAt()
+        );
+    }
+
+    public RevealDTO revealLicenseKey(Long id, String sessionKey) {
+        enforceRevealRateLimit(sessionKey);
+        DigitalMembership m = membershipMapper.findById(id);
+        if (m == null) {
+            log.info("membership_audit membershipId={} action=REVEAL_LICENSE result=NOT_FOUND", id);
+            throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        }
+        if (m.getLicenseKeyEnc() == null || m.getLicenseKeyEnc().isBlank()) {
+            log.info("membership_audit membershipId={} action=REVEAL_LICENSE result=EMPTY", id);
+            return new RevealDTO(null);
+        }
+        try {
+            String plain = cryptoHelper.decrypt(m.getLicenseKeyEnc());
+            log.info("membership_audit membershipId={} action=REVEAL_LICENSE result=OK", id);
+            return new RevealDTO(plain);
+        } catch (BizException ex) {
+            log.warn("membership_audit membershipId={} action=REVEAL_LICENSE result=ERROR", id);
+            throw ex;
+        }
+    }
+
+    // ───────────────────────── 主档写操作 ─────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long create(MembershipCreateRequest req) {
+        String reqHash = req.clientRequestId() == null ? null : sha256(req.name() + "|" + req.billingType() + "|" + req.categoryId());
+        if (req.clientRequestId() != null && !req.clientRequestId().isBlank()) {
+            DigitalMembership dup = membershipMapper.findByClientRequestId(req.clientRequestId().trim());
+            if (dup != null) {
+                if (reqHash != null && !reqHash.equals(dup.getClientRequestHash())) {
+                    throw new BizException(ErrorCode.MEMBERSHIP_IDEMPOTENCY_CONFLICT);
+                }
+                return dup.getId();
+            }
+        }
+
+        String bt = req.billingType().trim().toUpperCase(Locale.ROOT);
+        String cycle = (req.billingCycle() == null || req.billingCycle().isBlank())
+                ? ("RECURRING".equals(bt) ? "MONTHLY" : "NONE")
+                : req.billingCycle().trim().toUpperCase(Locale.ROOT);
+        String intent = (req.renewalIntent() == null || req.renewalIntent().isBlank())
+                ? ("RECURRING".equals(bt) ? "PLANNED" : "NONE")
+                : req.renewalIntent().trim().toUpperCase(Locale.ROOT);
+        String manualStatus = (req.manualStatus() == null || req.manualStatus().isBlank())
+                ? null : req.manualStatus().trim().toUpperCase(Locale.ROOT);
+        validateCombinations(bt, cycle, req.cycleDays(), intent, manualStatus);
+
+        if (req.categoryId() != null && categoryMapper.findById(req.categoryId()) == null) {
+            throw new BizException(ErrorCode.MEMBERSHIP_CATEGORY_NOT_FOUND);
+        }
+
+        DigitalMembership entity = new DigitalMembership();
+        entity.setName(req.name().trim());
+        entity.setCategoryId(req.categoryId());
+        entity.setBillingType(bt);
+        entity.setBillingCycle(cycle);
+        entity.setCycleDays("CUSTOM".equals(cycle) ? req.cycleDays() : null);
+        entity.setManualStatus(manualStatus);
+        entity.setRenewalIntent(intent);
+        entity.setUsePlatform(trimOrNull(req.usePlatform()));
+        entity.setAccountHint(trimOrNull(req.accountHint()));
+        entity.setSeatLimit(trimOrNull(req.seatLimit()));
+        entity.setIcon(dictIconHelper.normalizeForStorage(req.icon(), "membership"));
+        if (req.licenseKey() != null && !req.licenseKey().isBlank()) {
+            entity.setLicenseKeyEnc(cryptoHelper.encrypt(req.licenseKey()));
+            entity.setLicenseKeyLast4(MembershipCryptoHelper.extractLast4(req.licenseKey()));
+        }
+        entity.setWebsiteUrl(SafeUrlValidator.normalizeHttpUrlOrNull(req.websiteUrl(), "官网网址"));
+        entity.setExternalNoteUrl(SafeUrlValidator.normalizeHttpUrlOrNull(req.externalNoteUrl(), "外部笔记链接"));
+        entity.setDescription(trimOrNull(req.description()));
+        entity.setNotes(req.notes());
+        entity.setLegacyFirstPurchaseDate(req.legacyFirstPurchaseDate());
+        entity.setLegacyExpireDate("RECURRING".equals(bt) ? req.legacyExpireDate() : null);
+        entity.setLongTermUntil("PERMANENT".equals(bt) ? req.longTermUntil() : null);
+        entity.setRemindEnabled("RECURRING".equals(bt) && (req.remindEnabled() == null || req.remindEnabled()));
+        entity.setRemindDays("RECURRING".equals(bt) ? req.remindDays() : null);
+        entity.setClientRequestId(trimOrNull(req.clientRequestId()));
+        entity.setClientRequestHash(reqHash);
+
+        try {
+            membershipMapper.insert(entity);
+        } catch (DuplicateKeyException ex) {
+            if (entity.getClientRequestId() != null) {
+                DigitalMembership dup = membershipMapper.findByClientRequestId(entity.getClientRequestId());
+                if (dup != null) return dup.getId();
+            }
+            throw ex;
+        }
+
+        if (req.initialRecord() != null) {
+            insertRecordInternal(entity, req.initialRecord(), false);
+        } else {
+            recomputeDates(entity);
+        }
+        return entity.getId();
+    }
+
+    /** 普通 PUT：严格三态清空 + 拒绝未知字段及 billingType/manualStatus/renewalIntent。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void update(Long id, JsonNode body) {
+        if (body == null || !body.isObject() || body.isEmpty()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "请求体不能为空");
+        }
+        Iterator<String> fieldNames = body.fieldNames();
+        while (fieldNames.hasNext()) {
+            String f = fieldNames.next();
+            if (!ALLOWED_UPDATE_FIELDS.contains(f)) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持通过 PUT 修改字段：" + f);
+            }
+        }
+        DigitalMembership m = membershipMapper.findByIdForUpdate(id);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+
+        if (body.has("name")) {
+            if (body.get("name").isNull() || body.get("name").asText().isBlank()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "会员名称不能为空");
+            }
+            m.setName(body.get("name").asText().trim());
+        }
+        if (body.has("categoryId")) {
+            Long cid = body.get("categoryId").isNull() ? null : body.get("categoryId").asLong();
+            if (cid != null && categoryMapper.findById(cid) == null) throw new BizException(ErrorCode.MEMBERSHIP_CATEGORY_NOT_FOUND);
+            m.setCategoryId(cid);
+        }
+        if (body.has("billingCycle")) {
+            String next = body.get("billingCycle").isNull() ? "NONE" : body.get("billingCycle").asText().trim().toUpperCase(Locale.ROOT);
+            m.setBillingCycle(next);
+        }
+        if (body.has("cycleDays")) {
+            m.setCycleDays(body.get("cycleDays").isNull() ? null : body.get("cycleDays").asInt());
+        }
+        validateCombinations(m.getBillingType(), m.getBillingCycle(), m.getCycleDays(), m.getRenewalIntent(), m.getManualStatus());
+
+        if (body.has("usePlatform")) m.setUsePlatform(textOrNull(body.get("usePlatform")));
+        if (body.has("accountHint")) m.setAccountHint(textOrNull(body.get("accountHint")));
+        if (body.has("seatLimit")) m.setSeatLimit(textOrNull(body.get("seatLimit")));
+        if (body.has("icon")) {
+            m.setIcon(dictIconHelper.normalizeForStorage(textOrNull(body.get("icon")), "membership"));
+        }
+        if (body.has("licenseKey")) {
+            String raw = textOrNull(body.get("licenseKey"));
+            if (raw == null) {
+                m.setLicenseKeyEnc(null);
+                m.setLicenseKeyLast4(null);
+            } else {
+                m.setLicenseKeyEnc(cryptoHelper.encrypt(raw));
+                m.setLicenseKeyLast4(MembershipCryptoHelper.extractLast4(raw));
+            }
+        }
+        if (body.has("websiteUrl")) m.setWebsiteUrl(SafeUrlValidator.normalizeHttpUrlOrNull(textOrNull(body.get("websiteUrl")), "官网网址"));
+        if (body.has("externalNoteUrl")) m.setExternalNoteUrl(SafeUrlValidator.normalizeHttpUrlOrNull(textOrNull(body.get("externalNoteUrl")), "外部笔记链接"));
+        if (body.has("description")) m.setDescription(textOrNull(body.get("description")));
+        if (body.has("notes")) m.setNotes(body.get("notes").isNull() ? null : body.get("notes").asText());
+        if (body.has("longTermUntil")) {
+            if (!"PERMANENT".equals(m.getBillingType()) && !body.get("longTermUntil").isNull()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "仅永久买断支持长效有效期备注");
+            }
+            m.setLongTermUntil(dateOrNull(body.get("longTermUntil")));
+        }
+        if (body.has("remindEnabled")) m.setRemindEnabled(!body.get("remindEnabled").isNull() && body.get("remindEnabled").asBoolean());
+        if (body.has("remindDays")) {
+            Integer days = body.get("remindDays").isNull() ? null : body.get("remindDays").asInt();
+            if (days != null && (days < 1 || days > 365)) throw new BizException(ErrorCode.VALIDATION_ERROR, "提醒天数须在 1..365 之间");
+            m.setRemindDays(days);
+        }
+        membershipMapper.update(m);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PatchSnapshotDTO updateIntent(Long id, IntentRequest req) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(id);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        String next = req.renewalIntent().trim().toUpperCase(Locale.ROOT);
+        validateCombinations(m.getBillingType(), m.getBillingCycle(), m.getCycleDays(), next, m.getManualStatus());
+        membershipMapper.updateIntent(id, next);
+        m.setRenewalIntent(next);
+        return snapshot(m);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PatchSnapshotDTO updateStatus(Long id, StatusRequest req) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(id);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        String next = req.status().trim().toUpperCase(Locale.ROOT);
+        String nextManual;
+        if ("ACTIVE".equals(next)) {
+            nextManual = null;
+        } else if ("STOPPED".equals(next) || "LOST".equals(next)) {
+            validateCombinations(m.getBillingType(), m.getBillingCycle(), m.getCycleDays(), m.getRenewalIntent(), next);
+            nextManual = next;
+        } else {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "状态操作仅支持 ACTIVE / STOPPED / LOST");
+        }
+        membershipMapper.updateManualStatus(id, nextManual);
+        m.setManualStatus(nextManual);
+        return snapshot(m);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Long id) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(id);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        List<MembershipRecord> recs = recordMapper.findByMembershipId(id);
+        for (MembershipRecord r : recs) {
+            attachmentMapper.softDeleteByBiz("MEMBERSHIP_RECORD", r.getId());
+        }
+        recordMapper.softDeleteByMembershipId(id);
+        membershipMapper.softDelete(id);
+    }
+
+    // ───────────────────────── 流水写操作 ─────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long createRecord(Long membershipId, RecordCreateRequest req) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(membershipId);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        if (Boolean.TRUE.equals(req.resumeFromStopped()) && m.getManualStatus() != null) {
+            membershipMapper.updateManualStatus(membershipId, null);
+            m.setManualStatus(null);
+        }
+        if (req.updateRenewalIntent() != null && !req.updateRenewalIntent().isBlank()) {
+            String ni = req.updateRenewalIntent().trim().toUpperCase(Locale.ROOT);
+            validateCombinations(m.getBillingType(), m.getBillingCycle(), m.getCycleDays(), ni, m.getManualStatus());
+            membershipMapper.updateIntent(membershipId, ni);
+            m.setRenewalIntent(ni);
+        }
+        return insertRecordInternal(m, req, false);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void updateRecord(Long membershipId, Long recordId, JsonNode body) {
+        if (body == null || !body.isObject() || body.isEmpty()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "请求体不能为空");
+        }
+        Iterator<String> names = body.fieldNames();
+        while (names.hasNext()) {
+            String f = names.next();
+            if (!ALLOWED_RECORD_UPDATE_FIELDS.contains(f)) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的流水字段：" + f);
+            }
+        }
+        DigitalMembership m = membershipMapper.findByIdForUpdate(membershipId);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        MembershipRecord r = recordMapper.findByIdAndMembership(recordId, membershipId);
+        if (r == null) throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND);
+
+        boolean currencyChanged = false;
+        String nextCurrency = r.getCurrency();
+        BigDecimal nextOrig = r.getOriginalAmount();
+        BigDecimal nextRate = r.getExchangeRate();
+        BigDecimal nextCny = r.getAmountCny();
+
+        if (body.has("currency")) {
+            String c = textOrNull(body.get("currency"));
+            if (c != null) {
+                c = c.toUpperCase(Locale.ROOT);
+                currencyChanged = !Objects.equals(c, r.getCurrency());
+                nextCurrency = c;
+            }
+        }
+        if (body.has("originalAmount")) nextOrig = decimalOrNull(body.get("originalAmount"));
+        if (body.has("exchangeRate")) nextRate = decimalOrNull(body.get("exchangeRate"));
+        else if (currencyChanged && !"CNY".equals(nextCurrency)) nextRate = null;
+        if (body.has("amountCny")) nextCny = decimalOrNull(body.get("amountCny"));
+        else if (currencyChanged && !"CNY".equals(nextCurrency)) nextCny = null;
+
+        NormalizedMoney money = normalizeMoney(nextCurrency, nextOrig, nextRate, nextCny);
+        r.setCurrency(money.currency());
+        r.setOriginalAmount(money.originalAmount());
+        r.setExchangeRate(money.exchangeRate());
+        r.setAmountCny(money.amountCny());
+
+        if (body.has("recordType")) r.setRecordType(body.get("recordType").asText().trim().toUpperCase(Locale.ROOT));
+        if (body.has("planName")) r.setPlanName(textOrNull(body.get("planName")));
+        if (body.has("platformId")) {
+            Long pid = body.get("platformId").isNull() ? null : body.get("platformId").asLong();
+            applyPlatform(r, pid);
+        }
+        if (body.has("purchaseDate")) r.setPurchaseDate(dateOrNull(body.get("purchaseDate")));
+        if (body.has("periodStart")) r.setPeriodStart(dateOrNull(body.get("periodStart")));
+        if (body.has("periodEnd")) r.setPeriodEnd(dateOrNull(body.get("periodEnd")));
+        if (body.has("extendsPeriod")) r.setExtendsPeriod(!body.get("extendsPeriod").isNull() && body.get("extendsPeriod").asBoolean());
+        if (body.has("exhaustedDate")) r.setExhaustedDate(dateOrNull(body.get("exhaustedDate")));
+        if (body.has("orderNo")) r.setOrderNo(textOrNull(body.get("orderNo")));
+        if (body.has("purchaseUrl")) r.setPurchaseUrl(SafeUrlValidator.normalizeHttpUrlOrNull(textOrNull(body.get("purchaseUrl")), "购买链接"));
+        if (body.has("notes")) r.setNotes(body.get("notes").isNull() ? null : body.get("notes").asText());
+
+        boolean isCorrection = body.has("isCorrection") && body.get("isCorrection").asBoolean();
+        if (r.getPeriodStart() != null && r.getPeriodEnd() != null && r.getPeriodEnd().isBefore(r.getPeriodStart())) {
+            throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "结束日期不能早于开始日期");
+        }
+        if ("RENEWAL".equals(r.getRecordType()) && !isCorrection) {
+            checkRenewalOverlap(membershipId, recordId, r.getPeriodStart(), r.getPeriodEnd());
+        }
+        r.setPeriodDays(computePeriodDays(r.getPeriodStart(), r.getPeriodEnd()));
+        if (r.getExhaustedDate() != null) {
+            validateExhaustDate(r.getPurchaseDate(), r.getExhaustedDate());
+        }
+        recordMapper.update(r);
+        recomputeDates(m);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PatchSnapshotDTO exhaustRecord(Long membershipId, Long recordId, JsonNode body) {
+        if (body == null || !body.has("exhaustedDate")) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "必须显式传入 exhaustedDate 字段（传 null 表示撤销）");
+        }
+        DigitalMembership m = membershipMapper.findByIdForUpdate(membershipId);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        if (!MembershipBillingType.ONE_TIME.name().equals(m.getBillingType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅一次性购入会员支持标记用完日期");
+        }
+        MembershipRecord r = recordMapper.findByIdAndMembership(recordId, membershipId);
+        if (r == null) throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND);
+        if (!isQuotaRecord(r)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅首次购买或充值额度记录可标记用完");
+        }
+        LocalDate exDate = dateOrNull(body.get("exhaustedDate"));
+        if (exDate != null) {
+            validateExhaustDate(r.getPurchaseDate(), exDate);
+        }
+        recordMapper.updateExhaustedDate(recordId, exDate);
+        return snapshot(m);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteRecord(Long membershipId, Long recordId) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(membershipId);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        MembershipRecord r = recordMapper.findByIdAndMembership(recordId, membershipId);
+        if (r == null) throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND);
+        attachmentMapper.softDeleteByBiz("MEMBERSHIP_RECORD", recordId);
+        recordMapper.softDelete(recordId);
+        recomputeDates(m);
+    }
+
+    // ───────────────────────── 独立汇总统计 ─────────────────────────
+
+    public SummaryDTO summary(LocalDate dateFrom, LocalDate dateTo, Long categoryId, String billingType, String granularity) {
+        String gran = (granularity == null || granularity.isBlank()) ? "month" : granularity.trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("month", "year").contains(gran)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "granularity 仅支持 month 或 year");
+        }
+        LocalDate today = todayShanghai();
+        int defaultRemindDays = settingsService.getDefaultRemindDays();
+        Map<Long, DictMembershipCategory> catMap = categoryMap();
+
+        List<DigitalMembership> memberships = membershipMapper.findAllActive().stream()
+                .filter(m -> categoryId == null || (categoryId == 0L ? m.getCategoryId() == null : Objects.equals(m.getCategoryId(), categoryId)))
+                .filter(m -> billingType == null || billingType.isBlank() || billingType.equals(m.getBillingType()))
+                .toList();
+        Map<Long, List<MembershipRecord>> recordsMap = groupRecords(memberships);
+
+        BigDecimal totalSpend = BigDecimal.ZERO;
+        BigDecimal undatedSpend = BigDecimal.ZERO;
+        int undatedCount = 0;
+        int activeCount = 0, expiredCount = 0, exhaustedCount = 0, stoppedCount = 0, lostCount = 0;
+        int missingAmountCount = 0, pendingFxCount = 0, noRecordCount = 0;
+        int noticeCount = 0, within30Count = 0, within90Count = 0;
+        BigDecimal estMonthly = BigDecimal.ZERO;
+        int activePricedRecurring = 0;
+
+        Map<String, BigDecimal> typeSpend = new LinkedHashMap<>();
+        Map<String, Integer> typeCount = new LinkedHashMap<>();
+        for (String bt : List.of("PERMANENT", "RECURRING", "ONE_TIME")) {
+            typeSpend.put(bt, BigDecimal.ZERO);
+            typeCount.put(bt, 0);
+        }
+
+        Map<Long, BigDecimal> catSpend = new HashMap<>();
+        Map<Long, Integer> catCount = new HashMap<>();
+        BigDecimal uncatSpend = BigDecimal.ZERO;
+        int uncatCount = 0;
+
+        Map<String, BigDecimal> bucketSpend = new TreeMap<>();
+        Map<String, Integer> bucketCount = new TreeMap<>();
+
+        boolean hasDateFilter = dateFrom != null || dateTo != null;
+
+        for (DigitalMembership m : memberships) {
+            List<MembershipRecord> recs = recordsMap.getOrDefault(m.getId(), List.of());
+            String st = deriveStatus(m, recs, today);
+            switch (st) {
+                case "ACTIVE" -> activeCount++;
+                case "EXPIRED" -> expiredCount++;
+                case "EXHAUSTED" -> exhaustedCount++;
+                case "STOPPED" -> stoppedCount++;
+                case "LOST" -> lostCount++;
+            }
+            if (recs.isEmpty()) noRecordCount++;
+            typeCount.merge(m.getBillingType(), 1, Integer::sum);
+
+            if (m.getCategoryId() == null) uncatCount++;
+            else catCount.merge(m.getCategoryId(), 1, Integer::sum);
+
+            LocalDate expire = effectiveExpireDate(m, recs);
+            if (isRemindEligible(m, expire)) {
+                long days = ChronoUnit.DAYS.between(today, expire);
+                int effDays = m.getRemindDays() != null ? m.getRemindDays() : defaultRemindDays;
+                if (days <= effDays) noticeCount++;
+                if (days >= 0 && days <= 30) within30Count++;
+                if (days >= 0 && days <= 90) within90Count++;
+            }
+
+            if (MembershipBillingType.RECURRING.name().equals(m.getBillingType())
+                    && m.getManualStatus() == null
+                    && MembershipStatus.ACTIVE.name().equals(st)
+                    && (MembershipRenewalIntent.AUTO_RENEW.name().equals(m.getRenewalIntent())
+                        || MembershipRenewalIntent.PLANNED.name().equals(m.getRenewalIntent()))) {
+                Optional<BigDecimal> mVal = recs.stream()
+                        .filter(r -> ("INITIAL".equals(r.getRecordType()) || "RENEWAL".equals(r.getRecordType()))
+                                && r.getAmountCny() != null && r.getAmountCny().compareTo(BigDecimal.ZERO) > 0)
+                        .sorted(Comparator
+                                .comparing(MembershipRecord::getPurchaseDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                                .thenComparing(MembershipRecord::getPeriodEnd, Comparator.nullsLast(Comparator.reverseOrder()))
+                                .thenComparing(MembershipRecord::getId, Comparator.reverseOrder()))
+                        .findFirst()
+                        .map(MembershipDomainSupport::toMonthlyRecurring);
+                if (mVal.isPresent()) {
+                    estMonthly = estMonthly.add(mVal.get());
+                    activePricedRecurring++;
+                }
+            }
+
+            for (MembershipRecord r : recs) {
+                if (r.getPurchaseDate() == null && r.getAmountCny() != null) {
+                    undatedSpend = undatedSpend.add(r.getAmountCny());
+                    undatedCount++;
+                }
+                boolean inDate = !hasDateFilter || (r.getPurchaseDate() != null
+                        && (dateFrom == null || !r.getPurchaseDate().isBefore(dateFrom))
+                        && (dateTo == null || !r.getPurchaseDate().isAfter(dateTo)));
+                if (!inDate) continue;
+
+                if (r.getOriginalAmount() == null) missingAmountCount++;
+                else if (!"CNY".equals(r.getCurrency()) && r.getAmountCny() == null) pendingFxCount++;
+
+                if (r.getAmountCny() != null) {
+                    totalSpend = totalSpend.add(r.getAmountCny());
+                    typeSpend.merge(m.getBillingType(), r.getAmountCny(), BigDecimal::add);
+                    if (m.getCategoryId() == null) uncatSpend = uncatSpend.add(r.getAmountCny());
+                    else catSpend.merge(m.getCategoryId(), r.getAmountCny(), BigDecimal::add);
+
+                    if (r.getPurchaseDate() != null) {
+                        String key = "year".equals(gran)
+                                ? String.valueOf(r.getPurchaseDate().getYear())
+                                : YearMonth.from(r.getPurchaseDate()).toString();
+                        bucketSpend.merge(key, r.getAmountCny(), BigDecimal::add);
+                        bucketCount.merge(key, 1, Integer::sum);
+                    }
+                }
+            }
+        }
+
+        List<BillingTypeSummaryDTO> byType = List.of("PERMANENT", "RECURRING", "ONE_TIME").stream()
+                .map(bt -> new BillingTypeSummaryDTO(bt, typeCount.getOrDefault(bt, 0), scale2(typeSpend.getOrDefault(bt, BigDecimal.ZERO))))
+                .toList();
+
+        List<CategorySummaryDTO> byCat = new ArrayList<>();
+        for (Map.Entry<Long, Integer> e : catCount.entrySet()) {
+            DictMembershipCategory c = catMap.get(e.getKey());
+            byCat.add(new CategorySummaryDTO(
+                    e.getKey(),
+                    c == null ? "unknown" : c.getCode(),
+                    c == null ? "未知分类" : c.getName(),
+                    c == null ? "#6B7280" : c.getColor(),
+                    e.getValue(),
+                    scale2(catSpend.getOrDefault(e.getKey(), BigDecimal.ZERO))
+            ));
+        }
+        if (uncatCount > 0) {
+            byCat.add(new CategorySummaryDTO(null, "uncategorized", "未分类", "#6B7280", uncatCount, scale2(uncatSpend)));
+        }
+        byCat.sort(Comparator.comparing(CategorySummaryDTO::totalSpendCny).reversed());
+
+        List<TrendBucketDTO> trend = buildContinuousTrend(bucketSpend, bucketCount, gran, dateFrom, dateTo, today);
+        BigDecimal estMonthlyRounded = scale2(estMonthly);
+        BigDecimal estYearlyRounded = scale2(estMonthly.multiply(BigDecimal.valueOf(12)));
+
+        return new SummaryDTO(today, scale2(totalSpend), scale2(undatedSpend), undatedCount,
+                memberships.size(), activeCount, expiredCount, exhaustedCount, stoppedCount, lostCount,
+                missingAmountCount, pendingFxCount, noRecordCount,
+                estMonthlyRounded, estYearlyRounded, activePricedRecurring,
+                noticeCount, within30Count, within90Count, byType, byCat, trend);
+    }
+
+    // ───────────────────────── 脱敏导出 ─────────────────────────
+
+    public DataExportDTO export(String format, String scope, Long categoryId, String billingType, String status) {
+        String fmt = (format == null || format.isBlank()) ? "json" : format.trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("json", "csv").contains(fmt)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "format 仅支持 json 或 csv");
+        }
+        String sc = (scope == null || scope.isBlank()) ? "memberships" : scope.trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("memberships", "records").contains(sc)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "scope 仅支持 memberships 或 records");
+        }
+        LocalDate today = todayShanghai();
+        PageDTO page = list(null, categoryId, billingType, status, null, null, null, null, null, false, true, "updatedAt", "desc", 1, 100);
+        String filename = "digiledger-memberships-" + today + "." + fmt;
+
+        if ("memberships".equals(sc)) {
+            if ("json".equals(fmt)) {
+                List<Map<String, Object>> rows = page.items().stream().map(this::exportMembershipRow).toList();
+                return new DataExportDTO("json", filename, "application/json", rows);
+            }
+            StringBuilder csv = new StringBuilder("\uFEFFid,name,categoryName,billingType,billingCycle,status,renewalIntent,usePlatform,seatLimit,firstPurchaseDate,currentExpireDate,longTermUntil,totalSpendCny,recordCount,updatedAt\r\n");
+            for (ListItemDTO m : page.items()) {
+                csv.append(m.id()).append(',')
+                        .append(csvSafeText(m.name())).append(',')
+                        .append(csvSafeText(m.categoryName())).append(',')
+                        .append(csvSafeText(m.billingType())).append(',')
+                        .append(csvSafeText(m.billingCycle())).append(',')
+                        .append(csvSafeText(m.status())).append(',')
+                        .append(csvSafeText(m.renewalIntent())).append(',')
+                        .append(csvSafeText(m.usePlatform())).append(',')
+                        .append(csvSafeText(m.seatLimit())).append(',')
+                        .append(csvVal(m.firstPurchaseDate())).append(',')
+                        .append(csvVal(m.currentExpireDate())).append(',')
+                        .append(csvVal(m.longTermUntil())).append(',')
+                        .append(csvVal(m.totalSpendCny())).append(',')
+                        .append(m.recordCount()).append(',')
+                        .append(csvVal(m.updatedAt())).append("\r\n");
+            }
+            return new DataExportDTO("csv", filename, "text/csv;charset=UTF-8", csv.toString());
+        }
+
+        List<Long> ids = page.items().stream().map(ListItemDTO::id).toList();
+        Map<Long, String> nameMap = page.items().stream().collect(Collectors.toMap(ListItemDTO::id, ListItemDTO::name));
+        List<MembershipRecord> recs = ids.isEmpty() ? List.of() : recordMapper.findByMembershipIds(ids);
+        if ("json".equals(fmt)) {
+            List<Map<String, Object>> rows = recs.stream().map(r -> exportRecordRow(r, nameMap.get(r.getMembershipId()))).toList();
+            return new DataExportDTO("json", filename, "application/json", rows);
+        }
+        StringBuilder csv = new StringBuilder("\uFEFFid,membershipId,membershipName,recordType,planName,platformName,purchaseDate,periodStart,periodEnd,exhaustedDate,originalAmount,currency,exchangeRate,amountCny,orderNo\r\n");
+        for (MembershipRecord r : recs) {
+            csv.append(r.getId()).append(',')
+                    .append(r.getMembershipId()).append(',')
+                    .append(csvSafeText(nameMap.get(r.getMembershipId()))).append(',')
+                    .append(csvSafeText(r.getRecordType())).append(',')
+                    .append(csvSafeText(r.getPlanName())).append(',')
+                    .append(csvSafeText(r.getPlatformName())).append(',')
+                    .append(csvVal(r.getPurchaseDate())).append(',')
+                    .append(csvVal(r.getPeriodStart())).append(',')
+                    .append(csvVal(r.getPeriodEnd())).append(',')
+                    .append(csvVal(r.getExhaustedDate())).append(',')
+                    .append(csvVal(r.getOriginalAmount())).append(',')
+                    .append(csvSafeText(r.getCurrency())).append(',')
+                    .append(csvVal(r.getExchangeRate())).append(',')
+                    .append(csvVal(r.getAmountCny())).append(',')
+                    .append(csvSafeText(r.getOrderNo())).append("\r\n");
+        }
+        return new DataExportDTO("csv", filename, "text/csv;charset=UTF-8", csv.toString());
+    }
+
+    // ───────────────────────── 受控幂等导入 ─────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ImportResponseDTO importBatch(ImportRequest req) {
+        if (!importEnabled) {
+            throw new BizException(ErrorCode.MEMBERSHIP_IMPORT_DISABLED);
+        }
+        List<ImportItem> items = req.items() == null ? List.of() : req.items();
+        List<ImportItem> primaries = items.stream().filter(i -> "PRIMARY".equalsIgnoreCase(i.resolution())).toList();
+        List<ImportItem> merged = items.stream().filter(i -> "MERGED".equalsIgnoreCase(i.resolution())).toList();
+
+        List<ImportItemResultDTO> results = new ArrayList<>();
+        int created = 0, unchanged = 0, conflict = 0, skippedDeleted = 0;
+
+        for (ImportItem item : primaries) {
+            ImportItemResultDTO res = processPrimaryImport(req.sourceSystem(), req.sourceScope(), req.dryRun(), item);
+            results.add(res);
+            switch (res.outcome()) {
+                case "created" -> created++;
+                case "unchanged" -> unchanged++;
+                case "conflict" -> conflict++;
+                case "skippedDeleted" -> skippedDeleted++;
+            }
+        }
+        for (ImportItem item : merged) {
+            ImportItemResultDTO res = processMergedImport(req.sourceSystem(), req.sourceScope(), req.dryRun(), item);
+            results.add(res);
+            switch (res.outcome()) {
+                case "created" -> created++;
+                case "unchanged" -> unchanged++;
+                case "conflict" -> conflict++;
+                case "skippedDeleted" -> skippedDeleted++;
+            }
+        }
+        return new ImportResponseDTO(req.dryRun(), items.size(), created, unchanged, conflict, skippedDeleted, results);
+    }
+
+    private ImportItemResultDTO processPrimaryImport(String system, String scope, boolean dryRun, ImportItem item) {
+        MembershipImportSource existing = importSourceMapper.findByKey(system, scope, item.sourceRecordId());
+        if (existing != null) {
+            DigitalMembership target = membershipMapper.findByIdIncludeDeleted(existing.getMembershipId());
+            if (target != null && Boolean.TRUE.equals(target.getDeleted())) {
+                return new ImportItemResultDTO(item.sourceRecordId(), "PRIMARY", "skippedDeleted", target.getId(), existing.getRecordId(), "目标主档已逻辑删除，跳过不复活");
+            }
+            if (Objects.equals(existing.getSourcePayloadHash(), item.sourcePayloadHash())) {
+                return new ImportItemResultDTO(item.sourceRecordId(), "PRIMARY", "unchanged", existing.getMembershipId(), existing.getRecordId(), "已存在且摘要一致");
+            }
+            return new ImportItemResultDTO(item.sourceRecordId(), "PRIMARY", "conflict", existing.getMembershipId(), existing.getRecordId(), "来源内容已变更，默认不覆盖人工数据");
+        }
+        if (item.membership() == null) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "PRIMARY", "conflict", null, null, "缺少 membership 数据");
+        }
+        if (dryRun) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "PRIMARY", "created", null, null, "dry-run 预检将新建");
+        }
+        MembershipCreateRequest mReq = item.membership();
+        Long newId = create(new MembershipCreateRequest(
+                null, mReq.name(), mReq.categoryId(), mReq.billingType(), mReq.billingCycle(),
+                mReq.cycleDays(), mReq.renewalIntent(), mReq.manualStatus(), mReq.usePlatform(),
+                mReq.accountHint(), mReq.seatLimit(), mReq.icon(), mReq.licenseKey(),
+                mReq.websiteUrl(), mReq.externalNoteUrl(), mReq.description(), mReq.notes(),
+                mReq.legacyFirstPurchaseDate(), mReq.legacyExpireDate(), mReq.longTermUntil(),
+                mReq.remindEnabled(), mReq.remindDays(), null
+        ));
+        Long recId = null;
+        if (item.initialRecord() != null) {
+            DigitalMembership createdEntity = membershipMapper.findByIdForUpdate(newId);
+            recId = insertRecordInternal(createdEntity, item.initialRecord(), true);
+        }
+        MembershipImportSource src = new MembershipImportSource();
+        src.setSourceSystem(system);
+        src.setSourceScope(scope);
+        src.setSourceRecordId(item.sourceRecordId());
+        src.setSourcePayloadHash(item.sourcePayloadHash());
+        src.setMembershipId(newId);
+        src.setRecordId(recId);
+        src.setResolution("PRIMARY");
+        importSourceMapper.insert(src);
+        return new ImportItemResultDTO(item.sourceRecordId(), "PRIMARY", "created", newId, recId, "已导入");
+    }
+
+    private ImportItemResultDTO processMergedImport(String system, String scope, boolean dryRun, ImportItem item) {
+        MembershipImportSource existing = importSourceMapper.findByKey(system, scope, item.sourceRecordId());
+        if (existing != null) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "MERGED",
+                    Objects.equals(existing.getSourcePayloadHash(), item.sourcePayloadHash()) ? "unchanged" : "conflict",
+                    existing.getMembershipId(), existing.getRecordId(), "合并来源已存在");
+        }
+        if (item.targetSourceSystem() == null || item.targetSourceScope() == null || item.targetSourceRecordId() == null) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "MERGED", "conflict", null, null, "MERGED 缺少完整目标源键");
+        }
+        MembershipImportSource targetSrc = importSourceMapper.findByKey(
+                item.targetSourceSystem(), item.targetSourceScope(), item.targetSourceRecordId());
+        if (targetSrc == null) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "MERGED", "conflict", null, null, "未找到 MERGED 目标主档来源");
+        }
+        DigitalMembership target = membershipMapper.findByIdIncludeDeleted(targetSrc.getMembershipId());
+        if (target == null || Boolean.TRUE.equals(target.getDeleted())) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "MERGED", "skippedDeleted", targetSrc.getMembershipId(), null, "目标主档已删除");
+        }
+        if (item.mergedLongTermUntil() != null && target.getLongTermUntil() != null
+                && !target.getLongTermUntil().equals(item.mergedLongTermUntil())) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "MERGED", "conflict", target.getId(), null, "目标已有不同的 longTermUntil，不覆盖");
+        }
+        if (dryRun) {
+            return new ImportItemResultDTO(item.sourceRecordId(), "MERGED", "created", target.getId(), null, "dry-run 将合并写入来源映射");
+        }
+        if (item.mergedLongTermUntil() != null && target.getLongTermUntil() == null && "PERMANENT".equals(target.getBillingType())) {
+            DigitalMembership locked = membershipMapper.findByIdForUpdate(target.getId());
+            if (locked != null) {
+                locked.setLongTermUntil(item.mergedLongTermUntil());
+                membershipMapper.update(locked);
+            }
+        }
+        MembershipImportSource src = new MembershipImportSource();
+        src.setSourceSystem(system);
+        src.setSourceScope(scope);
+        src.setSourceRecordId(item.sourceRecordId());
+        src.setSourcePayloadHash(item.sourcePayloadHash());
+        src.setMembershipId(target.getId());
+        src.setRecordId(null);
+        src.setResolution("MERGED");
+        importSourceMapper.insert(src);
+        return new ImportItemResultDTO(item.sourceRecordId(), "MERGED", "created", target.getId(), null, "已合并");
+    }
+
+    // ───────────────────────── 内部辅助 ─────────────────────────
+
+    private Long insertRecordInternal(DigitalMembership m, RecordCreateRequest req, boolean allowMissingPeriodDates) {
+        if (req.clientRequestId() != null && !req.clientRequestId().isBlank()) {
+            MembershipRecord dup = recordMapper.findByClientRequestId(req.clientRequestId().trim());
+            if (dup != null) return dup.getId();
+        }
+        if (req.sourceRecordKey() != null && !req.sourceRecordKey().isBlank()) {
+            MembershipRecord dup = recordMapper.findBySourceRecordKey(req.sourceRecordKey().trim());
+            if (dup != null) return dup.getId();
+        }
+        String rt = req.recordType().trim().toUpperCase(Locale.ROOT);
+        parseEnum(MembershipRecordType.class, rt, "recordType");
+
+        if ("RENEWAL".equals(rt) && !"RECURRING".equals(m.getBillingType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅周期会员支持 RENEWAL 续费记录");
+        }
+        if ("TOPUP".equals(rt) && !"ONE_TIME".equals(m.getBillingType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅一次性购入会员支持 TOPUP 充值记录");
+        }
+        if ("RENEWAL".equals(rt) && req.expectedCurrentExpireDate() != null
+                && !Objects.equals(req.expectedCurrentExpireDate(), m.getCurrentExpireDate())) {
+            throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "当前到期日已变更，请刷新后重试");
+        }
+
+        if (req.periodStart() != null && req.periodEnd() != null && req.periodEnd().isBefore(req.periodStart())) {
+            throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "结束日期不能早于开始日期");
+        }
+        if ("RENEWAL".equals(rt) && !allowMissingPeriodDates && (req.periodStart() == null || req.periodEnd() == null)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "续费记录必须填写开始日期和最后有效日");
+        }
+        boolean isCorrection = Boolean.TRUE.equals(req.isCorrection());
+        if (isCorrection && (req.notes() == null || req.notes().isBlank())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "纠错覆盖重叠区间必须填写备注原因");
+        }
+        if ("RENEWAL".equals(rt) && !isCorrection) {
+            checkRenewalOverlap(m.getId(), null, req.periodStart(), req.periodEnd());
+        }
+        if (req.exhaustedDate() != null) {
+            validateExhaustDate(req.purchaseDate(), req.exhaustedDate());
+        }
+
+        NormalizedMoney money = normalizeMoney(req.currency(), req.originalAmount(), req.exchangeRate(), req.amountCny());
+        MembershipRecord r = new MembershipRecord();
+        r.setMembershipId(m.getId());
+        r.setRecordType(rt);
+        r.setPlanName(trimOrNull(req.planName()));
+        applyPlatform(r, req.platformId());
+        r.setPurchaseDate(req.purchaseDate());
+        r.setPeriodStart(req.periodStart());
+        r.setPeriodEnd(req.periodEnd());
+        r.setPeriodDays(computePeriodDays(req.periodStart(), req.periodEnd()));
+        r.setBillingCycleSnapshot("RECURRING".equals(m.getBillingType()) ? m.getBillingCycle() : null);
+        r.setExtendsPeriod(Boolean.TRUE.equals(req.extendsPeriod()));
+        r.setExhaustedDate(req.exhaustedDate());
+        r.setOriginalAmount(money.originalAmount());
+        r.setCurrency(money.currency());
+        r.setExchangeRate(money.exchangeRate());
+        r.setAmountCny(money.amountCny());
+        r.setOrderNo(trimOrNull(req.orderNo()));
+        r.setPurchaseUrl(SafeUrlValidator.normalizeHttpUrlOrNull(req.purchaseUrl(), "购买链接"));
+        r.setNotes(req.notes());
+        r.setSourceRecordKey(trimOrNull(req.sourceRecordKey()));
+        r.setClientRequestId(trimOrNull(req.clientRequestId()));
+        r.setClientRequestHash(req.clientRequestId() == null ? null : sha256(m.getId() + "|" + rt + "|" + req.purchaseDate() + "|" + req.originalAmount()));
+
+        recordMapper.insert(r);
+        recomputeDates(m);
+        return r.getId();
+    }
+
+    private void checkRenewalOverlap(Long membershipId, Long excludeRecordId, LocalDate start, LocalDate end) {
+        if (start == null || end == null) return;
+        for (MembershipRecord existing : recordMapper.findByMembershipId(membershipId)) {
+            if (Objects.equals(existing.getId(), excludeRecordId)) continue;
+            if (!isPeriodAdvancingRecord(existing)) continue;
+            if (periodsOverlap(start, end, existing.getPeriodStart(), existing.getPeriodEnd())) {
+                throw new BizException(ErrorCode.MEMBERSHIP_PERIOD_OVERLAP);
+            }
+        }
+    }
+
+    private void validateExhaustDate(LocalDate purchaseDate, LocalDate exhaustedDate) {
+        if (purchaseDate == null) {
+            throw new BizException(ErrorCode.MEMBERSHIP_INVALID_EXHAUST_DATE, "请先补充购买日期再标记用完");
+        }
+        if (exhaustedDate.isBefore(purchaseDate)) {
+            throw new BizException(ErrorCode.MEMBERSHIP_INVALID_EXHAUST_DATE, "用完日期不能早于购买日期");
+        }
+        if (exhaustedDate.isAfter(todayShanghai())) {
+            throw new BizException(ErrorCode.MEMBERSHIP_INVALID_EXHAUST_DATE, "用完日期不能晚于今天");
+        }
+    }
+
+    private void recomputeDates(DigitalMembership m) {
+        List<MembershipRecord> recs = recordMapper.findByMembershipId(m.getId());
+        LocalDate first = effectiveFirstPurchaseDate(m, recs);
+        LocalDate expire = effectiveExpireDate(m, recs);
+        m.setFirstPurchaseDate(first);
+        m.setCurrentExpireDate(expire);
+        membershipMapper.updateDerivedDates(m);
+    }
+
+    private void applyPlatform(MembershipRecord r, Long platformId) {
+        if (platformId == null) {
+            r.setPlatformId(null);
+            r.setPlatformName(null);
+            return;
+        }
+        DictPlatform p = platformMapper.findById(platformId);
+        if (p == null) throw new BizException(ErrorCode.VALIDATION_ERROR, "购买平台不存在");
+        r.setPlatformId(platformId);
+        r.setPlatformName(p.getName());
+    }
+
+    private ListItemDTO toListItem(DigitalMembership m, List<MembershipRecord> recs,
+                                   DictMembershipCategory cat, LocalDate today, int defaultRemindDays) {
+        LocalDate first = effectiveFirstPurchaseDate(m, recs);
+        LocalDate expire = effectiveExpireDate(m, recs);
+        String status = deriveStatus(m, recs, today);
+        boolean eligible = isRemindEligible(m, expire);
+        MembershipExpireLevel lvl = expireLevel(m, expire, today);
+        Long daysRemaining = expire == null ? null : ChronoUnit.DAYS.between(today, expire);
+        int effDays = m.getRemindDays() != null ? m.getRemindDays() : defaultRemindDays;
+
+        BigDecimal total = BigDecimal.ZERO;
+        int pendingFx = 0, missingAmt = 0;
+        for (MembershipRecord r : recs) {
+            if (r.getAmountCny() != null) total = total.add(r.getAmountCny());
+            if (r.getOriginalAmount() == null) missingAmt++;
+            else if (!"CNY".equals(r.getCurrency()) && r.getAmountCny() == null) pendingFx++;
+        }
+
+        return new ListItemDTO(
+                m.getId(), m.getName(), m.getCategoryId(),
+                cat == null ? null : cat.getName(), cat == null ? null : cat.getColor(),
+                m.getBillingType(), m.getBillingCycle(), status, m.getManualStatus(), m.getRenewalIntent(),
+                m.getUsePlatform(), m.getSeatLimit(),
+                m.getIcon(), DictIconHelper.toDisplayValue(m.getIcon(), storagePathHelper),
+                first, expire, m.getLongTermUntil(), daysRemaining, lvl.name(),
+                eligible, Boolean.TRUE.equals(m.getRemindEnabled()), effDays,
+                scale2(total), recs.size(), pendingFx, missingAmt,
+                computeUseMonths(m, first, today), m.getUpdatedAt()
+        );
+    }
+
+    private RecordDTO toRecordDTO(DigitalMembership m, MembershipRecord r, LocalDate today) {
+        Boolean isOngoing = null;
+        Long durationDays = null;
+        BigDecimal avgDaily = null;
+        BigDecimal avgMonthly = null;
+        if (MembershipBillingType.ONE_TIME.name().equals(m.getBillingType()) && isQuotaRecord(r) && r.getPurchaseDate() != null) {
+            isOngoing = r.getExhaustedDate() == null;
+            LocalDate end = r.getExhaustedDate() != null ? r.getExhaustedDate() : today;
+            durationDays = Math.max(0L, ChronoUnit.DAYS.between(r.getPurchaseDate(), end));
+            if (r.getAmountCny() != null) {
+                long denom = Math.max(1L, durationDays);
+                BigDecimal rawDaily = r.getAmountCny().divide(BigDecimal.valueOf(denom), 8, RoundingMode.HALF_UP);
+                avgDaily = scale2(rawDaily);
+                avgMonthly = scale2(rawDaily.multiply(BigDecimal.valueOf(30)));
+            }
+        }
+        List<AttachmentDTO> atts = attachmentMapper.findByBiz("MEMBERSHIP_RECORD", r.getId()).stream()
+                .map(a -> new AttachmentDTO(a.getId(), a.getBizType(), a.getBizId(), a.getFileName(),
+                        storagePathHelper.toBrowserUrl(a.getObjectKey()), a.getFileType(), a.getFileSize()))
+                .toList();
+        return new RecordDTO(
+                r.getId(), r.getMembershipId(), r.getRecordType(), r.getPlanName(),
+                r.getPlatformId(), r.getPlatformName(), r.getPurchaseDate(), r.getPeriodStart(), r.getPeriodEnd(),
+                r.getPeriodDays(), r.getBillingCycleSnapshot(), Boolean.TRUE.equals(r.getExtendsPeriod()),
+                r.getExhaustedDate(), isOngoing, durationDays, avgDaily, avgMonthly,
+                r.getOriginalAmount(), r.getCurrency(), r.getExchangeRate(), r.getAmountCny(),
+                r.getOrderNo(), r.getPurchaseUrl(), r.getNotes(), atts
+        );
+    }
+
+    private OneTimeStatsDTO computeOneTimeStats(List<MembershipRecord> recs, LocalDate today) {
+        int quota = 0, exhausted = 0, active = 0;
+        long sumDays = 0, pricedDays = 0;
+        int datedExhausted = 0;
+        BigDecimal pricedAmount = BigDecimal.ZERO;
+        for (MembershipRecord r : recs) {
+            if (!isQuotaRecord(r)) continue;
+            quota++;
+            if (r.getExhaustedDate() == null) {
+                active++;
+            } else {
+                exhausted++;
+                if (r.getPurchaseDate() != null) {
+                    long d = Math.max(0L, ChronoUnit.DAYS.between(r.getPurchaseDate(), r.getExhaustedDate()));
+                    sumDays += d;
+                    datedExhausted++;
+                    if (r.getAmountCny() != null) {
+                        pricedAmount = pricedAmount.add(r.getAmountCny());
+                        pricedDays += Math.max(1L, d);
+                    }
+                }
+            }
+        }
+        Long avgDays = datedExhausted == 0 ? null : Math.round((double) sumDays / datedExhausted);
+        BigDecimal weightedMonthly = pricedDays == 0 ? null
+                : scale2(pricedAmount.divide(BigDecimal.valueOf(pricedDays), 8, RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(30)));
+        return new OneTimeStatsDTO(quota, exhausted, active, avgDays, weightedMonthly);
+    }
+
+    private PatchSnapshotDTO snapshot(DigitalMembership m) {
+        List<MembershipRecord> recs = recordMapper.findByMembershipId(m.getId());
+        LocalDate today = todayShanghai();
+        return new PatchSnapshotDTO(m.getId(), deriveStatus(m, recs, today), m.getManualStatus(),
+                m.getRenewalIntent(), effectiveExpireDate(m, recs), m.getUpdatedAt());
+    }
+
+    private boolean matchesKeyword(DigitalMembership m, String kw) {
+        return contains(m.getName(), kw) || contains(m.getDescription(), kw) || contains(m.getNotes(), kw);
+    }
+
+    private boolean contains(String val, String kw) {
+        return val != null && val.toLowerCase(Locale.ROOT).contains(kw);
+    }
+
+    private boolean matchesExpireFilter(ListItemDTO dto, String bucket, Integer withinDays, boolean includeOverdue, boolean includeMuted) {
+        if (bucket != null && !bucket.isBlank()) {
+            return switch (bucket) {
+                case "LONG_TERM" -> "PERMANENT".equals(dto.billingType()) && dto.longTermUntil() != null;
+                case "OVERDUE" -> "RECURRING".equals(dto.billingType()) && dto.daysRemaining() != null
+                        && dto.daysRemaining() < 0 && (includeMuted || dto.isRemindEligible());
+                case "WITHIN_7" -> dto.isRemindEligible() && dto.daysRemaining() != null && dto.daysRemaining() >= 0 && dto.daysRemaining() <= 7;
+                case "WITHIN_30" -> dto.isRemindEligible() && dto.daysRemaining() != null && dto.daysRemaining() >= 0 && dto.daysRemaining() <= 30;
+                case "WITHIN_90" -> dto.isRemindEligible() && dto.daysRemaining() != null && dto.daysRemaining() >= 0 && dto.daysRemaining() <= 90;
+                default -> true;
+            };
+        }
+        if (withinDays != null) {
+            if (!dto.isRemindEligible() || dto.daysRemaining() == null) return false;
+            return (includeOverdue && dto.daysRemaining() < 0) || (dto.daysRemaining() >= 0 && dto.daysRemaining() <= withinDays);
+        }
+        return true;
+    }
+
+    private Comparator<ListItemDTO> buildComparator(String sortBy, boolean asc) {
+        return switch (sortBy) {
+            case "expireDate" -> Comparator.comparing(ListItemDTO::currentExpireDate,
+                    asc ? Comparator.nullsLast(Comparator.<LocalDate>naturalOrder())
+                        : Comparator.nullsLast(Comparator.<LocalDate>reverseOrder()))
+                    .thenComparingLong(ListItemDTO::id);
+            case "totalSpend" -> Comparator.comparing(ListItemDTO::totalSpendCny,
+                    asc ? Comparator.naturalOrder() : Comparator.reverseOrder())
+                    .thenComparing(ListItemDTO::id, Comparator.reverseOrder());
+            case "firstPurchaseDate" -> Comparator.comparing(ListItemDTO::firstPurchaseDate,
+                    asc ? Comparator.nullsLast(Comparator.<LocalDate>naturalOrder())
+                        : Comparator.nullsLast(Comparator.<LocalDate>reverseOrder()))
+                    .thenComparing(ListItemDTO::id, Comparator.reverseOrder());
+            default -> Comparator.comparing(ListItemDTO::updatedAt,
+                    asc ? Comparator.nullsLast(Comparator.<LocalDateTime>naturalOrder())
+                        : Comparator.nullsLast(Comparator.<LocalDateTime>reverseOrder()))
+                    .thenComparing(ListItemDTO::id, Comparator.reverseOrder());
+        };
+    }
+
+    private List<TrendBucketDTO> buildContinuousTrend(Map<String, BigDecimal> spend, Map<String, Integer> count,
+                                                      String gran, LocalDate from, LocalDate to, LocalDate today) {
+        if (spend.isEmpty()) return List.of();
+        TreeMap<String, BigDecimal> sorted = new TreeMap<>(spend);
+        if ("year".equals(gran)) {
+            int start = from != null ? from.getYear() : Integer.parseInt(sorted.firstKey());
+            int end = to != null ? to.getYear() : Math.max(Integer.parseInt(sorted.lastKey()), today.getYear());
+            List<TrendBucketDTO> out = new ArrayList<>();
+            for (int y = start; y <= end; y++) {
+                String k = String.valueOf(y);
+                out.add(new TrendBucketDTO(k, scale2(sorted.getOrDefault(k, BigDecimal.ZERO)), count.getOrDefault(k, 0)));
+            }
+            return out;
+        }
+        YearMonth start = from != null ? YearMonth.from(from) : YearMonth.parse(sorted.firstKey());
+        YearMonth end = to != null ? YearMonth.from(to) : YearMonth.from(today);
+        if (end.isBefore(YearMonth.parse(sorted.lastKey()))) end = YearMonth.parse(sorted.lastKey());
+        List<TrendBucketDTO> out = new ArrayList<>();
+        for (YearMonth ym = start; !ym.isAfter(end); ym = ym.plusMonths(1)) {
+            String k = ym.toString();
+            out.add(new TrendBucketDTO(k, scale2(sorted.getOrDefault(k, BigDecimal.ZERO)), count.getOrDefault(k, 0)));
+        }
+        return out;
+    }
+
+    private Map<Long, DictMembershipCategory> categoryMap() {
+        return categoryMapper.findAll().stream().collect(Collectors.toMap(DictMembershipCategory::getId, c -> c));
+    }
+
+    private Map<Long, List<MembershipRecord>> groupRecords(List<DigitalMembership> memberships) {
+        if (memberships.isEmpty()) return Map.of();
+        List<Long> ids = memberships.stream().map(DigitalMembership::getId).toList();
+        return recordMapper.findByMembershipIds(ids).stream().collect(Collectors.groupingBy(MembershipRecord::getMembershipId));
+    }
+
+    private Map<String, Object> exportMembershipRow(ListItemDTO m) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", m.id()); row.put("name", m.name()); row.put("categoryName", m.categoryName());
+        row.put("billingType", m.billingType()); row.put("billingCycle", m.billingCycle());
+        row.put("status", m.status()); row.put("renewalIntent", m.renewalIntent());
+        row.put("usePlatform", m.usePlatform()); row.put("seatLimit", m.seatLimit());
+        row.put("firstPurchaseDate", m.firstPurchaseDate()); row.put("currentExpireDate", m.currentExpireDate());
+        row.put("longTermUntil", m.longTermUntil()); row.put("totalSpendCny", m.totalSpendCny());
+        row.put("recordCount", m.recordCount()); row.put("updatedAt", m.updatedAt());
+        return row;
+    }
+
+    private Map<String, Object> exportRecordRow(MembershipRecord r, String membershipName) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", r.getId()); row.put("membershipId", r.getMembershipId()); row.put("membershipName", membershipName);
+        row.put("recordType", r.getRecordType()); row.put("planName", r.getPlanName()); row.put("platformName", r.getPlatformName());
+        row.put("purchaseDate", r.getPurchaseDate()); row.put("periodStart", r.getPeriodStart()); row.put("periodEnd", r.getPeriodEnd());
+        row.put("exhaustedDate", r.getExhaustedDate()); row.put("originalAmount", r.getOriginalAmount());
+        row.put("currency", r.getCurrency()); row.put("exchangeRate", r.getExchangeRate());
+        row.put("amountCny", r.getAmountCny()); row.put("orderNo", r.getOrderNo());
+        return row;
+    }
+
+    private void enforceRevealRateLimit(String sessionKey) {
+        String key = (sessionKey == null || sessionKey.isBlank()) ? "default" : sessionKey;
+        long now = System.currentTimeMillis();
+        long cutoff = now - 60_000L;
+        Deque<Long> q = revealHits.computeIfAbsent(key, k -> new ArrayDeque<>());
+        synchronized (q) {
+            while (!q.isEmpty() && q.peekFirst() < cutoff) q.pollFirst();
+            if (q.size() >= REVEAL_LIMIT_PER_MIN) {
+                throw new BizException(ErrorCode.RATE_LIMIT_EXCEEDED, "激活码查看过于频繁，请稍后再试");
+            }
+            q.addLast(now);
+        }
+    }
+
+    private <E extends Enum<E>> E parseEnum(Class<E> type, String value, String field) {
+        try {
+            return Enum.valueOf(type, value.trim().toUpperCase(Locale.ROOT));
+        } catch (Exception ex) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "非法的 " + field + " 值：" + value);
+        }
+    }
+
+    private BigDecimal scale2(BigDecimal v) {
+        return (v == null ? BigDecimal.ZERO : v).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private String trimOrNull(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private String textOrNull(JsonNode node) {
+        return (node == null || node.isNull()) ? null : trimOrNull(node.asText());
+    }
+
+    private LocalDate dateOrNull(JsonNode node) {
+        String t = textOrNull(node);
+        return t == null ? null : LocalDate.parse(t);
+    }
+
+    private BigDecimal decimalOrNull(JsonNode node) {
+        if (node == null || node.isNull()) return null;
+        if (node.isNumber()) return node.decimalValue();
+        String t = trimOrNull(node.asText());
+        return t == null ? null : new BigDecimal(t);
+    }
+
+    private String csvVal(Object v) {
+        return v == null ? "" : String.valueOf(v);
+    }
+}

@@ -9,6 +9,7 @@
           <article class="card metric-card"><span>日均成本</span><strong>{{ money(summary.avgDailyCost) }}</strong><small>较上月 {{ signed(summary.monthCostChangeRate) }}%</small></article>
           <article class="card metric-card"><span>闲置物品</span><strong>{{ summary.idleCount }} 件</strong><small>待出售 {{ summary.pendingSaleCount }} 件</small></article>
         </section>
+        <MembershipDashboardWidget />
         <SpendingAnalysis />
         <section class="dashboard-mid">
           <article class="card trend-card"><div class="card-heading"><h2>累计投入快照</h2><span>近一年已记录快照</span></div><div v-if="yearTrend.length" class="trend-stage"><svg viewBox="0 0 720 180" preserveAspectRatio="none" aria-label="近一年累计投入快照折线图"><polyline :points="trendPoints" fill="none" stroke="#171915" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /><circle v-for="(p, i) in trendDots" :key="i" :cx="p.x" :cy="p.y" r="5" fill="#b7ff3c" stroke="#171915" stroke-width="3" /></svg><div class="trend-labels"><span v-for="p in yearTrend" :key="p.month">{{ p.month.slice(5) }}月</span></div></div><div v-else class="chart-empty">有更多历史快照后，这里会形成趋势。</div></article>
@@ -27,6 +28,7 @@ import type { AssetSummary, DashboardSummary } from '@/types'
 import { useWorkspaceStore } from '@/stores/workspace'
 import PageHeader from '@/components/PageHeader.vue'; import PrimaryButton from '@/components/PrimaryButton.vue'; import AsyncState from '@/components/AsyncState.vue'
 import SpendingAnalysis from '@/components/SpendingAnalysis.vue'
+import MembershipDashboardWidget from '@/components/MembershipDashboardWidget.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 const workspace = useWorkspaceStore(); const summary = ref<DashboardSummary>(); const loading = ref(true); const error = ref('')
 const safeNumber = (value: unknown) => { const parsed = Number(value); return Number.isFinite(parsed) ? parsed : 0 }

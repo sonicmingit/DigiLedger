@@ -14,6 +14,13 @@
     <circle cx="12" cy="11.9" r="1.4" fill="currentColor" />
   </svg>
 
+  <svg v-else-if="name === 'membership'" class="nav-glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="2.8" y="5.2" width="18.4" height="13.6" rx="3" class="glyph-fill" stroke="currentColor" stroke-width="1.85" />
+    <path d="M2.8 9.6h18.4" stroke="currentColor" stroke-width="1.85" />
+    <rect x="5.8" y="13.1" width="5.2" height="2.4" rx="1.2" class="glyph-accent-solid" />
+    <circle cx="17.2" cy="14.3" r="1.4" class="glyph-accent" stroke="currentColor" stroke-width="1.4" />
+  </svg>
+
   <svg v-else-if="name === 'wishlist'" class="nav-glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d="M12 20.4c-.4 0-.8-.15-1.12-.43C6.15 15.85 3.2 13.05 3.2 9.25A4.95 4.95 0 0 1 8.15 4.3c1.56 0 2.98.73 3.85 1.88a4.9 4.9 0 0 1 3.85-1.88 4.95 4.95 0 0 1 4.95 4.95c0 3.8-2.95 6.6-7.68 10.72-.32.28-.72.43-1.12.43Z" class="glyph-fill" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" />
     <path d="M12 8.2 13.15 10.55l2.35 1.15-2.35 1.15L12 15.2l-1.15-2.35L8.5 11.7l2.35-1.15L12 8.2Z" class="glyph-accent-solid" />
@@ -41,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ name: 'dashboard' | 'assets' | 'wishlist' | 'upgrade' | 'settings' | 'logout' }>()
+defineProps<{ name: 'dashboard' | 'assets' | 'membership' | 'wishlist' | 'upgrade' | 'settings' | 'logout' }>()
 </script>
 
 <style scoped>
