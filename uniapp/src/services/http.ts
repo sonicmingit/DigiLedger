@@ -4,6 +4,7 @@ import {
   nodeUrl,
   type NodeName,
 } from "./server-profile";
+import { toDevProxyUrl } from "./media";
 import { Capacitor, CapacitorCookies, CapacitorHttp } from "@capacitor/core";
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -42,19 +43,28 @@ export function nativeCookieHeader() {
     .map(([key, value]) => `${key}=${value}`)
     .join("; ");
 }
-async function persistNativeCookie(url: string, headers?: Record<string, string>) {
+async function persistNativeCookie(
+  url: string,
+  headers?: Record<string, string | string[]>,
+) {
   if (!headers) return;
-  const raw = headers["set-cookie"] || headers["Set-Cookie"] || "";
-  const firstCookie = raw.split(/,(?=[^;,]+=)/, 1)[0].split(";", 1)[0];
-  const separator = firstCookie.indexOf("=");
-  if (separator <= 0) return;
-  const key = firstCookie.slice(0, separator).trim();
-  const value = firstCookie.slice(separator + 1).trim();
-  if (!key || !value) return;
-  nativeCookies.set(key, value);
-  try {
-    await CapacitorCookies.setCookie({ url, key, value, path: "/" });
-  } catch (_) {}
+  const rawValue = headers["set-cookie"] || headers["Set-Cookie"];
+  if (!rawValue) return;
+  const entries = Array.isArray(rawValue)
+    ? rawValue
+    : String(rawValue).split(/,(?=\s*[^;=,\s]+=)/);
+  for (const entry of entries) {
+    const firstPart = entry.split(";", 1)[0].trim();
+    const separator = firstPart.indexOf("=");
+    if (separator <= 0) continue;
+    const key = firstPart.slice(0, separator).trim();
+    const value = firstPart.slice(separator + 1).trim();
+    if (!key || !value) continue;
+    nativeCookies.set(key, value);
+    try {
+      await CapacitorCookies.setCookie({ url, key, value, path: "/" });
+    } catch (_) {}
+  }
 }
 let openingLogin = false;
 function requireLogin() {
@@ -72,8 +82,9 @@ function requestOnce<T>(
   header?: Record<string, string>,
   timeout = 12000,
 ): Promise<T> {
-  const url = `${base}${path.startsWith("/") ? path : `/${path}`}`;
-  const requestHeaders = {
+  const fullUrl = `${base}${path.startsWith("/") ? path : `/${path}`}`;
+  const url = toDevProxyUrl(fullUrl);
+  const requestHeaders: Record<string, string> = {
     "Content-Type": "application/json",
     "X-CSRF-Token": csrfTokens.get(base) || "",
     ...header,
@@ -108,8 +119,12 @@ function requestOnce<T>(
       };
 
       if (Capacitor.isNativePlatform() && /^https?:\/\//i.test(base)) {
+        const cookie = nativeCookieHeader();
+        if (cookie && !requestHeaders.Cookie && !requestHeaders.cookie) {
+          requestHeaders.Cookie = cookie;
+        }
         CapacitorHttp.request({
-          url,
+          url: fullUrl,
           method,
           data,
           headers: requestHeaders,
@@ -118,7 +133,7 @@ function requestOnce<T>(
           responseType: "json",
         })
           .then(async (res) => {
-            await persistNativeCookie(url, res.headers);
+            await persistNativeCookie(fullUrl, res.headers);
             handleResponse(res.status, res.data as Envelope<T>);
           })
           .catch((error) => reject(new ApiError(error?.message || "网络连接失败")));
@@ -173,6 +188,20 @@ export async function apiRequest<T>(
     return result;
   } catch (error) {
     const e = error as ApiError;
+    if (!['GET', 'HEAD'].includes(method) && e.status === 403 && e.message.includes('登录校验')) {
+      csrfTokens.delete(base);
+      await requestOnce<LoginStatus>(base, '/auth/status', 'GET', undefined, undefined, p.timeoutMs);
+      const retried = await requestOnce<T>(
+        base,
+        path,
+        method,
+        options.data,
+        options.header,
+        p.timeoutMs,
+      );
+      markActiveNode(first, p);
+      return retried;
+    }
     const retry =
       (method === "GET" || method === "HEAD") &&
       options.allowFailover !== false &&
@@ -205,6 +234,7 @@ export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export async function mobileLogout() {
   await apiRequest('/auth/logout', { method: 'POST' });
   csrfTokens.clear();
+  nativeCookies.clear();
   uni.reLaunch({ url: '/pages/login/index' });
 }
 
@@ -243,7 +273,7 @@ export async function uploadFile(filePath: string, node?: NodeName, size?: numbe
   const timer = setTimeout(() => controller.abort(), p.timeoutMs);
   let response: Response;
   try {
-    response = await fetch(`${base}/files/upload`, {
+    response = await fetch(toDevProxyUrl(`${base}/files/upload`), {
       method: 'POST', credentials: 'include', body: form, signal: controller.signal,
       headers: { 'X-CSRF-Token': csrfTokens.get(base) || '' },
     });

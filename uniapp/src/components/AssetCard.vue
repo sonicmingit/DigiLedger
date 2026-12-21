@@ -1,30 +1,25 @@
 <template>
   <view
-    class="asset-card card touch"
+    class="asset-row touch"
     role="button"
     tabindex="0"
     @click="$emit('select', asset.id)"
     @keyup.enter="$emit('select', asset.id)"
     @keyup.space="$emit('select', asset.id)"
   >
-    <view class="visual" :class="{ soft: index % 2 === 0 }">
+    <view class="thumb" :class="thumbTone">
       <MediaImage
         v-if="asset.coverImageUrl"
         :src="resolveMediaUrl(asset.coverImageUrl)"
         mode="aspectFill"
       />
-      <text v-else>{{ initials }}</text>
+      <text v-else class="thumb-text">{{ initials }}</text>
     </view>
-    <view class="content">
+    <view class="info">
       <text class="name">{{ asset.name }}</text>
-      <text class="meta">
-        {{ asset.categoryName || asset.categoryPath || "未分类" }} ·
-        {{ asset.status || "未设置" }}
-      </text>
-      <text class="price">{{
-        money(asset.totalInvest ?? asset.totalCost ?? asset.currentValue)
-      }}</text>
+      <text class="meta">{{ subtitle }}</text>
     </view>
+    <text class="price">{{ priceLabel }}</text>
   </view>
 </template>
 <script setup lang="ts">
@@ -37,71 +32,91 @@ const props = withDefaults(defineProps<{ asset: Asset; index?: number }>(), {
   index: 0,
 });
 defineEmits<{ (e: "select", id: number): void }>();
+
 const initials = computed(() => props.asset.name.slice(0, 2));
-const money = (v?: number) => `¥ ${Number(v || 0).toLocaleString("zh-CN")}`;
+const thumbTone = computed(() => {
+  const mod = props.index % 3;
+  if (mod === 1) return "tone-lime";
+  if (mod === 2) return "tone-gray";
+  return "tone-white";
+});
+const money = (v?: number) => `¥${Number(v || 0).toLocaleString("zh-CN")}`;
+const priceLabel = computed(() =>
+  money(props.asset.totalInvest ?? props.asset.totalCost ?? props.asset.currentValue),
+);
+const subtitle = computed(() => {
+  const status = props.asset.status || "使用中";
+  if (status === "已出售" && props.asset.lastNetIncome != null) {
+    return `${status} · 净收入 ${money(props.asset.lastNetIncome)}`;
+  }
+  if (props.asset.useDays != null && props.asset.useDays > 0) {
+    return `${status} · 已用 ${props.asset.useDays} 天`;
+  }
+  return `${status} · ${props.asset.categoryName || props.asset.categoryPath || "未分类"}`;
+});
 </script>
 <style scoped>
-.asset-card {
-  height: 108px;
-  padding: 14px;
-  border: 0;
-  border-radius: 28px;
-  background: var(--dl-card);
-  box-shadow: var(--shadow-card);
+.asset-row {
+  min-height: 82px;
+  padding: 8px 0;
   justify-content: flex-start;
-  margin-bottom: 14px;
-  overflow: hidden;
+  gap: 14px;
 }
-.visual {
-  width: 80px;
-  height: 80px;
-  flex: 0 0 80px;
-  border-radius: 22px;
-  background: var(--dl-bg-alt);
-  color: var(--dl-text);
+.thumb {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border-radius: 18px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
 }
-.visual.soft {
+.thumb.tone-white {
+  background: var(--dl-bg);
+}
+.thumb.tone-lime {
   background: var(--dl-accent-soft);
 }
-.content {
-  align-self: stretch;
+.thumb.tone-gray {
+  background: var(--dl-bg-alt);
+}
+.thumb-text {
+  color: var(--dl-ink);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+}
+.info {
   min-width: 0;
   flex: 1;
-  padding: 4px 4px 4px 16px;
   display: flex;
   flex-direction: column;
+  gap: 5px;
 }
 .name {
-  color: var(--dl-text);
+  color: var(--dl-ink);
   font-size: 16px;
-  line-height: 1.35;
   font-weight: 700;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .meta {
-  margin-top: 5px;
   color: var(--dl-muted);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .price {
-  margin-top: auto;
-  color: var(--dl-text);
-  font-family: var(--font-label);
+  flex: 0 0 auto;
+  color: var(--dl-ink);
+  font-family: var(--font-num);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 </style>

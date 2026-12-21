@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import {
   activeNode,
   getServerProfile,
@@ -6,6 +7,22 @@ import {
   type NodeName,
   type ServerProfile,
 } from "./server-profile";
+
+export function toDevProxyUrl(url: string) {
+  if (
+    import.meta.env.DEV &&
+    !Capacitor.isNativePlatform() &&
+    /^https?:\/\//i.test(url)
+  ) {
+    try {
+      const parsed = new URL(url);
+      if (typeof window !== "undefined" && parsed.origin !== window.location.origin) {
+        return `/__dl_dev_proxy__/${encodeURIComponent(parsed.origin)}${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
+    } catch (_) {}
+  }
+  return url;
+}
 
 export type ResolveMediaUrlOptions = {
   /** Override the active node for a request-bound preview when necessary. */
@@ -115,11 +132,11 @@ export function resolveMediaUrl(
     const path = ossPathFromPathname(raw.split(/[?#]/, 1)[0]);
     if (!path) return raw;
     const suffix = raw.slice(raw.indexOf(path) + path.length);
-    return `${withCurrentServer(path, profile, options.node)}${suffix}`;
+    return toDevProxyUrl(`${withCurrentServer(path, profile, options.node)}${suffix}`);
   }
 
   if (/^(?:https?:)?\/\//i.test(raw)) {
-    return resolveFromAbsoluteUrl(raw, profile, options.node);
+    return toDevProxyUrl(resolveFromAbsoluteUrl(raw, profile, options.node));
   }
 
   return raw;

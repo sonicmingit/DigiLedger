@@ -1,4 +1,4 @@
-/* DigiLedger Figma Mobile Base Styles */
+/* DigiLedger 2.x Base Styles */
 html,
 body,
 page {
@@ -6,6 +6,7 @@ page {
   background: var(--dl-bg);
   color: var(--dl-text);
   font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -26,19 +27,29 @@ page {
   min-height: 100dvh;
   margin-inline: auto;
   padding:
-    calc(max(var(--status-bar-height, 0px), 12px) + 20px)
-    max(20px, env(safe-area-inset-left))
+    calc(max(var(--status-bar-height, 0px), 12px) + 14px)
+    20px
     calc(112px + env(safe-area-inset-bottom));
-  padding-right: max(20px, env(safe-area-inset-right));
   background: var(--dl-bg);
+}
+
+.page-flush {
+  width: 100%;
+  max-width: var(--app-max);
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .page-title {
   margin: 0;
   color: var(--dl-text);
   font-family: var(--font-display);
-  font-size: 28px;
-  line-height: 1.2;
+  font-size: 26px;
+  line-height: 1.25;
   font-weight: 700;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
@@ -48,95 +59,169 @@ page {
 .page-subtitle {
   margin: 4px 0 16px;
   color: var(--dl-text-secondary);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
+}
+
+.sheet-surface {
+  flex: 1;
+  background: var(--dl-white);
+  border-radius: 32px 32px 0 0;
+  padding: 24px 20px calc(114px + env(safe-area-inset-bottom));
 }
 
 .card {
   background: var(--dl-card);
   border: 0;
-  border-radius: var(--dl-radius-lg);
+  border-radius: 24px;
   box-shadow: var(--shadow-card);
 }
 
+.icon-circle {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: var(--dl-white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  box-shadow: var(--shadow-soft);
+}
+
+.icon-circle image {
+  width: 20px;
+  height: 20px;
+}
+
 .pill {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 18px;
   border: 0;
-  border-radius: var(--dl-radius-full);
-  background: var(--dl-card);
-  color: var(--dl-text-secondary);
+  border-radius: 16px;
+  background: var(--dl-white);
+  color: var(--dl-text);
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  box-shadow: 0 2px 10px rgba(15, 16, 14, 0.035);
   transition:
     transform var(--dur-micro) var(--ease-out),
     background-color var(--dur-short) var(--ease-out);
 }
 
 .pill.active {
-  border: 0;
-  background: var(--dl-lime);
-  color: var(--dl-text);
+  background: var(--dl-ink);
+  color: #ffffff;
   font-weight: 600;
-  box-shadow: none;
+}
+
+.pill.lime {
+  background: var(--dl-lime);
+  color: var(--dl-ink);
+  font-weight: 600;
 }
 
 .touch {
-  min-height: 48px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition:
-    transform var(--dur-micro) var(--ease-out),
-    background-color var(--dur-short) var(--ease-out),
-    box-shadow var(--dur-short) var(--ease-out);
+    transform var(--dur-short) var(--ease-out),
+    opacity var(--dur-short) var(--ease-out),
+    background-color var(--dur-short) var(--ease-out);
 }
 
 .touch:active,
-.pill:active {
-  transform: scale(0.98);
+.pill:active,
+.primary:active {
+  transform: scale(0.97);
 }
 
 .primary {
-  min-height: 52px;
+  min-height: 54px;
+  height: 54px;
   border: 0;
-  border-radius: var(--dl-radius-full);
-  background: var(--dl-black);
+  border-radius: 18px;
+  background: var(--dl-ink);
   color: #ffffff;
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition:
-    transform var(--dur-micro) var(--ease-out),
+    transform var(--dur-short) var(--ease-out),
     opacity var(--dur-short) var(--ease-out);
 }
 
 .primary.lime {
   background: var(--dl-lime);
-  color: var(--dl-text);
-  font-weight: 600;
+  color: var(--dl-ink);
 }
 
-.primary:active {
-  transform: scale(0.98);
-  opacity: 0.92;
+.primary.ghost {
+  background: var(--dl-bg);
+  color: var(--dl-ink);
+}
+
+.primary.white {
+  background: var(--dl-white);
+  color: var(--dl-ink);
+  box-shadow: var(--shadow-soft);
 }
 
 .primary[disabled] {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
+}
+
+.kv-row {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--dl-border);
+}
+
+.kv-label {
+  color: var(--dl-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  flex: 0 0 auto;
+}
+
+.kv-value {
+  color: var(--dl-text);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron-right {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-top: 1.6px solid var(--dl-muted);
+  border-right: 1.6px solid var(--dl-muted);
+  transform: rotate(45deg);
 }
 
 .muted {
@@ -146,10 +231,10 @@ page {
 .loading,
 .error,
 .empty {
-  padding: 36px 18px;
+  padding: 40px 18px;
   text-align: center;
   color: var(--dl-muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -161,8 +246,7 @@ input,
 textarea {
   color: var(--dl-text);
   caret-color: var(--dl-deep-accent);
-  outline: 2px solid transparent;
-  outline-offset: 1px;
+  outline: none;
 }
 
 input::placeholder,
@@ -170,45 +254,16 @@ textarea::placeholder {
   color: var(--dl-muted);
 }
 
-input:focus-visible,
-textarea:focus-visible {
-  outline-color: var(--dl-deep-accent);
-}
-
-input[disabled],
-textarea[disabled],
-.touch[aria-disabled="true"],
-.pill[aria-disabled="true"] {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 button::after {
   border: 0;
-}
-
-:focus-visible {
-  outline: 2px solid var(--dl-deep-accent);
-  outline-offset: 2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .pill:hover {
-    background: var(--dl-bg-alt);
-  }
-
-  .pill.active:hover {
-    background: var(--dl-lime);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 150ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 150ms !important;
+    animation-duration: 0ms !important;
+    transition-duration: 0ms !important;
   }
 
   .touch:active,

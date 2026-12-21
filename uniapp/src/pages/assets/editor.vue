@@ -1,243 +1,289 @@
 <template>
-  <view class="page editor">
-    <view class="top">
-      <PageBackButton fallback="/pages/assets/home" />
-      <text class="title">{{ id ? "编辑物品" : "新增物品" }}</text>
+  <view class="page editor-page">
+    <view class="top-bar">
+      <view
+        v-if="step === 2"
+        class="icon-circle touch"
+        role="button"
+        tabindex="0"
+        aria-label="返回第一步"
+        @click="step = 1"
+      >
+        <view class="back-chevron" />
+      </view>
+      <PageBackButton v-else fallback="/pages/assets/home" />
+      <text class="top-title">{{ step === 2 ? "主购信息" : id ? "编辑物品" : "新增物品" }}</text>
+      <view class="top-spacer" />
     </view>
-    <view
-      class="cover touch"
-      role="button"
-      tabindex="0"
-      aria-label="添加封面图"
-      @click="chooseImage"
-      @keyup.enter="chooseImage"
-      @keyup.space="chooseImage"
-    >
-      <MediaImage
-        v-if="form.coverImageUrl"
-        :src="resolveMediaUrl(form.coverImageUrl)"
-        mode="aspectFill"
-      />
-      <template v-else>
-        <image
-          class="image-icon"
-          src="/static/icons/image.svg"
-          aria-hidden="true"
-        />
-        <text class="cover-title">添加封面图</text>
-        <text class="hint">支持 JPG / PNG，建议 1:1</text>
-      </template>
-      <text v-if="form.coverImageUrl" class="cover-action">添加图片</text>
-    </view>
-    <view v-if="form.imageUrls?.length" class="gallery-editor">
-      <view v-for="(url, index) in form.imageUrls" :key="url" class="gallery-card">
-        <MediaImage :src="resolveMediaUrl(url)" mode="aspectFill" @click="previewGallery(index)" />
-        <view class="gallery-actions">
-          <text v-if="url === form.coverImageUrl" class="cover-flag">封面</text>
-          <text v-else role="button" @click="form.coverImageUrl = url">设为封面</text>
-          <text role="button" class="remove-flag" @click="removeGalleryImage(url)">移除</text>
+
+    <!-- 第 1 步：物品基础资料 (04.1) -->
+    <template v-if="step === 1">
+      <view class="step-banner touch" role="button" tabindex="0" @click="chooseImage">
+        <view class="banner-thumb">
+          <MediaImage v-if="form.coverImageUrl" :src="resolveMediaUrl(form.coverImageUrl)" mode="aspectFill" />
+          <image v-else class="banner-icon" src="/static/icons/image.svg" mode="aspectFit" aria-hidden="true" />
+        </view>
+        <view class="banner-copy">
+          <text class="banner-name">{{ form.name.trim() || "点击添加封面图" }}</text>
+          <text class="banner-step">第 1 步 / 共 2 步</text>
         </view>
       </view>
-    </view>
 
-    <view class="field">
-      <text>物品名称 *</text>
-      <input v-model="form.name" placeholder="请输入物品名称" />
-    </view>
-    <view class="field">
-      <text>分类 *</text>
-      <TreeSelect
-        :model-value="form.categoryId || undefined"
-        :nodes="categoryTree"
-        placeholder="请选择分类"
-        clear-label="清除分类"
-        search-placeholder="搜索分类"
-        @update:model-value="setCategory"
-      />
-    </view>
-    <view class="field">
-      <text>购买日期</text>
-      <input
-        :value="form.purchaseDate"
-        type="date"
-        aria-label="购买日期"
-        @input="form.purchaseDate = $event.detail.value"
-      />
-    </view>
-    <view class="field">
-      <text>购买金额</text>
-      <input
-        :value="cost"
-        type="text"
-        inputmode="decimal"
-        maxlength="12"
-        placeholder="¥ 0.00"
-        @input="onCostInput"
-        @blur="normalizeCost"
-      />
-    </view>
-    <view class="field">
-      <text>当前状态</text>
-      <view class="states" :class="{ compact: states.length === 3 }">
-        <view
-          v-for="s in states"
-          :key="s"
-          class="pill"
-          :class="{ active: form.status === s }"
-          role="button"
-          tabindex="0"
-          :aria-pressed="form.status === s"
-          @click="form.status = s"
-          @keyup.enter="form.status = s"
-          @keyup.space="form.status = s"
-          >{{ s }}</view
-        >
+      <view v-if="form.imageUrls?.length" class="gallery-strip">
+        <view v-for="(url, index) in form.imageUrls" :key="url" class="gallery-card">
+          <view class="gallery-thumb" @click="previewGallery(index)">
+            <MediaImage :src="resolveMediaUrl(url)" mode="aspectFill" />
+          </view>
+          <view class="gallery-actions">
+            <text v-if="url === form.coverImageUrl" class="cover-flag">封面</text>
+            <text v-else @click="form.coverImageUrl = url">设封面</text>
+            <text class="remove-flag" @click="removeGalleryImage(url)">移除</text>
+          </view>
+        </view>
       </view>
-    </view>
 
-    <text class="section-title">更多资料</text>
-    <view class="field">
-      <text>品牌</text>
+      <view class="kv-row">
+        <text class="kv-label">物品名称 *</text>
+        <input v-model="form.name" class="kv-input" placeholder="输入名称" />
+      </view>
+
+      <view class="kv-row-block">
+        <text class="kv-label">分类 *</text>
+        <TreeSelect
+          :model-value="form.categoryId || undefined"
+          :nodes="categoryTree"
+          placeholder="请选择分类"
+          clear-label="清除分类"
+          search-placeholder="搜索分类"
+          @update:model-value="setCategory"
+        />
+      </view>
+
       <picker :range="brands" range-key="name" @change="pickBrand">
-        <view class="picker">{{ brandName || "请选择品牌" }}</view>
+        <view class="kv-row touch">
+          <text class="kv-label">品牌</text>
+          <view class="row-right">
+            <text class="kv-value" :class="{ placeholder: !brandName }">{{ brandName || "请选择品牌" }}</text>
+            <view class="chevron-right" />
+          </view>
+        </view>
       </picker>
-    </view>
-    <view class="field">
-      <text>型号</text>
-      <input v-model="form.model" placeholder="例如 WH-1000XM5" />
-    </view>
-    <view class="field">
-      <text>序列号</text>
-      <input v-model="form.serialNo" placeholder="选填" />
-    </view>
-    <view class="field">
-      <text>配置规格</text>
-      <textarea v-model="form.specifications" placeholder="CPU、内存、存储等，可自由填写" />
-    </view>
-    <view class="field">
-      <text>标签</text>
-      <TreeSelect
-        :model-value="form.tagIds || []"
-        :nodes="tagTree"
-        multiple
-        placeholder="请选择标签"
-        clear-label="清除标签"
-        search-placeholder="搜索标签"
-        @update:model-value="setTags"
-      />
-    </view>
 
-    <text class="section-title">购买补充</text>
-    <view class="field">
-      <text>购买平台</text>
-      <picker
-        :range="platformOptions"
-        range-key="name"
-        @change="pickPurchasePlatform"
-      >
-        <view class="picker">{{ purchasePlatformName }}</view>
+      <view class="kv-row">
+        <text class="kv-label">型号</text>
+        <input v-model="form.model" class="kv-input" placeholder="例如 A3184" />
+      </view>
+
+      <view class="kv-row touch" role="button" tabindex="0" @click="pickStatus">
+        <text class="kv-label">使用状态</text>
+        <view class="row-right">
+          <text class="kv-value">{{ form.status }}</text>
+          <view class="chevron-right" />
+        </view>
+      </view>
+
+      <view class="kv-row touch" role="button" tabindex="0" @click="chooseImage">
+        <text class="kv-label">相册与封面</text>
+        <view class="row-right">
+          <text class="kv-value">{{ form.imageUrls?.length ? `${form.imageUrls.length} 张` : "拍照或相册" }}</text>
+          <view class="chevron-right" />
+        </view>
+      </view>
+
+      <view class="kv-row touch" role="button" tabindex="0" @click="showExtra = !showExtra">
+        <text class="kv-label">补充资料</text>
+        <view class="row-right">
+          <text class="kv-value">{{ showExtra ? "收起" : "规格、标签与备注" }}</text>
+          <view class="chevron-right" :class="{ down: showExtra }" />
+        </view>
+      </view>
+
+      <view v-if="showExtra" class="extra-panel">
+        <view class="kv-row">
+          <text class="kv-label">序列号</text>
+          <input v-model="form.serialNo" class="kv-input" placeholder="选填" />
+        </view>
+        <view class="kv-row">
+          <text class="kv-label">配置规格</text>
+          <input v-model="form.specifications" class="kv-input" placeholder="颜色、容量等" />
+        </view>
+        <view class="kv-row-block">
+          <text class="kv-label">标签</text>
+          <TreeSelect
+            :model-value="form.tagIds || []"
+            :nodes="tagTree"
+            multiple
+            placeholder="请选择标签"
+            clear-label="清除标签"
+            search-placeholder="搜索标签"
+            @update:model-value="setTags"
+          />
+        </view>
+        <view class="kv-row">
+          <text class="kv-label">停用日期</text>
+          <input v-model="form.retiredDate" class="kv-input" type="date" />
+        </view>
+        <view class="kv-row">
+          <text class="kv-label">已使用月数</text>
+          <input
+            :value="form.manualUseMonths == null ? '' : String(form.manualUseMonths)"
+            class="kv-input"
+            type="number"
+            inputmode="numeric"
+            placeholder="选填"
+            @input="onUseMonthsInput"
+          />
+        </view>
+        <view class="kv-row-block">
+          <text class="kv-label">其他相关链接</text>
+          <view v-for="(link, index) in form.relatedLinks" :key="index" class="related-link">
+            <input v-model="link.url" inputmode="url" placeholder="https://" />
+            <input v-model="link.description" placeholder="说明（选填）" />
+            <text class="remove-flag" @click="form.relatedLinks?.splice(index, 1)">移除</text>
+          </view>
+          <button class="dashed-btn" type="button" @click="form.relatedLinks?.push({ url: '', description: '' })">
+            ＋ 添加链接
+          </button>
+        </view>
+        <view class="kv-row-block">
+          <text class="kv-label">备注</text>
+          <textarea v-model="form.notes" class="note-area" placeholder="记录保管位置或使用情况" />
+        </view>
+      </view>
+
+      <view class="kv-row touch" role="button" tabindex="0" @click="goStep2">
+        <text class="kv-label">主购信息</text>
+        <view class="row-right">
+          <text class="kv-value">{{ cost ? `¥${cost}` : "下一步填写" }}</text>
+          <view class="chevron-right" />
+        </view>
+      </view>
+
+      <view class="save-bar">
+        <button v-if="id" class="primary white left-save" :disabled="saving || uploadingImages" @click="submit">
+          直接保存
+        </button>
+        <button class="primary right-save" @click="goStep2">
+          下一步，填写主购
+        </button>
+      </view>
+    </template>
+
+    <!-- 第 2 步：主购信息 (04.2) -->
+    <template v-else>
+      <view class="step-pill-banner">
+        <text class="banner-step-strong">第 2 步 / 共 2 步</text>
+        <text class="banner-step-sub">主商品</text>
+      </view>
+
+      <view class="kv-row">
+        <text class="kv-label">实付金额 *</text>
+        <input
+          :value="cost"
+          class="kv-input"
+          type="text"
+          inputmode="decimal"
+          maxlength="12"
+          placeholder="¥0.00"
+          @input="onCostInput"
+          @blur="normalizeCost"
+        />
+      </view>
+
+      <view class="kv-row">
+        <text class="kv-label">购买日期 *</text>
+        <input
+          :value="form.purchaseDate"
+          class="kv-input"
+          type="date"
+          aria-label="购买日期"
+          @input="form.purchaseDate = $event.detail.value"
+        />
+      </view>
+
+      <picker :range="platformOptions" range-key="name" @change="pickPurchasePlatform">
+        <view class="kv-row touch">
+          <text class="kv-label">购买平台</text>
+          <view class="row-right">
+            <text class="kv-value">{{ purchasePlatformName }}</text>
+            <view class="chevron-right" />
+          </view>
+        </view>
       </picker>
-    </view>
-    <view class="field">
-      <text>卖家 / 店铺</text>
-      <input v-model="primarySeller" placeholder="选填" />
-    </view>
-    <view class="warranty-grid">
-      <view class="field">
-        <text>运费</text>
-        <input :value="primaryShipping" type="text" inputmode="decimal" placeholder="0.00" @input="onShippingInput" />
+
+      <view class="kv-row">
+        <text class="kv-label">卖家</text>
+        <input v-model="primarySeller" class="kv-input" placeholder="店铺或个人" />
       </view>
-      <view class="field">
-        <text>数量</text>
-        <input v-model="primaryQuantity" type="number" inputmode="numeric" placeholder="1" />
+
+      <view class="kv-row">
+        <text class="kv-label">运费</text>
+        <input :value="primaryShipping" class="kv-input" type="text" inputmode="decimal" placeholder="0.00" @input="onShippingInput" />
       </view>
-    </view>
-    <view class="warranty-grid">
-      <view class="field">
-        <text>质保时间</text>
-        <view class="unit-input">
+
+      <view class="kv-row">
+        <text class="kv-label">数量</text>
+        <input v-model="primaryQuantity" class="kv-input" type="number" inputmode="numeric" placeholder="1" />
+      </view>
+
+      <view class="kv-row">
+        <text class="kv-label">质保（个月）</text>
+        <view class="row-right">
           <input
             :value="warrantyMonths"
+            class="kv-input compact-input"
             type="text"
             inputmode="numeric"
             maxlength="3"
             placeholder="0"
-            aria-label="质保时间（月）"
             @input="onWarrantyInput"
           />
-          <text>个月</text>
+          <text v-if="warrantyExpireDate" class="expire-hint">至 {{ warrantyExpireDate }}</text>
         </view>
       </view>
-      <view class="field">
-        <text>质保到期</text>
-        <view class="computed-date" aria-live="polite">{{
-          warrantyExpireDate || "—"
-        }}</view>
+
+      <view class="kv-row">
+        <text class="kv-label">商品链接</text>
+        <input
+          v-model="purchaseLink"
+          class="kv-input"
+          type="text"
+          inputmode="url"
+          maxlength="1000"
+          placeholder="粘贴链接"
+        />
       </view>
-    </view>
-    <view class="field">
-      <text>购买链接</text>
-      <input
-        v-model="purchaseLink"
-        type="text"
-        inputmode="url"
-        maxlength="1000"
-        placeholder="粘贴商品页面链接"
-      />
-    </view>
-    <view class="field">
-      <text>购买备注</text>
-      <textarea v-model="primaryNotes" placeholder="订单或购买说明" />
-    </view>
-    <view class="field">
-      <text>购买附件</text>
-      <button class="attachment-add" type="button" @click="addPrimaryAttachments">
-        添加图片或文件（单个不超过 5 MB）
-      </button>
-      <view v-for="(url, index) in primaryAttachments" :key="`${url}-${index}`" class="attachment-item">
+
+      <view class="kv-row touch" role="button" tabindex="0" @click="addPrimaryAttachments">
+        <text class="kv-label">交易附件</text>
+        <view class="row-right">
+          <text class="kv-value">
+            {{ primaryAttachments.length ? `${primaryAttachments.length} 份` : "添加凭证" }}
+          </text>
+          <view class="chevron-right" />
+        </view>
+      </view>
+      <view v-for="(url, index) in primaryAttachments" :key="`${url}-${index}`" class="attachment-row">
         <text>附件 {{ index + 1 }}</text>
-        <text class="touch" @click="primaryAttachments.splice(index, 1)">移除</text>
+        <text class="remove-flag" @click="primaryAttachments.splice(index, 1)">移除</text>
       </view>
-    </view>
 
-    <text class="section-title">使用与备注</text>
-    <view class="warranty-grid">
-      <view class="field">
-        <text>停用日期</text>
-        <input v-model="form.retiredDate" type="date" />
+      <view class="kv-row">
+        <text class="kv-label">购买备注</text>
+        <input v-model="primaryNotes" class="kv-input" placeholder="选填" />
       </view>
-      <view class="field">
-        <text>已使用月数</text>
-        <input :value="form.manualUseMonths == null ? '' : String(form.manualUseMonths)" type="number" inputmode="numeric" placeholder="选填" @input="onUseMonthsInput" />
-      </view>
-    </view>
-    <view class="field">
-      <text>其他相关链接</text>
-      <view v-for="(link, index) in form.relatedLinks" :key="index" class="related-link">
-        <input v-model="link.url" inputmode="url" placeholder="https://" />
-        <input v-model="link.description" placeholder="说明（选填）" />
-        <text class="touch" @click="form.relatedLinks?.splice(index, 1)">移除</text>
-      </view>
-      <button class="attachment-add" type="button" @click="form.relatedLinks?.push({ url: '', description: '' })">
-        ＋ 添加链接
-      </button>
-    </view>
-    <view class="field">
-      <text>备注</text>
-      <textarea v-model="form.notes" placeholder="记录保管位置或使用情况" />
-    </view>
 
-    <view class="save-bar">
-      <button
-        class="primary submit"
-        :loading="saving"
-        :disabled="saving || uploadingImages"
-        @click="submit"
-      >
-        保存物品
-      </button>
-      <text class="save-hint">必填字段用于统计与筛选，其余信息可稍后补充</text>
-    </view>
+      <view class="save-bar">
+        <button
+          class="primary right-save"
+          :loading="saving"
+          :disabled="saving || uploadingImages"
+          @click="submit"
+        >
+          保存物品
+        </button>
+      </view>
+    </template>
   </view>
 </template>
 <script setup lang="ts">
@@ -260,6 +306,8 @@ import { chooseAndUploadAttachments } from "@/services/attachments";
 import { resolveMediaUrl } from "@/services/media";
 
 const id = ref(0),
+  step = ref<1 | 2>(1),
+  showExtra = ref(false),
   saving = ref(false),
   cost = ref(""),
   warrantyMonths = ref(""),
@@ -278,6 +326,7 @@ const existingPurchases = ref<PurchaseRecord[]>([]);
 const uploadingImages = ref(false);
 const MAX_ASSET_IMAGES = 30;
 const today = new Date().toISOString().slice(0, 10);
+
 const form = reactive<AssetPayload>({
   name: "",
   categoryId: 0,
@@ -292,6 +341,7 @@ const form = reactive<AssetPayload>({
   notes: "",
   tagIds: [],
 });
+
 const states = computed(() =>
   id.value
     ? ["使用中", "已闲置", "待出售", "已出售", "已丢弃"]
@@ -312,11 +362,21 @@ const brandName = computed(
   warrantyExpireDate = computed(() =>
     calculateWarrantyExpireDate(form.purchaseDate || "", warrantyMonths.value),
   );
+
 function setCategory(value: number | number[] | undefined) {
   form.categoryId = typeof value === "number" ? value : 0;
 }
 function pickBrand(e: any) {
   form.brandId = brands.value[Number(e.detail.value)]?.id;
+}
+function pickStatus() {
+  const list = states.value;
+  uni.showActionSheet({
+    itemList: list,
+    success: (res) => {
+      if (list[res.tapIndex]) form.status = list[res.tapIndex];
+    },
+  });
 }
 function pickPurchasePlatform(e: any) {
   purchasePlatformId.value =
@@ -324,6 +384,12 @@ function pickPurchasePlatform(e: any) {
 }
 function setTags(value: number | number[] | undefined) {
   form.tagIds = Array.isArray(value) ? value : [];
+}
+function goStep2() {
+  if (!form.name.trim() || !form.categoryId) {
+    return uni.showToast({ title: "请填写名称并选择分类", icon: "none" });
+  }
+  step.value = 2;
 }
 function cleanMoney(value: string) {
   const cleaned = value.replace(/[^\d.]/g, "");
@@ -349,7 +415,9 @@ function onUseMonthsInput(event: any) {
   return value;
 }
 async function addPrimaryAttachments() {
-  await chooseAndUploadAttachments(10 - primaryAttachments.value.length, (url) => primaryAttachments.value.push(url));
+  await chooseAndUploadAttachments(10 - primaryAttachments.value.length, (url) =>
+    primaryAttachments.value.push(url),
+  );
 }
 function normalizeCost() {
   cost.value = cleanMoney(cost.value);
@@ -370,9 +438,7 @@ function calculateWarrantyExpireDate(date: string, monthsValue: string) {
   const targetStart = new Date(Date.UTC(year, monthIndex + months, 1));
   const targetYear = targetStart.getUTCFullYear();
   const targetMonth = targetStart.getUTCMonth();
-  const lastDay = new Date(
-    Date.UTC(targetYear, targetMonth + 1, 0),
-  ).getUTCDate();
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
   return `${targetYear}-${String(targetMonth + 1).padStart(2, "0")}-${String(
     Math.min(day, lastDay),
   ).padStart(2, "0")}`;
@@ -387,9 +453,8 @@ function inferWarrantyMonths(startDate: string, expireDate: string) {
     Number(start[2]);
   return months > 0 ? String(months) : "";
 }
-function back() {
-  uni.navigateBack();
-}
+const back = () => uni.navigateBack();
+
 async function chooseImage() {
   if (uploadingImages.value) return;
   const remaining = MAX_ASSET_IMAGES - (form.imageUrls?.length || 0);
@@ -405,27 +470,36 @@ async function chooseImage() {
     });
   });
   if (!source) return;
-  const r = await uni.chooseImage({
-    count: source === "camera" ? 1 : Math.min(remaining, 9),
-    sizeType: ["compressed"],
-    sourceType: [source],
-  }).catch(() => null);
+  const r = await uni
+    .chooseImage({
+      count: source === "camera" ? 1 : Math.min(remaining, 9),
+      sizeType: ["compressed"],
+      sourceType: [source],
+    })
+    .catch(() => null);
   if (!r) return;
   uploadingImages.value = true;
   uni.showLoading({ title: "上传中" });
-  const results = await Promise.allSettled(r.tempFilePaths.map(async (path, index) => {
-    const size = r.tempFiles[index]?.size;
-    checkUploadSize(size);
-    return uploadFile(path, undefined, size);
-  }));
+  const results = await Promise.allSettled(
+    r.tempFilePaths.map(async (path, index) => {
+      const size = r.tempFiles[index]?.size;
+      checkUploadSize(size);
+      return uploadFile(path, undefined, size);
+    }),
+  );
   uni.hideLoading();
   uploadingImages.value = false;
-  const added = results.flatMap(result => result.status === "fulfilled" ? [result.value.url] : []);
+  const added = results.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value.url] : [],
+  );
   form.imageUrls = [...new Set([...(form.imageUrls || []), ...added])];
   if (!form.coverImageUrl) form.coverImageUrl = form.imageUrls[0];
-  const failure = results.find(result => result.status === "rejected");
+  const failure = results.find((result) => result.status === "rejected");
   if (failure) {
-    uni.showToast({ title: failure.reason.message || "部分图片上传失败", icon: "none" });
+    uni.showToast({
+      title: failure.reason.message || "部分图片上传失败",
+      icon: "none",
+    });
   }
 }
 function previewGallery(index: number) {
@@ -433,7 +507,7 @@ function previewGallery(index: number) {
   uni.previewImage({ urls, current: index });
 }
 function removeGalleryImage(url: string) {
-  form.imageUrls = (form.imageUrls || []).filter(image => image !== url);
+  form.imageUrls = (form.imageUrls || []).filter((image) => image !== url);
   if (form.coverImageUrl === url) form.coverImageUrl = form.imageUrls[0];
 }
 async function submit() {
@@ -497,7 +571,12 @@ async function submit() {
     retiredDate: form.retiredDate || undefined,
     coverImageUrl: form.coverImageUrl || undefined,
     imageUrls: form.imageUrls,
-    relatedLinks: (form.relatedLinks || []).filter(link => link.url.trim()).map(link => ({ url: link.url.trim(), description: link.description?.trim() || undefined })),
+    relatedLinks: (form.relatedLinks || [])
+      .filter((link) => link.url.trim())
+      .map((link) => ({
+        url: link.url.trim(),
+        description: link.description?.trim() || undefined,
+      })),
     manualUseMonths: form.manualUseMonths,
     notes: form.notes?.trim() || undefined,
     tagIds: [...(form.tagIds || [])],
@@ -512,7 +591,7 @@ async function submit() {
     id.value
       ? await api.updateAsset(id.value, payload)
       : await api.createAsset(payload);
-    uni.showToast({ title: "保存成功", icon: "success" });
+    uni.showToast({ title: "已保存", icon: "success" });
     setTimeout(back, 500);
   } catch (e) {
     uni.showToast({ title: (e as Error).message, icon: "none" });
@@ -520,6 +599,7 @@ async function submit() {
     saving.value = false;
   }
 }
+
 onLoad(async (q) => {
   id.value = Number(q?.id || 0);
   const [categoryRows, brandRows, tagRows, platformRows] = await Promise.all([
@@ -569,274 +649,226 @@ onLoad(async (q) => {
 });
 </script>
 <style scoped>
-.editor {
-  padding-bottom: calc(128px + env(safe-area-inset-bottom));
+.editor-page {
   background: var(--dl-bg);
+  padding-bottom: calc(116px + env(safe-area-inset-bottom));
 }
-.top {
-  height: 44px;
+.top-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
+  justify-content: space-between;
+  margin-bottom: 18px;
 }
-.title {
-  min-width: 0;
-  color: var(--dl-text);
-  font-family: var(--font-display);
-  font-size: 24px;
+.top-title {
+  color: var(--dl-ink);
+  font-size: 17px;
   font-weight: 700;
-  letter-spacing: -0.02em;
 }
-.cover {
-  height: 152px;
-  position: relative;
-  border: 0;
-  border-radius: 28px;
+.top-spacer {
+  width: 44px;
+}
+.back-chevron {
+  width: 9px;
+  height: 9px;
+  margin-left: 3px;
+  border-bottom: 1.8px solid var(--dl-ink);
+  border-left: 1.8px solid var(--dl-ink);
+  transform: rotate(45deg);
+}
+.step-banner {
+  min-height: 112px;
+  padding: 16px 20px;
+  margin-bottom: 12px;
+  border-radius: 24px;
   background: var(--dl-accent-soft);
+  justify-content: flex-start;
+  gap: 16px;
+}
+.banner-thumb {
+  width: 72px;
+  height: 72px;
+  flex: 0 0 72px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.55);
+  overflow: hidden;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
 }
-.image-icon {
+.banner-icon {
   width: 28px;
   height: 28px;
 }
-.cover-title {
-  color: var(--dl-text);
+.banner-copy {
+  flex: 1;
+  min-width: 0;
+}
+.banner-name,
+.banner-step {
+  display: block;
+}
+.banner-name {
+  color: var(--dl-ink);
+  font-size: 19px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.banner-step {
+  margin-top: 6px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+}
+.step-pill-banner {
+  min-height: 68px;
+  padding: 0 20px;
+  margin-bottom: 14px;
+  border-radius: 22px;
+  background: var(--dl-accent-soft);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.banner-step-strong {
+  color: var(--dl-ink);
   font-size: 15px;
   font-weight: 700;
-  margin-top: 10px;
 }
-.hint {
-  margin-top: 4px;
+.banner-step-sub {
   color: var(--dl-text-secondary);
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
 }
-.gallery-editor {
+.gallery-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
   gap: 8px;
-  margin-top: 10px;
+  margin-bottom: 12px;
 }
 .gallery-card {
   overflow: hidden;
-  border-radius: 16px;
-  background: var(--dl-card);
-  box-shadow: var(--shadow-soft);
+  border-radius: 14px;
+  background: var(--dl-white);
 }
-.gallery-card :deep(image),
-.gallery-card :deep(.media-image) {
+.gallery-thumb {
+  width: 100%;
   height: 76px;
+  overflow: hidden;
+  background: var(--dl-bg);
 }
 .gallery-actions {
   display: flex;
   justify-content: space-between;
-  gap: 4px;
   padding: 6px 8px;
   font-size: 11px;
   color: var(--dl-text-secondary);
 }
 .cover-flag {
   color: var(--dl-deep-accent);
-  font-weight: 600;
+  font-weight: 700;
 }
 .remove-flag {
   color: var(--dl-danger);
-}
-.cover-action {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: rgba(15, 16, 14, 0.72);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  font-size: 12px;
   font-weight: 600;
+}
+.kv-input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dl-ink);
+}
+.compact-input {
+  width: 64px;
+  flex: 0 0 64px;
+}
+.expire-hint {
+  color: var(--dl-muted);
+  font-size: 12px;
   white-space: nowrap;
 }
-.section-title {
-  display: block;
-  margin-top: 26px;
-  color: var(--dl-text);
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 700;
+.row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
-.field {
-  margin-top: 14px;
+.placeholder {
+  color: var(--dl-muted);
+  font-weight: 400;
 }
-.field > text {
+.chevron-right.down {
+  transform: rotate(135deg);
+}
+.kv-row-block {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--dl-border);
+}
+.kv-row-block > .kv-label {
   display: block;
   margin-bottom: 8px;
-  color: var(--dl-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
 }
-.field input,
-.picker,
-.field textarea {
-  width: 100%;
-  min-height: 50px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--dl-card);
-  box-shadow: 0 2px 10px rgba(15, 16, 14, 0.03);
-  font-size: 15px;
-  color: var(--dl-text);
-}
-.picker {
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.field textarea {
-  min-height: 96px;
-  padding: 14px 18px;
-  line-height: 1.55;
-  resize: vertical;
-}
-.editor :deep(.uni-input-input:focus-visible) {
-  outline: none;
-}
-.attachment-add {
-  width: 100%;
-  min-height: 48px;
-  margin: 0;
-  padding: 0 16px;
-  border: 1px dashed var(--dl-border);
-  border-radius: 16px;
-  background: var(--dl-card);
-  color: var(--dl-text-secondary);
-  text-align: left;
-  font-size: 13px;
-}
-.attachment-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 4px;
-  border-bottom: 1px solid var(--dl-border);
-  font-size: 13px;
-}
-.attachment-item text:last-child,
-.related-link text {
-  color: var(--dl-deep-accent);
-  font-weight: 600;
+.extra-panel {
+  padding-left: 8px;
 }
 .related-link {
   display: grid;
   gap: 8px;
   margin-bottom: 10px;
 }
-.warranty-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.warranty-grid .field {
-  min-width: 0;
-}
-.unit-input {
-  min-height: 50px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--dl-card);
-  box-shadow: 0 2px 10px rgba(15, 16, 14, 0.03);
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-}
-.unit-input input {
-  min-width: 0;
-  min-height: 48px;
-  flex: 1;
-  padding: 0 0 0 18px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.unit-input > text {
-  flex: 0 0 auto;
+.related-link input {
+  height: 44px;
   padding: 0 14px;
-  color: var(--dl-muted);
-  font-size: 13px;
-  white-space: nowrap;
-}
-.computed-date {
-  min-height: 50px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--dl-bg-alt);
-  color: var(--dl-text-secondary);
-  display: flex;
-  align-items: center;
-  overflow: hidden;
+  border-radius: 12px;
+  background: var(--dl-white);
   font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.states {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-}
-.states .pill {
-  flex: 0 0 auto;
-  min-width: 82px;
-  min-height: 40px;
+.dashed-btn {
+  width: 100%;
+  height: 44px;
+  border: 1px dashed var(--dl-border);
+  border-radius: 14px;
+  background: var(--dl-white);
+  color: var(--dl-text-secondary);
   font-size: 13px;
 }
-.states.compact .pill {
-  flex: 1 1 0;
-  min-width: 0;
+.note-area {
+  width: 100%;
+  min-height: 84px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--dl-white);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.attachment-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--dl-border);
+  font-size: 13px;
 }
 .save-bar {
   position: fixed;
   z-index: var(--z-sticky);
   left: 50%;
-  right: auto;
+  bottom: 0;
   width: 100%;
   max-width: var(--app-max);
-  bottom: 0;
-  padding: 18px 20px calc(14px + env(safe-area-inset-bottom));
-  border: 0;
-  background: linear-gradient(180deg, rgba(245, 246, 243, 0) 0%, #f5f6f3 34%);
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  background: var(--dl-bg);
+  display: flex;
+  gap: 12px;
   transform: translateX(-50%);
 }
-.submit {
-  width: 100%;
-  min-height: 54px;
-  height: 54px;
-  margin: 0;
-  padding: 0 24px;
-  background: var(--dl-black);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1;
-  text-align: center;
+.left-save {
+  width: 114px;
+  flex: 0 0 114px;
 }
-.save-hint {
-  display: block;
-  margin-top: 8px;
-  color: var(--dl-muted);
-  font-size: 11px;
-  text-align: center;
+.right-save {
+  flex: 1;
 }
 </style>

@@ -1,32 +1,35 @@
-/* DigiLedger Figma Design System Tokens
- * Source: docs/figma-rebuild/DESIGN_CONTRACT.md (Figma 0l4BbT07ZRmYxgNjL89pkz)
+/* DigiLedger 2.x Figma Design System Tokens
+ * Source: Figma 1DI2gMTe0vFGbwzRnScggc (DigiLedger / 移动端 — 12.1 色彩与文字 / 12.2 控件与交互)
  */
 :root {
-  /* Canonical DigiLedger Figma palette */
+  /* Canonical 2.x Palette */
+  --dl-ink: #171915;
   --dl-text: #171915;
-  --dl-text-secondary: #4e534b;
-  --dl-muted: #7a8075;
-  --dl-black: #0f100e;
+  --dl-text-secondary: #62685e;
+  --dl-muted: #8a9085;
+  --dl-black: #171915;
+  --dl-nav-bg: #111310;
   --dl-lime: #b7ff3c;
+  --dl-accent-soft: #e8ffc0;
+  --dl-accent-circle: #d8ff82;
+  --dl-deep-accent: #3d5f0b;
   --dl-white: #ffffff;
   --dl-card: #ffffff;
-  --dl-accent-soft: #e8ffc0;
-  --dl-accent-circle: #d5ff7a;
-  --dl-deep-accent: #3d5f0b;
-  --dl-bg-alt: #eef0eb;
   --dl-bg: #f5f6f3;
-  --dl-border: #e3e6de;
+  --dl-bg-alt: #eef0eb;
+  --dl-border: #eaede7;
   --dl-success: #29c477;
   --dl-warning: #f5a623;
   --dl-danger: #d94b4b;
 
-  /* Radii (12 / 20 / 28 / 999) */
-  --dl-radius-sm: 12px;
-  --dl-radius-md: 20px;
-  --dl-radius-lg: 28px;
+  /* Radii */
+  --dl-radius-sm: 14px;
+  --dl-radius-md: 18px;
+  --dl-radius-lg: 24px;
+  --dl-radius-sheet: 32px;
   --dl-radius-full: 999px;
 
-  /* Compatibility aliases for shared sheets and subpages */
+  /* Compatibility aliases for shared sheets */
   --color-paper: var(--dl-bg);
   --color-paper-2: var(--dl-bg-alt);
   --color-paper-3: #e3e6de;
@@ -35,7 +38,7 @@
   --color-ink-2: var(--dl-text-secondary);
   --color-muted: var(--dl-muted);
   --color-rule: var(--dl-border);
-  --color-rule-strong: #cfd4c8;
+  --color-rule-strong: #d4d8cf;
   --color-accent: var(--dl-lime);
   --color-accent-deep: var(--dl-deep-accent);
   --color-accent-soft: var(--dl-accent-soft);
@@ -48,16 +51,17 @@
   --color-warning: var(--dl-warning);
   --color-danger: var(--dl-danger);
   --color-focus: var(--dl-deep-accent);
-  --color-overlay: rgba(15, 16, 14, 0.48);
-  --color-shadow-contact: rgba(15, 16, 14, 0.04);
-  --color-shadow-ambient: rgba(15, 16, 14, 0.08);
+  --color-overlay: rgba(23, 25, 21, 0.45);
+  --color-shadow-contact: rgba(23, 25, 21, 0.04);
+  --color-shadow-ambient: rgba(23, 25, 21, 0.08);
 
-  /* Typography */
-  --font-display: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-body: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-label: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* Typography: Inter for numerals + Noto Sans SC for Chinese */
+  --font-num: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-body: "Noto Sans SC", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --font-label: "Inter", "Noto Sans SC", sans-serif;
 
-  /* Spacing scale */
+  /* Spacing */
   --space-3xs: 2px;
   --space-2xs: 4px;
   --space-xs: 8px;
@@ -65,45 +69,43 @@
   --space-md: 16px;
   --space-lg: 24px;
   --space-xl: 40px;
-  --space-2xl: 64px;
 
   /* Type scale */
-  --text-xs: 11px;
-  --text-sm: 13px;
-  --text-base: 15px;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
   --text-md: 18px;
   --text-lg: 22px;
-  --text-xl: 28px;
-  --text-display: 34px;
+  --text-xl: 26px;
+  --text-display: 44px;
 
-  /* Radius aliases */
+  /* Radii aliases */
   --radius-input: 16px;
   --radius-card: 20px;
   --radius-card-strong: 28px;
   --radius-pill: 999px;
 
-  /* Motion */
+  /* Motion (12.2: 180ms ease-out, press scale 97%) */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms;
-  --dur-short: 200ms;
-  --dur-long: 320ms;
+  --dur-short: 180ms;
+  --dur-long: 280ms;
 
   /* Surfaces & Elevation */
   --rule-hairline: 1px solid var(--dl-border);
-  --shadow-card: 0 8px 24px rgba(15, 16, 14, 0.055);
-  --shadow-soft: 0 4px 16px rgba(15, 16, 14, 0.04);
-  --shadow-raised: 0 12px 28px rgba(15, 16, 14, 0.14);
+  --shadow-card: 0 4px 18px rgba(23, 25, 21, 0.045);
+  --shadow-soft: 0 2px 10px rgba(23, 25, 21, 0.04);
+  --shadow-raised: 0 10px 28px rgba(23, 25, 21, 0.12);
 
-  /* Layers & Layout */
+  /* Layers & Layout (390px design target, fluid up to 520px on tablet/desktop H5) */
   --z-base: 1;
   --z-raised: 10;
   --z-dropdown: 100;
   --z-sticky: 200;
   --z-modal: 400;
   --z-toast: 500;
-  --z-tooltip: 600;
-  --app-max: 560px;
-  --app-control-max: 528px;
+  --app-max: 480px;
+  --app-control-max: 480px;
 }

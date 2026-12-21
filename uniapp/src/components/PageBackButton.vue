@@ -1,6 +1,7 @@
 <template>
   <view
     class="page-back touch"
+    :class="{ ghost }"
     role="button"
     tabindex="0"
     aria-label="返回上一级"
@@ -15,9 +16,10 @@
 <script setup lang="ts">
 import { returnToPreviousPage } from "@/utils/navigation";
 
-const props = withDefaults(defineProps<{ fallback?: string }>(), {
-  fallback: "/pages/assets/home",
-});
+const props = withDefaults(
+  defineProps<{ fallback?: string; ghost?: boolean }>(),
+  { fallback: "/pages/assets/home", ghost: false },
+);
 
 function goBack() {
   returnToPreviousPage(props.fallback);
@@ -26,27 +28,26 @@ function goBack() {
 
 <style scoped>
 .page-back {
-  width: 36px;
-  min-width: 36px;
-  min-height: 36px;
-  height: 36px;
-  flex: 0 0 36px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: 0 0 44px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 50%;
+  background: var(--dl-white);
+  box-shadow: var(--shadow-soft);
+}
+.page-back.ghost {
   background: transparent;
   box-shadow: none;
-  margin-left: -8px;
 }
-
 .page-back__chevron {
-  width: 10px;
-  height: 10px;
-  margin-left: 4px;
-  border-bottom: 2px solid var(--dl-text);
-  border-left: 2px solid var(--dl-text);
+  width: 9px;
+  height: 9px;
+  margin-left: 3px;
+  border-bottom: 1.8px solid var(--dl-ink);
+  border-left: 1.8px solid var(--dl-ink);
   transform: rotate(45deg);
 }
 </style>
-
-
-

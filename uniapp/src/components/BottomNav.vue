@@ -1,136 +1,150 @@
 <template>
-  <view class="nav-shell" role="navigation" aria-label="主要导航">
-    <view
-      v-for="item in items"
-      :key="item.key"
-      class="nav-item"
-      :class="[item.key, { active: active === item.key }]"
-      role="button"
-      tabindex="0"
-      :aria-current="active === item.key ? 'page' : undefined"
-      @click="go(item.path)"
-      @keyup.enter="go(item.path)"
-      @keyup.space="go(item.path)"
-    >
-      <image
-        class="nav-icon"
-        :src="item.icon"
-        mode="aspectFit"
-        aria-hidden="true"
-      />
-      <text>{{ item.label }}</text>
+  <view class="nav-dock" role="navigation" aria-label="主要导航">
+    <view class="nav-inner">
+      <view
+        v-for="item in items"
+        :key="item.key"
+        class="nav-slot"
+        :class="{ active: active === item.key, center: item.key === 'add' }"
+        role="button"
+        tabindex="0"
+        :aria-label="item.label"
+        :aria-current="active === item.key ? 'page' : undefined"
+        @click="handleTap(item)"
+        @keyup.enter="handleTap(item)"
+        @keyup.space="handleTap(item)"
+      >
+        <view v-if="item.key === 'add'" class="center-btn">
+          <image class="center-icon" :src="item.icon" mode="aspectFit" aria-hidden="true" />
+        </view>
+        <template v-else>
+          <image
+            class="nav-icon"
+            :src="active === item.key ? item.activeIcon : item.icon"
+            mode="aspectFit"
+            aria-hidden="true"
+          />
+          <text class="nav-label">{{ item.label }}</text>
+        </template>
+      </view>
     </view>
   </view>
 </template>
 <script setup lang="ts">
 defineProps<{
-  active: "assets" | "wishlist" | "statistics" | "settings";
+  active: "assets" | "wishlist" | "routes" | "statistics";
 }>();
+
 const items = [
   {
     key: "assets",
     label: "物品",
     path: "/pages/assets/home",
-    icon: "/static/icons/box.svg",
+    icon: "/static/icons/nav-assets.svg",
+    activeIcon: "/static/icons/nav-assets-active.svg",
   },
   {
     key: "wishlist",
-    label: "心愿",
+    label: "心愿单",
     path: "/pages/wishlist/index",
-    icon: "/static/icons/heart.svg",
+    icon: "/static/icons/nav-wishlist.svg",
+    activeIcon: "/static/icons/nav-wishlist-active.svg",
+  },
+  {
+    key: "add",
+    label: "新增记录",
+    path: "/pages/quick-add/index",
+    icon: "/static/icons/nav-add.svg",
+    activeIcon: "/static/icons/nav-add.svg",
+  },
+  {
+    key: "routes",
+    label: "路线",
+    path: "/pages/routes/index",
+    icon: "/static/icons/nav-routes.svg",
+    activeIcon: "/static/icons/nav-routes-active.svg",
   },
   {
     key: "statistics",
     label: "统计",
     path: "/pages/statistics/index",
-    icon: "/static/icons/stats.svg",
+    icon: "/static/icons/nav-stats.svg",
+    activeIcon: "/static/icons/nav-stats-active.svg",
   },
-  {
-    key: "settings",
-    label: "设置",
-    path: "/pages/settings/index",
-    icon: "/static/icons/settings.svg",
-  },
-];
-function go(path: string) {
+] as const;
+
+function handleTap(item: (typeof items)[number]) {
+  if (item.key === "add") {
+    uni.navigateTo({ url: item.path });
+    return;
+  }
   const pages = getCurrentPages();
-  if (pages[pages.length - 1]?.route === path.slice(1)) return;
-  uni.reLaunch({ url: path });
+  if (pages[pages.length - 1]?.route === item.path.slice(1)) return;
+  uni.reLaunch({ url: item.path });
 }
 </script>
 <style scoped>
-.nav-shell {
+.nav-dock {
   position: fixed;
   z-index: var(--z-sticky);
   left: 50%;
-  right: auto;
-  width: calc(100% - 32px);
-  max-width: var(--app-control-max);
-  bottom: calc(16px + env(safe-area-inset-bottom));
-  height: 68px;
-  padding: 6px;
-  box-sizing: border-box;
-  border: 0;
-  border-radius: 999px;
-  background: var(--dl-black);
-  box-shadow: 0 12px 32px rgba(15, 16, 14, 0.18);
+  bottom: 0;
+  width: 100%;
+  max-width: var(--app-max);
+  background: var(--dl-nav-bg);
+  padding-bottom: env(safe-area-inset-bottom);
+  transform: translateX(-50%);
+}
+.nav-inner {
+  height: 70px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  transform: translateX(-50%);
 }
-.nav-item {
+.nav-slot {
   min-width: 0;
   flex: 1;
-  height: 56px;
-  border-radius: 999px;
-  color: rgba(255, 255, 255, 0.9);
+  height: 66px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
+  color: rgba(255, 255, 255, 0.72);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur-short) var(--ease-out);
+}
+.nav-slot:active {
+  transform: scale(0.95);
+}
+.nav-icon {
+  width: 24px;
+  height: 24px;
+}
+.nav-label {
   font-size: 11px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    transform var(--dur-micro) var(--ease-out),
-    background-color var(--dur-short) var(--ease-out),
-    color var(--dur-short) var(--ease-out);
 }
-.nav-item.active {
-  background: var(--dl-lime);
-  color: var(--dl-black);
+.nav-slot.active {
+  color: var(--dl-lime);
+}
+.nav-slot.active .nav-label {
   font-weight: 700;
 }
-.nav-item:active {
-  transform: scale(0.96);
+.center-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--dl-lime);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.nav-item:focus-visible {
-  outline: 2px solid var(--dl-lime);
-  outline-offset: 2px;
-}
-.nav-icon {
-  width: 18px;
-  height: 18px;
-  filter: brightness(0) invert(1);
-  transition: filter var(--dur-short) var(--ease-out);
-}
-.nav-item.active .nav-icon {
-  filter: brightness(0);
-}
-@media (hover: hover) and (pointer: fine) {
-  .nav-item:not(.active):hover {
-    background: rgba(255, 255, 255, 0.1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nav-item:active,
-  .nav-icon {
-    transform: none;
-    transition: none;
-  }
+.center-icon {
+  width: 24px;
+  height: 24px;
 }
 </style>

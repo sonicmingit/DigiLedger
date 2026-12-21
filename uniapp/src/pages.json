@@ -5,6 +5,7 @@
       "path": "pages/assets/home",
       "style": { "navigationStyle": "custom", "enablePullDownRefresh": true }
     },
+    { "path": "pages/quick-add/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/assets/search", "style": { "navigationStyle": "custom" } },
     { "path": "pages/assets/editor", "style": { "navigationStyle": "custom" } },
     { "path": "pages/assets/detail", "style": { "navigationStyle": "custom" } },

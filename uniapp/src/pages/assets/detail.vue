@@ -1,19 +1,194 @@
 <template>
-  <view class="page detail">
-    <view v-if="loading" class="loading">加载物品详情…</view>
-    <view v-else-if="error" class="error">{{ error }}</view>
-    <template v-else-if="asset">
-      <view class="top">
-        <PageBackButton fallback="/pages/assets/home" />
-        <text class="title">物品详情</text>
+  <!-- 03.2 规格与备注 -->
+  <view v-if="asset && subView === 'specs'" class="page specs-page">
+    <view class="top-bar">
+      <view class="icon-circle touch" role="button" tabindex="0" aria-label="返回详情" @click="subView = 'main'">
+        <view class="back-chevron" />
+      </view>
+      <text class="top-title">规格与备注</text>
+      <view class="top-spacer" />
+    </view>
+
+    <view class="kv-list">
+      <view class="kv-row">
+        <text class="kv-label">品牌与分类</text>
+        <text class="kv-value">
+          {{ [asset.brandName || asset.brand?.name, asset.categoryName || asset.categoryPath].filter(Boolean).join(" / ") || "—" }}
+        </text>
+      </view>
+      <view class="kv-row">
+        <text class="kv-label">型号</text>
+        <text class="kv-value">{{ asset.model || "—" }}</text>
+      </view>
+      <view class="kv-row">
+        <text class="kv-label">序列号</text>
+        <text class="kv-value">{{ asset.serialNo || "—" }}</text>
+      </view>
+      <view class="kv-row">
+        <text class="kv-label">规格</text>
+        <text class="kv-value">{{ asset.specifications || "—" }}</text>
+      </view>
+      <view class="kv-row">
+        <text class="kv-label">保修到期</text>
+        <text class="kv-value">{{ formatDotDate(asset.warrantyExpireDate || primaryPurchase?.warrantyExpireDate) }}</text>
+      </view>
+      <view class="kv-row">
+        <text class="kv-label">购买平台</text>
+        <text class="kv-value">{{ primaryPurchase?.platformName || primaryPurchase?.seller || "—" }}</text>
+      </view>
+      <view v-if="manualUseDuration" class="kv-row">
+        <text class="kv-label">手动使用时间</text>
+        <text class="kv-value">{{ manualUseDuration }}</text>
+      </view>
+      <view class="kv-row">
+        <text class="kv-label">标签</text>
+        <text class="kv-value">{{ asset.tags?.length ? asset.tags.map((t) => t.name).join(" · ") : "—" }}</text>
+      </view>
+      <view
+        v-for="link in relatedLinks"
+        :key="`${link.url}-${link.description || ''}`"
+        class="kv-row touch"
+        @click="copyLink(link.url)"
+      >
+        <text class="kv-label">相关链接</text>
+        <text class="kv-value">{{ link.description || "商品链接" }} ↗</text>
+      </view>
+      <view class="kv-row note-row">
+        <text class="kv-label">备注</text>
+        <text class="kv-value note-val">{{ asset.notes || "暂无备注" }}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 05.1 收支记录 -->
+  <view v-else-if="asset && subView === 'records'" class="page-flush records-page">
+    <view class="records-hero">
+      <view class="top-bar">
+        <view class="icon-circle touch" role="button" tabindex="0" aria-label="返回详情" @click="subView = 'main'">
+          <view class="back-chevron" />
+        </view>
+        <text class="top-title">收支记录</text>
+        <text
+          class="top-action touch"
+          :class="{ disabled: !canStartSale }"
+          role="button"
+          tabindex="0"
+          @click="canStartSale && openSale()"
+          >出售</text
+        >
+      </view>
+
+      <view class="records-summary">
+        <view class="records-copy">
+          <text class="records-label">累计投入</text>
+          <text class="records-total">{{ money(asset.totalInvest ?? asset.totalCost) }}</text>
+          <text class="records-breakdown">
+            主购 {{ money(primaryTotal) }}
+            <template v-if="extraTotal > 0"> + 配件/服务 {{ money(extraTotal) }}</template>
+          </text>
+        </view>
+        <view class="records-thumb">
+          <MediaImage v-if="assetImages[0]" :src="assetImages[0]" mode="aspectFill" />
+          <text v-else>{{ heroInitials }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="sheet-surface records-sheet">
+      <text class="section-heading">购买记录（{{ purchaseRecords.length }}）</text>
+      <view v-if="purchaseRecords.length" class="timeline">
         <view
-          class="more touch"
+          v-for="record in purchaseRecords"
+          :key="record.id || `${record.type}-${record.purchaseDate}`"
+          class="tl-item"
+        >
+          <view class="tl-rail">
+            <view class="tl-dot" />
+            <view class="tl-line" />
+          </view>
+          <view class="tl-body">
+            <view class="tl-head">
+              <text class="tl-name">{{
+                record.type === "PRIMARY" ? asset.name : record.name || "未命名记录"
+              }}</text>
+              <text class="tl-amount">{{ money(record.price) }}</text>
+            </view>
+            <text class="tl-meta">
+              {{ formatShortDate(record.purchaseDate) }} · {{ purchaseTypeLabel(record.type) }}
+              <template v-if="record.platformName || record.seller">
+                · {{ record.platformName || record.seller }}
+              </template>
+            </text>
+            <view class="tl-actions">
+              <text @click="recordSheets?.editPurchase(record)">编辑</text>
+              <text v-if="record.productLink" @click="copyLink(record.productLink)">复制链接</text>
+              <text v-if="record.attachments?.length" @click="previewAttachments(record.attachments)">
+                附件 {{ record.attachments.length }}
+              </text>
+            </view>
+            <text v-if="record.notes" class="tl-note">{{ record.notes }}</text>
+          </view>
+        </view>
+      </view>
+      <view v-else class="empty-inline">暂无购买记录</view>
+
+      <text class="section-heading sale-heading">出售记录（{{ saleRecords.length }}）</text>
+      <view v-if="saleRecords.length" class="timeline">
+        <view v-for="record in saleRecords" :key="record.id" class="tl-item">
+          <view class="tl-rail">
+            <view class="tl-dot sale" />
+            <view class="tl-line" />
+          </view>
+          <view class="tl-body">
+            <view class="tl-head">
+              <text class="tl-name">{{ record.saleScope === "ASSET" ? "出售主商品" : "出售配件" }}</text>
+              <text class="tl-amount sale-amount">+{{ money(record.netIncome ?? record.salePrice) }}</text>
+            </view>
+            <text class="tl-meta">
+              {{ formatShortDate(record.saleDate) }} · 售价 {{ money(record.salePrice) }} · 费用 {{ money(totalSaleFee(record)) }}
+            </text>
+            <view class="tl-actions">
+              <text @click="recordSheets?.editSale(record)">编辑</text>
+              <text v-if="record.attachments?.length" @click="previewAttachments(record.attachments)">
+                附件 {{ record.attachments.length }}
+              </text>
+            </view>
+            <text v-if="record.notes" class="tl-note">{{ record.notes }}</text>
+          </view>
+        </view>
+      </view>
+      <view v-else class="empty-inline">暂无出售记录</view>
+    </view>
+
+    <view class="bottom-bar white-bg">
+      <button class="primary ghost left-btn" @click="openPurchase">记服务</button>
+      <button class="primary right-btn" @click="openPurchase">添加配件</button>
+    </view>
+
+    <AssetRecordSheets
+      ref="recordSheets"
+      :asset-id="asset.id"
+      :asset-status="asset.status"
+      :purchases="purchaseRecords"
+      :sales="saleRecords"
+      @saved="load"
+    />
+  </view>
+
+  <!-- 03.1 物品详情主视图 -->
+  <view v-else class="page detail-page">
+    <view v-if="loading" class="loading">加载物品详情…</view>
+    <view v-else-if="error" class="error touch" @click="load">{{ error }}，点击重试</view>
+    <template v-else-if="asset">
+      <view class="top-bar">
+        <PageBackButton fallback="/pages/assets/home" ghost />
+        <text class="top-title">物品详情</text>
+        <view
+          class="more-btn touch"
           role="button"
           tabindex="0"
           aria-label="更多操作"
           @click="openMenu"
-          @keyup.enter="openMenu"
-          @keyup.space="openMenu"
         >
           <view class="more-dots" aria-hidden="true">
             <view /><view /><view />
@@ -21,27 +196,24 @@
         </view>
       </view>
 
-      <view class="hero">
-        <MediaImage
-          v-if="assetImages[activeImage]"
-          :src="assetImages[activeImage]"
-          mode="aspectFill"
-          role="button"
-          aria-label="查看物品大图"
-          @click="previewAssetImages"
-        />
-        <view v-else class="hero-monogram">{{ heroInitials }}</view>
-        <view class="status">{{ asset.status }}</view>
+      <view class="dial-stage">
+        <HoldingDial :size="248" tone="light">
+          <view class="hero-media" role="button" tabindex="0" aria-label="查看物品大图" @click="previewAssetImages">
+            <MediaImage v-if="assetImages[activeImage]" :src="assetImages[activeImage]" mode="aspectFill" />
+            <view v-else class="hero-monogram">{{ heroInitials }}</view>
+          </view>
+        </HoldingDial>
+        <text v-if="assetImages.length > 0" class="photo-index">
+          {{ activeImage + 1 }} / {{ assetImages.length }}
+        </text>
       </view>
 
-      <scroll-view v-if="assetImages.length > 1" scroll-x class="gallery-thumbnails">
-        <view class="gallery-thumbnails-row">
+      <scroll-view v-if="assetImages.length > 1" scroll-x class="thumb-strip">
+        <view class="thumb-row">
           <view
             v-for="(url, index) in assetImages"
             :key="url"
-            role="button"
-            :aria-label="index === 0 ? '查看封面' : `查看第 ${index + 1} 张图片`"
-            :aria-pressed="activeImage === index"
+            class="thumb-chip"
             :class="{ selected: activeImage === index }"
             @click="activeImage = index"
           >
@@ -51,207 +223,63 @@
       </scroll-view>
 
       <view class="headline">
-        <view>
-          <text class="name">{{ asset.name }}</text>
-          <text class="meta">
-            {{ asset.categoryName || asset.categoryPath || "未分类" }}
-            <template v-if="asset.model"> · {{ asset.model }}</template>
-          </text>
+        <text class="item-name">{{ asset.name }}</text>
+        <view class="status-badge touch" role="button" tabindex="0" @click="changeStatus">
+          <text>{{ asset.status || "使用中" }}</text>
         </view>
-        <text class="price">{{ money(asset.totalInvest ?? asset.totalCost) }}</text>
+      </view>
+      <text class="item-sub">{{ headerSubtitle }}</text>
+
+      <view class="metrics-strip">
+        <view class="metric-col">
+          <text class="metric-label">总投入</text>
+          <text class="metric-val">{{ money(asset.totalInvest ?? asset.totalCost) }}</text>
+        </view>
+        <view class="metric-col">
+          <text class="metric-label">日均成本</text>
+          <text class="metric-val">{{ dailyCostShort }}</text>
+        </view>
+        <view class="metric-col">
+          <text class="metric-label">已用天数</text>
+          <text class="metric-val">{{ asset.useDays || 0 }}</text>
+        </view>
       </view>
 
-      <view v-if="asset.tags?.length" class="tags">
-        <text
-          v-for="tag in asset.tags"
-          :key="tag.id"
-          :style="{ background: tag.color || 'var(--dl-accent-soft)' }"
-          >{{ tag.name }}</text
+      <view class="nav-rows">
+        <view class="kv-row touch" role="button" tabindex="0" @click="subView = 'specs'">
+          <text class="kv-label">规格与备注</text>
+          <view class="row-right">
+            <text class="kv-value">序列号、链接和标签</text>
+            <view class="chevron-right" />
+          </view>
+        </view>
+
+        <view
+          v-if="asset.predecessorAsset || asset.upgradeContext?.ambiguous"
+          class="kv-row touch"
+          role="button"
+          tabindex="0"
+          @click="openPredecessor"
         >
-      </view>
+          <text class="kv-label">升级前代</text>
+          <view class="row-right">
+            <text class="kv-value">{{ asset.predecessorAsset?.name || "前代关系不唯一" }}</text>
+            <view v-if="asset.predecessorAsset" class="chevron-right" />
+          </view>
+        </view>
 
-      <view class="card info primary-info">
-        <view>
-          <text>购买日期</text>
-          <text>{{ asset.purchaseDate || primaryPurchase?.purchaseDate || "—" }}</text>
-        </view>
-        <view>
-          <text>保修到期</text>
-          <text>{{ asset.warrantyExpireDate || primaryPurchase?.warrantyExpireDate || "—" }}</text>
-        </view>
-        <view>
-          <text>使用成本</text>
-          <text>{{ dailyCostLabel }}</text>
+        <view v-if="asset.lastNetIncome" class="kv-row">
+          <text class="kv-label">最近出售净收入</text>
+          <text class="kv-value">{{ money(asset.lastNetIncome) }}</text>
         </view>
       </view>
 
-      <view class="card note">
-        <text class="label">备注</text>
-        <text class="note-body">{{ asset.notes || "暂无备注" }}</text>
-      </view>
-
-      <view class="actions">
-        <button class="primary action-button" @click="edit">编辑物品</button>
-        <button class="primary lime action-button" @click="changeStatus">
-          变更状态
+      <view class="bottom-bar white-bg">
+        <button class="primary ghost left-btn" @click="edit">编辑</button>
+        <button class="primary right-btn" @click="subView = 'records'">
+          收支记录 · {{ totalRecordCount }} 笔
         </button>
       </view>
-
-      <text class="section-title">成本概览</text>
-      <view class="metrics">
-        <view class="card">
-          <text>总投入</text>
-          <text>{{ money(asset.totalInvest ?? asset.totalCost) }}</text>
-        </view>
-        <view class="card">
-          <text>日均成本</text>
-          <text>{{ dailyCostLabel }}</text>
-        </view>
-        <view class="card">
-          <text>使用天数</text>
-          <text>{{ asset.useDays || 0 }} 天</text>
-        </view>
-        <view class="card">
-          <text>最近净收入</text>
-          <text>{{ money(asset.lastNetIncome) }}</text>
-        </view>
-      </view>
-
-      <view v-if="asset.predecessorAsset || asset.upgradeContext?.ambiguous" class="card previous-asset">
-        <text class="previous-label">上代产品</text>
-        <navigator
-          v-if="asset.predecessorAsset"
-          class="previous-link"
-          :url="`/pages/assets/detail?id=${asset.predecessorAsset.id}`"
-        >
-          {{ asset.predecessorAsset.name }} ›
-        </navigator>
-        <text v-else class="previous-muted">升级路线中的前代关系不唯一</text>
-      </view>
-
-      <text class="section-title">基础资料</text>
-      <view class="card info">
-        <view>
-          <text>品牌</text>
-          <text>{{ asset.brandName || asset.brand?.name || "—" }}</text>
-        </view>
-        <view>
-          <text>型号</text>
-          <text>{{ asset.model || "—" }}</text>
-        </view>
-        <view>
-          <text>序列号</text>
-          <text>{{ asset.serialNo || "—" }}</text>
-        </view>
-        <view>
-          <text>配置规格</text>
-          <text>{{ asset.specifications || "—" }}</text>
-        </view>
-        <view>
-          <text>购买平台</text>
-          <text>{{ primaryPurchase?.platformName || primaryPurchase?.seller || "—" }}</text>
-        </view>
-        <view>
-          <text>手动使用时间</text>
-          <text>{{ manualUseDuration || "—" }}</text>
-        </view>
-      </view>
-
-      <view v-if="relatedLinks.length" class="link-list card">
-        <text class="label">相关链接</text>
-        <view
-          v-for="link in relatedLinks"
-          :key="`${link.url}-${link.description || ''}`"
-          class="link-row touch"
-          @click="copyLink(link.url)"
-        >
-          <text>{{ link.description || "链接" }}</text>
-          <text>复制</text>
-        </view>
-      </view>
-
-      <view class="records-heading">
-        <view class="records-heading-copy">
-          <text class="section-title">购买记录</text>
-          <text>{{ purchaseRecords.length }} 条</text>
-        </view>
-        <button class="record-add touch" @click="openPurchase">＋ 添加</button>
-      </view>
-      <view v-if="purchaseRecords.length" class="record-list">
-        <view
-          v-for="record in purchaseRecords"
-          :key="record.id || `${record.type}-${record.purchaseDate}`"
-          class="record card"
-        >
-          <view class="record-title">
-            <text>{{ purchaseTypeLabel(record.type) }}</text>
-            <text>{{ money(record.price) }}</text>
-          </view>
-          <text class="record-name">{{
-            record.type === "PRIMARY" ? asset.name : record.name || "未命名记录"
-          }}</text>
-          <view class="record-grid">
-            <text>{{ record.purchaseDate || "—" }}</text>
-            <text>{{ record.platformName || record.seller || "—" }}</text>
-            <text>数量 {{ record.quantity || 1 }}</text>
-            <text>运费 {{ money(record.shippingCost) }}</text>
-          </view>
-          <view class="record-actions">
-            <text class="touch" @click="recordSheets?.editPurchase(record)">编辑记录</text>
-            <text v-if="record.productLink" @click="copyLink(record.productLink)">复制商品链接</text>
-            <text v-if="record.attachments?.length" @click="previewAttachments(record.attachments)">
-              查看附件 {{ record.attachments.length }}
-            </text>
-          </view>
-          <text v-if="record.notes" class="record-note">{{ record.notes }}</text>
-        </view>
-      </view>
-      <view v-else class="empty-inline card">暂无购买记录</view>
-
-      <view class="records-heading">
-        <view class="records-heading-copy">
-          <text class="section-title">出售记录</text>
-          <text>{{ saleRecords.length }} 条</text>
-        </view>
-        <button
-          class="record-add touch"
-          :disabled="!canStartSale"
-          @click="openSale"
-        >
-          出售向导
-        </button>
-      </view>
-      <view v-if="saleRecords.length" class="record-list">
-        <view v-for="record in saleRecords" :key="record.id" class="record card">
-          <view class="record-title sale-title">
-            <text>{{ record.saleScope === "ASSET" ? "主商品" : "配件" }}</text>
-            <text>{{ money(record.netIncome ?? record.salePrice) }}</text>
-          </view>
-          <text class="record-name">{{ record.saleDate || "—" }}</text>
-          <view class="record-grid">
-            <text>售价 {{ money(record.salePrice) }}</text>
-            <text>{{ record.platformName || record.buyer || "—" }}</text>
-            <text>费用 {{ money(totalSaleFee(record)) }}</text>
-            <text>使用 {{ record.useDays || 0 }} 天</text>
-          </view>
-          <view class="cost-line">
-            <text>日均 {{ money(record.dailyUsageCost) }}</text>
-            <text>月均 {{ money(record.monthlyUsageCost) }}</text>
-          </view>
-          <view class="record-actions">
-            <text class="touch" @click="recordSheets?.editSale(record)">编辑记录</text>
-          </view>
-          <text
-            v-if="record.attachments?.length"
-            class="attachment-link"
-            @click="previewAttachments(record.attachments)"
-          >
-            查看附件 {{ record.attachments.length }}
-          </text>
-          <text v-if="record.notes" class="record-note">{{ record.notes }}</text>
-        </view>
-      </view>
-      <view v-else class="empty-inline card">暂无出售记录</view>
 
       <AssetRecordSheets
         ref="recordSheets"
@@ -268,6 +296,7 @@
 import { computed, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import PageBackButton from "@/components/PageBackButton.vue";
+import HoldingDial from "@/components/HoldingDial.vue";
 import AssetRecordSheets from "@/components/AssetRecordSheets.vue";
 import MediaImage from "@/components/MediaImage.vue";
 import {
@@ -281,6 +310,8 @@ import { categoryPathLabel } from "@/utils/dictionaries";
 
 const id = ref(0),
   asset = ref<Asset>(),
+  subView = ref<"main" | "specs" | "records">("main"),
+  pendingOpen = ref<"" | "records" | "sale">(""),
   loading = ref(true),
   error = ref(""),
   recordSheets = ref<{
@@ -290,34 +321,49 @@ const id = ref(0),
     editSale: (record: SaleRecord) => void;
   }>();
 const activeImage = ref(0);
+
 const assetImages = computed(() => {
-  const urls = asset.value?.imageUrls?.length ? asset.value.imageUrls : [asset.value?.coverImageUrl || ""];
+  const urls = asset.value?.imageUrls?.length
+    ? asset.value.imageUrls
+    : [asset.value?.coverImageUrl || ""];
   return urls.filter(Boolean).map(resolveMediaUrl);
 });
-function previewAssetImages() {
-  if (assetImages.value.length) uni.previewImage({ urls: assetImages.value, current: activeImage.value });
-}
+
 const heroInitials = computed(() => {
   const last = asset.value?.name.trim().split(/\s+/).pop() || "";
   const latin = last.replace(/[^A-Za-z]/g, "");
   return (latin || asset.value?.name || "--").slice(0, 2).toUpperCase();
 });
+
 const primaryPurchase = computed(() =>
     asset.value?.purchases?.find((record) => record.type === "PRIMARY"),
   ),
   purchaseRecords = computed(() =>
     [...(asset.value?.purchases || [])].sort(
       (a, b) =>
-        new Date(a.purchaseDate || 0).getTime() -
-        new Date(b.purchaseDate || 0).getTime(),
+        new Date(b.purchaseDate || 0).getTime() -
+        new Date(a.purchaseDate || 0).getTime(),
     ),
   ),
   saleRecords = computed(() =>
     [...(asset.value?.sales || [])].sort(
       (a, b) =>
-        new Date(a.saleDate || 0).getTime() -
-        new Date(b.saleDate || 0).getTime(),
+        new Date(b.saleDate || 0).getTime() -
+        new Date(a.saleDate || 0).getTime(),
     ),
+  ),
+  totalRecordCount = computed(
+    () => purchaseRecords.value.length + saleRecords.value.length,
+  ),
+  primaryTotal = computed(() =>
+    purchaseRecords.value
+      .filter((r) => r.type === "PRIMARY")
+      .reduce((sum, r) => sum + Number(r.price || 0) + Number(r.shippingCost || 0), 0),
+  ),
+  extraTotal = computed(() =>
+    purchaseRecords.value
+      .filter((r) => r.type !== "PRIMARY")
+      .reduce((sum, r) => sum + Number(r.price || 0) + Number(r.shippingCost || 0), 0),
   ),
   relatedLinks = computed(() => [
     ...(primaryPurchase.value?.productLink
@@ -332,12 +378,23 @@ const primaryPurchase = computed(() =>
       months = total % 12;
     return `${years ? `${years} 年` : ""}${months ? `${months} 个月` : ""}`;
   }),
-  dailyCostLabel = computed(() => {
+  dailyCostShort = computed(() => {
     const val = Number(asset.value?.avgCostPerDay ?? asset.value?.dailyCost ?? 0);
-    return `¥ ${val.toLocaleString("zh-CN", {
-      minimumFractionDigits: val % 1 ? 2 : 0,
+    return `¥${val.toLocaleString("zh-CN", {
+      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    })} / 天`;
+    })}`;
+  }),
+  headerSubtitle = computed(() => {
+    if (!asset.value) return "";
+    const date = asset.value.purchaseDate || primaryPurchase.value?.purchaseDate;
+    return [
+      asset.value.brandName || asset.value.brand?.name,
+      asset.value.model || asset.value.categoryName,
+      date ? `${formatDotDate(date)} 购入` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }),
   canStartSale = computed(() => {
     if (!asset.value) return false;
@@ -355,35 +412,18 @@ const primaryPurchase = computed(() =>
     );
   });
 
-const money = (n?: number) => `¥ ${Number(n || 0).toLocaleString("zh-CN")}`;
-const back = () => uni.navigateBack(),
-  edit = () => uni.navigateTo({ url: `/pages/assets/editor?id=${id.value}` });
-
-async function load() {
-  try {
-    const [detail, categories] = await Promise.all([
-      api.asset(id.value),
-      api.categories().catch(() => []),
-    ]);
-    activeImage.value = 0;
-    asset.value = {
-      ...detail,
-      categoryName:
-        categoryPathLabel(categories, detail.categoryId) ||
-        detail.categoryName,
-    };
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    loading.value = false;
-  }
-}
+const money = (n?: number) => `¥${Number(n || 0).toLocaleString("zh-CN")}`;
+const formatDotDate = (d?: string) => (d ? d.slice(0, 10).replace(/-/g, ".") : "—");
+const formatShortDate = (d?: string) => (d ? d.slice(5, 10).replace(/-/g, ".") : "—");
 const purchaseTypeLabel = (type: PurchaseRecord["type"]) =>
-    type === "PRIMARY" ? "主商品" : type === "ACCESSORY" ? "配件" : "服务",
-  totalSaleFee = (record: SaleRecord) =>
-    Number(record.fee || 0) +
-    Number(record.shippingCost || 0) +
-    Number(record.otherCost || 0);
+  type === "PRIMARY" ? "主购" : type === "ACCESSORY" ? "配件" : "服务";
+const totalSaleFee = (record: SaleRecord) =>
+  Number(record.fee || 0) + Number(record.shippingCost || 0) + Number(record.otherCost || 0);
+
+function previewAssetImages() {
+  if (assetImages.value.length)
+    uni.previewImage({ urls: assetImages.value, current: activeImage.value });
+}
 function copyLink(url: string) {
   uni.setClipboardData({ data: url });
 }
@@ -391,8 +431,9 @@ function previewAttachments(attachments: string[]) {
   const resolved = resolveMediaUrls(attachments);
   if (!resolved.length) return;
   uni.showActionSheet({
-    itemList: resolved.map((url, index) =>
-      `${index + 1}. ${/\.(png|jpe?g|gif|webp)(\?|$)/i.test(url) ? "查看图片" : "复制文件地址"}`,
+    itemList: resolved.map(
+      (url, index) =>
+        `${index + 1}. ${/\.(png|jpe?g|gif|webp)(\?|$)/i.test(url) ? "查看图片" : "复制文件地址"}`,
     ),
     success: (result) => {
       const url = resolved[result.tapIndex];
@@ -404,18 +445,18 @@ function previewAttachments(attachments: string[]) {
     },
   });
 }
+function openPredecessor() {
+  if (asset.value?.predecessorAsset) {
+    uni.navigateTo({ url: `/pages/assets/detail?id=${asset.value.predecessorAsset.id}` });
+  }
+}
 function changeStatus() {
+  const list = ["使用中", "已闲置", "待出售", "已出售", "已丢弃"];
   uni.showActionSheet({
-    itemList: ["使用中", "已闲置", "待出售", "已出售", "已丢弃"],
+    itemList: list,
     success: async (r) => {
       if (!asset.value) return;
-      const nextStatus = [
-        "使用中",
-        "已闲置",
-        "待出售",
-        "已出售",
-        "已丢弃",
-      ][r.tapIndex];
+      const nextStatus = list[r.tapIndex];
       await api.updateAssetStatus(id.value, nextStatus);
       asset.value.status = nextStatus;
     },
@@ -423,24 +464,25 @@ function changeStatus() {
 }
 function openMenu() {
   uni.showActionSheet({
-    itemList: ["出售向导", "删除物品"],
+    itemList: ["变更状态", "编辑物品", "出售向导", "删除物品"],
     success: (r) => {
-      if (r.tapIndex === 0) return openSale();
-      if (r.tapIndex === 1) remove();
+      if (r.tapIndex === 0) return changeStatus();
+      if (r.tapIndex === 1) return edit();
+      if (r.tapIndex === 2) return openSale();
+      if (r.tapIndex === 3) return remove();
     },
   });
 }
-function openPurchase() {
-  recordSheets.value?.openPurchase();
-}
-function openSale() {
-  recordSheets.value?.openSale();
-}
+const back = () => uni.navigateBack(),
+  edit = () => uni.navigateTo({ url: `/pages/assets/editor?id=${id.value}` }),
+  openPurchase = () => recordSheets.value?.openPurchase(),
+  openSale = () => recordSheets.value?.openSale();
+
 function remove() {
   uni.showModal({
     title: "删除物品",
     content: "删除后无法恢复，确认继续？",
-    confirmColor: "#d33",
+    confirmColor: "#d94b4b",
     success: async (r) => {
       if (r.confirm) {
         await api.deleteAsset(id.value);
@@ -449,8 +491,37 @@ function remove() {
     },
   });
 }
+
+async function load() {
+  try {
+    const [detailData, categories] = await Promise.all([
+      api.asset(id.value),
+      api.categories().catch(() => []),
+    ]);
+    activeImage.value = 0;
+    asset.value = {
+      ...detailData,
+      categoryName:
+        categoryPathLabel(categories, detailData.categoryId) ||
+        detailData.categoryName,
+    };
+    if (pendingOpen.value === "records") {
+      subView.value = "records";
+      pendingOpen.value = "";
+    } else if (pendingOpen.value === "sale") {
+      pendingOpen.value = "";
+      setTimeout(() => recordSheets.value?.openSale(), 120);
+    }
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    loading.value = false;
+  }
+}
+
 onLoad((q) => {
   id.value = Number(q?.id);
+  if (q?.open === "records" || q?.open === "sale") pendingOpen.value = q.open;
   load();
 });
 onShow(() => {
@@ -458,31 +529,49 @@ onShow(() => {
 });
 </script>
 <style scoped>
-.detail {
+.detail-page {
+  background: var(--dl-white);
+  padding-bottom: calc(108px + env(safe-area-inset-bottom));
+}
+.specs-page {
   background: var(--dl-bg);
   padding-bottom: calc(40px + env(safe-area-inset-bottom));
 }
-.top {
-  height: 44px;
+.top-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
   margin-bottom: 12px;
 }
-.title {
-  min-width: 0;
-  color: var(--dl-text);
-  font-family: var(--font-display);
-  font-size: 24px;
+.top-title {
+  color: var(--dl-ink);
+  font-size: 17px;
   font-weight: 700;
 }
-.more {
-  margin-left: auto;
-  width: 38px;
-  min-width: 38px;
-  min-height: 38px;
-  height: 38px;
-  border-radius: 999px;
+.top-spacer {
+  width: 44px;
+}
+.top-action {
+  min-width: 44px;
+  color: var(--dl-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.top-action.disabled {
+  opacity: 0.4;
+}
+.back-chevron {
+  width: 9px;
+  height: 9px;
+  margin-left: 3px;
+  border-bottom: 1.8px solid var(--dl-ink);
+  border-left: 1.8px solid var(--dl-ink);
+  transform: rotate(45deg);
+}
+.more-btn {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
 }
 .more-dots {
   display: flex;
@@ -493,347 +582,325 @@ onShow(() => {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: var(--dl-text);
+  background: var(--dl-ink);
 }
-.hero {
-  height: 248px;
+.dial-stage {
   position: relative;
-  border-radius: 28px;
-  background: var(--dl-accent-soft);
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 6px 0 10px;
+}
+.hero-media {
+  width: 176px;
+  height: 176px;
+  border-radius: 50%;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .hero-monogram {
-  width: 184px;
-  height: 184px;
+  width: 164px;
+  height: 164px;
   border-radius: 50%;
-  background: var(--dl-accent-circle);
-  color: var(--dl-text);
+  background: var(--dl-accent-soft);
+  color: var(--dl-ink);
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-display);
-  font-size: 56px;
+  font-size: 48px;
   font-weight: 700;
 }
-.gallery-thumbnails {
-  margin-top: 10px;
-  width: 100%;
+.photo-index {
+  position: absolute;
+  right: 8px;
+  bottom: 22px;
+  color: var(--dl-ink);
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 700;
 }
-.gallery-thumbnails-row {
+.thumb-strip {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.thumb-row {
   display: flex;
+  justify-content: center;
   gap: 8px;
   padding: 2px;
 }
-.gallery-thumbnails-row > view {
-  flex: 0 0 52px;
-  height: 48px;
-  padding: 2px;
-  border: 1px solid var(--dl-border);
-  border-radius: 10px;
-  background: var(--dl-card);
+.thumb-chip {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
   overflow: hidden;
+  border: 2px solid transparent;
+  background: var(--dl-bg);
 }
-.gallery-thumbnails-row .selected {
+.thumb-chip.selected {
   border-color: var(--dl-lime);
-  border-width: 2px;
-}
-.status {
-  position: absolute;
-  right: 16px;
-  top: 16px;
-  min-width: 78px;
-  height: 36px;
-  padding: 0 18px;
-  border-radius: 999px;
-  background: var(--dl-black);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 .headline {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 22px 0 18px;
-}
-.headline > view {
-  min-width: 0;
-  flex: 1;
-}
-.name,
-.meta {
-  display: block;
-}
-.name {
-  color: var(--dl-text);
-  font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-.meta {
-  font-size: 13px;
-  color: var(--dl-muted);
-  margin-top: 6px;
-}
-.price {
-  flex: 0 0 auto;
-  color: var(--dl-text);
-  font-family: var(--font-label);
-  font-size: 18px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: -6px 0 14px;
-}
-.tags text {
-  min-height: 28px;
-  padding: 0 12px;
-  border-radius: 999px;
-  color: var(--dl-text);
+  margin-top: 10px;
   display: flex;
   align-items: center;
-  font-size: 11px;
-  font-weight: 600;
-}
-.info {
-  padding: 16px 22px;
-}
-.info view {
-  display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
+}
+.item-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--dl-ink);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.status-badge {
+  flex: 0 0 auto;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--dl-lime);
+  color: var(--dl-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.item-sub {
+  display: block;
+  margin-top: 6px;
+  color: var(--dl-text-secondary);
   font-size: 14px;
 }
-.info view text:first-child {
-  color: var(--dl-muted);
-  flex: 0 0 auto;
+.metrics-strip {
+  margin: 26px 0 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
-.info view text:last-child {
-  color: var(--dl-text);
-  font-weight: 500;
-  text-align: right;
+.metric-col {
+  min-width: 0;
+}
+.metric-label,
+.metric-val {
+  display: block;
+}
+.metric-label {
+  color: var(--dl-muted);
+  font-size: 12px;
+}
+.metric-val {
+  margin-top: 6px;
+  color: var(--dl-ink);
+  font-family: var(--font-num);
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-rows {
+  margin-top: 6px;
+}
+.row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.kv-list {
+  margin-top: 4px;
+}
+.note-row {
+  align-items: flex-start;
+  padding: 16px 0;
+}
+.note-val {
+  white-space: normal;
+  line-height: 1.5;
+}
+.bottom-bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  left: 50%;
+  bottom: 0;
+  width: 100%;
+  max-width: var(--app-max);
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 12px;
+  transform: translateX(-50%);
+}
+.bottom-bar.white-bg {
+  background: var(--dl-white);
+}
+.left-btn {
+  width: 114px;
+  flex: 0 0 114px;
+}
+.right-btn {
+  flex: 1;
+}
+
+/* 05.1 收支记录 */
+.records-page {
+  background: var(--dl-accent-soft);
+}
+.records-hero {
+  background: var(--dl-accent-soft);
+  padding: calc(max(var(--status-bar-height, 0px), 12px) + 12px) 20px 32px;
+}
+.records-summary {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.records-copy {
+  flex: 1;
+  min-width: 0;
+}
+.records-label,
+.records-total,
+.records-breakdown {
+  display: block;
+}
+.records-label {
+  color: var(--dl-ink);
+  font-size: 13px;
+  opacity: 0.78;
+}
+.records-total {
+  margin-top: 6px;
+  color: var(--dl-ink);
+  font-family: var(--font-num);
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
-.note {
-  margin-top: 14px;
-  padding: 18px 22px;
-  font-size: 14px;
-  line-height: 1.55;
-}
-.label {
-  display: block;
-  color: var(--dl-muted);
+.records-breakdown {
+  margin-top: 10px;
+  color: var(--dl-ink);
   font-size: 13px;
-  margin-bottom: 6px;
 }
-.note-body {
-  color: var(--dl-text);
-}
-.actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-top: 18px;
-}
-.action-button {
-  width: 100%;
-  min-height: 52px;
-  height: 52px;
-  margin: 0;
-  padding: 0 18px;
+.records-thumb {
+  width: 96px;
+  height: 96px;
+  flex: 0 0 96px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.55);
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1;
-  text-align: center;
-}
-.section-title {
-  display: block;
-  margin: 26px 0 12px;
-  color: var(--dl-text);
-  font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 26px;
   font-weight: 700;
 }
-.metrics {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+.records-sheet {
+  margin-top: -12px;
+  padding-bottom: calc(108px + env(safe-area-inset-bottom));
 }
-.metrics .card {
-  padding: 16px 18px;
-  border-radius: 22px;
-}
-.metrics text {
+.section-heading {
   display: block;
-}
-.metrics text:first-child {
-  color: var(--dl-muted);
-  font-size: 12px;
-}
-.metrics text:last-child {
-  margin-top: 6px;
-  color: var(--dl-text);
-  font-size: 16px;
+  margin-bottom: 14px;
+  color: var(--dl-ink);
+  font-size: 17px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
-.previous-asset {
+.sale-heading {
+  margin-top: 24px;
+}
+.timeline {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  margin-top: 14px;
-  font-size: 13px;
+  flex-direction: column;
 }
-.previous-label {
-  color: var(--dl-muted);
-}
-.previous-link {
-  color: var(--dl-text);
-  font-weight: 600;
-}
-.previous-muted {
-  color: var(--dl-text-secondary);
-}
-.link-list {
-  margin-top: 14px;
-  padding: 16px 22px;
-}
-.link-row {
-  min-height: 44px;
-  justify-content: space-between;
-  border-top: 1px solid var(--dl-bg);
-  font-size: 13px;
-}
-.link-row text:last-child {
-  color: var(--dl-deep-accent);
-  font-weight: 600;
-}
-.records-heading {
+.tl-item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 24px 0 12px;
+  gap: 14px;
 }
-.records-heading-copy {
+.tl-rail {
+  width: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 6px;
+}
+.tl-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dl-ink);
+  flex: 0 0 10px;
+}
+.tl-dot.sale {
+  background: var(--dl-success);
+}
+.tl-line {
+  width: 1.5px;
+  flex: 1;
+  min-height: 28px;
+  background: var(--dl-border);
+  margin: 4px 0;
+}
+.tl-item:last-child .tl-line {
+  display: none;
+}
+.tl-body {
+  flex: 1;
   min-width: 0;
+  padding-bottom: 20px;
+}
+.tl-head {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
 }
-.records-heading .section-title {
-  margin: 0;
+.tl-name {
+  color: var(--dl-ink);
+  font-size: 16px;
+  font-weight: 700;
 }
-.records-heading-copy > text:last-child {
-  color: var(--dl-muted);
-  font-size: 12px;
-}
-.record-add {
-  min-height: 36px;
-  margin: 0;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--dl-card);
-  color: var(--dl-text);
-  box-shadow: var(--shadow-soft);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-}
-.record-add[disabled] {
-  opacity: 0.4;
-}
-.record {
-  margin-bottom: 12px;
-  padding: 18px 20px;
-}
-.record-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.record-title text:first-child {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--dl-accent-soft);
-  color: var(--dl-text);
-  font-size: 11px;
-  font-weight: 600;
-}
-.record-title text:last-child {
-  font-size: 15px;
+.tl-amount {
+  color: var(--dl-ink);
+  font-family: var(--font-num);
+  font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.sale-title text:first-child {
-  background: var(--dl-black);
-  color: #ffffff;
+.sale-amount {
+  color: var(--dl-success);
 }
-.record-name {
+.tl-meta {
   display: block;
-  margin-top: 10px;
-  font-size: 14px;
-  font-weight: 700;
+  margin-top: 5px;
+  color: var(--dl-muted);
+  font-size: 13px;
 }
-.record-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px 12px;
-  margin-top: 9px;
-  color: var(--dl-text-secondary);
-  font-size: 12px;
-}
-.record-actions,
-.cost-line {
+.tl-actions {
+  margin-top: 8px;
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  margin-top: 12px;
+  gap: 14px;
   color: var(--dl-deep-accent);
   font-size: 12px;
   font-weight: 600;
 }
-.cost-line {
-  color: var(--dl-text-secondary);
-}
-.attachment-link {
+.tl-note {
   display: block;
-  margin-top: 11px;
-  color: var(--dl-deep-accent);
-  font-size: 12px;
-  font-weight: 600;
-}
-.record-note {
-  display: block;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--dl-bg);
+  margin-top: 6px;
   color: var(--dl-text-secondary);
   font-size: 12px;
-  line-height: 1.55;
 }
 .empty-inline {
-  padding: 24px;
+  padding: 20px 0;
   color: var(--dl-muted);
-  text-align: center;
   font-size: 13px;
 }
 </style>

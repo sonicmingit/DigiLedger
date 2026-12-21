@@ -28,9 +28,14 @@ DigiLedger 是一款面向个人、家庭与小团队的数码物品（后端沿
 │   ├── src                  # 页面视图、组件、API 封装、Pinia 状态与样式
 │   ├── public               # 公共静态资源
 │   └── README.md            # 前端本地开发说明
+├── app/                     # 移动端 Android APK 安装包（收录 1.x 终版与 2.x 最新版及说明）
+│   ├── digiLedger.v2.0.0.apk    # 2.x 最新版 APK（推荐安装，可覆盖升级自 v1.0.17）
+│   ├── digiLedger.v1.0.17.apk   # 1.x 终版归档 APK
+│   └── README.md                # 安装包校验、签名延续性与版本说明
 ├── uniapp/                  # 移动端客户端（Vue 3 + uni-app / Capacitor，支持 H5 与 Android APK）
 │   ├── src                  # 移动端页面、组件、主备节点切换与样式
 │   ├── android              # Capacitor Android 原生壳工程
+│   ├── archive/v1.x         # 移动端 1.x 终版 APK 与旧原型基准图归档
 │   └── README.md            # 移动端开发与 APK 打包说明
 ├── deploy/                  # 统一 Docker Compose 一键部署与 OpenAPI 规范
 │   ├── deploy.sh / .ps1     # Linux/macOS 与 Windows 一键拉取构建部署脚本
@@ -50,11 +55,14 @@ DigiLedger 是一款面向个人、家庭与小团队的数码物品（后端沿
 
 ## 归档分支说明
 
-目录整理前的完整快照（`v2.1.0`）已保留在只读归档分支 **`archive/v2.1.0-pre-reorg`**（本地与远端 `origin` 均已保存），内含 `ARCHIVE.md` 归档说明，完整保留了旧版 1.0 前端（原 `frontend/`）、2.0 原目录（`fronten2.0/`）、双版本部署目录（`deploy/v1`、`deploy/v2`）、旧版手工 SQL（`deploy/sql/`）以及历史原型、验收截图与早期设计文档。
+- **`archive/mobile-v1.x`**（标签 **`mobile-v1.0.17`**）：移动端 1.x 终版归档分支，对应旧版 Figma 原型（`0l4BbT07ZRmYxgNjL89pkz`），内含 `uniapp/archive/v1.x/digiLedger.v1.0.17.apk` 与 7 张旧版原型基准图。安装包副本也已同步放在根目录 [`app/`](app/README.md)。
+- **`archive/v2.1.0-pre-reorg`**：目录整理前的完整快照（`v2.1.0`，本地与远端 `origin` 均已保存），内含 `ARCHIVE.md` 归档说明，完整保留了旧版 1.0 前端（原 `frontend/`）、2.0 原目录（`fronten2.0/`）、双版本部署目录（`deploy/v1`、`deploy/v2`）、旧版手工 SQL（`deploy/sql/`）以及历史原型、验收截图与早期设计文档。
 
 如需回溯旧版文件，可直接查看归档分支：
 
 ```bash
+git checkout archive/mobile-v1.x
+# 或回溯目录整理前快照
 git checkout archive/v2.1.0-pre-reorg
 # 或不切换分支直接读取指定历史文件
 git show archive/v2.1.0-pre-reorg:ARCHIVE.md
@@ -124,9 +132,16 @@ mvn test
 
 更多前端说明见 [frontend/README.md](frontend/README.md)。
 
-## 移动端（uni-app）
+## 移动端（uni-app）与安装包
 
-`uniapp/` 目录保留作为 H5 与 Android 移动端客户端，支持主备服务器切换、离线/故障读重试与 APK 打包。开发与发版说明见 [uniapp/README.md](uniapp/README.md)。
+`uniapp/` 为 H5 与 Android 移动端客户端，支持主备服务器切换、离线/故障读重试与 APK 打包，现已按 2.x 新原型（[Figma](https://www.figma.com/design/1DI2gMTe0vFGbwzRnScggc/%E7%A7%BB%E5%8A%A8%E7%AB%AF)）完成改版重构，并沿用 1.x 的图片代理与原生 Cookie 会话方案。
+
+根目录 [`app/`](app/README.md) 收录了两个可直接安装的 Android APK：
+
+- **2.x 最新版**：[`app/digiLedger.v2.0.0.apk`](app/digiLedger.v2.0.0.apk)（`versionCode: 2000000`，签名与 `v1.0.17` 一致，可直接覆盖升级）
+- **1.x 终版归档**：[`app/digiLedger.v1.0.17.apk`](app/digiLedger.v1.0.17.apk)（`versionCode: 1000017`，对应分支 `archive/mobile-v1.x` / 标签 `mobile-v1.0.17`）
+
+校验值、升级路径与跨站 Cookie 登录配置详见 [app/README.md](app/README.md)；开发与发版说明见 [uniapp/README.md](uniapp/README.md)。
 
 ## API、MCP 与 Agent Skill
 
@@ -200,6 +215,7 @@ Windows PowerShell：
 - 部署与旧版迁移：[deploy/README.md](deploy/README.md)
 - PC 前端说明：[frontend/README.md](frontend/README.md)
 - 移动端说明：[uniapp/README.md](uniapp/README.md)
+- 移动端 APK 安装包与校验说明：[app/README.md](app/README.md)
 - 外接搜图配置手册：[docs/外接搜图服务申请与配置手册.md](docs/外接搜图服务申请与配置手册.md)
 - 品牌与平台图标规范：[docs/design/dict-icon-design-rules.md](docs/design/dict-icon-design-rules.md)
 - 重构设计契约与接口契约：[docs/figma-rebuild/DESIGN_CONTRACT.md](docs/figma-rebuild/DESIGN_CONTRACT.md)、[docs/figma-rebuild/API_CONTRACT.md](docs/figma-rebuild/API_CONTRACT.md)

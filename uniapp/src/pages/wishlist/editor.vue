@@ -1,30 +1,19 @@
 <template>
-  <view class="page editor">
-    <view class="top">
+  <view class="page editor-page">
+    <view class="top-bar">
       <PageBackButton fallback="/pages/wishlist/index" />
-      <text class="title">{{ id ? "编辑心愿" : "新增心愿" }}</text>
-      <button
-        class="save-button"
-        :disabled="saving"
-        @click="submit"
-      >
-        {{ saving ? "保存中" : "保存" }}
-      </button>
+      <text class="top-title">{{ id ? "编辑心愿" : "添加心愿" }}</text>
+      <text v-if="id" class="top-delete touch" role="button" tabindex="0" @click="remove">删除</text>
+      <view v-else class="top-spacer" />
     </view>
-    <view class="cover" @click="chooseImage">
-      <MediaImage v-if="form.imageUrl" :src="resolveMediaUrl(form.imageUrl)" mode="aspectFill" />
-      <template v-else>
-        <image class="image-icon" src="/static/icons/image.svg" />
-        <text class="cover-title">添加图片</text>
-        <text class="hint">拍照或从相册选择</text>
-      </template>
+
+    <view class="kv-row">
+      <text class="kv-label">心愿名称 *</text>
+      <input v-model="form.name" class="kv-input" placeholder="输入心愿名称" />
     </view>
-    <view class="field">
-      <text>名称 *</text>
-      <input v-model="form.name" placeholder="请输入心愿名称" />
-    </view>
-    <view class="field">
-      <text>分类</text>
+
+    <view class="kv-row-block">
+      <text class="kv-label">分类</text>
       <TreeSelect
         :model-value="form.categoryId"
         :nodes="categoryTree"
@@ -34,64 +23,79 @@
         @update:model-value="setCategory"
       />
     </view>
-    <view class="field">
-      <text>品牌</text>
-      <picker :range="brands" range-key="name" @change="pickBrand">
-        <view class="picker">{{ brandName || "请选择" }}</view>
-      </picker>
-    </view>
-    <view class="field">
-      <text>型号</text>
-      <input v-model="form.model" placeholder="可选" />
-    </view>
-    <view class="field-grid">
-      <view class="field">
-        <text>目标价</text>
-        <input
-          :value="expectedPrice"
-          type="text"
-          inputmode="decimal"
-          maxlength="12"
-          placeholder="0.00"
-          @input="onPriceInput('expectedPrice', $event)"
-        />
-      </view>
-      <view class="field">
-        <text>当前价</text>
-        <input
-          :value="currentPrice"
-          type="text"
-          inputmode="decimal"
-          maxlength="12"
-          placeholder="0.00"
-          @input="onPriceInput('currentPrice', $event)"
-        />
-      </view>
-    </view>
-    <view class="field">
-      <text>优先级</text>
-      <view class="states">
-        <view
-          v-for="item in priorities"
-          :key="item.value"
-          class="pill"
-          :class="{ active: form.priority === item.value }"
-          @click="form.priority = item.value"
-        >
-          {{ item.label }}
+
+    <picker :range="brands" range-key="name" @change="pickBrand">
+      <view class="kv-row touch">
+        <text class="kv-label">品牌</text>
+        <view class="row-right">
+          <text class="kv-value" :class="{ placeholder: !brandName }">{{ brandName || "请选择品牌" }}</text>
+          <view class="chevron-right" />
         </view>
       </view>
+    </picker>
+
+    <view class="kv-row">
+      <text class="kv-label">型号</text>
+      <input v-model="form.model" class="kv-input" placeholder="选填" />
     </view>
-    <view class="field">
-      <text>来源</text>
-      <input v-model="form.source" placeholder="例如评测、朋友推荐" />
+
+    <view class="kv-row touch" role="button" tabindex="0" @click="chooseImage">
+      <text class="kv-label">封面</text>
+      <view class="row-right">
+        <view v-if="form.imageUrl" class="mini-cover">
+          <MediaImage :src="resolveMediaUrl(form.imageUrl)" mode="aspectFill" />
+        </view>
+        <text class="kv-value">{{ form.imageUrl ? "更换图片" : "拍照或从相册选择" }}</text>
+        <view class="chevron-right" />
+      </view>
     </view>
-    <view class="field">
-      <text>商品链接</text>
-      <input v-model="form.link" placeholder="https://" />
+
+    <view class="kv-row touch" role="button" tabindex="0" @click="pickPriority">
+      <text class="kv-label">优先级</text>
+      <view class="row-right">
+        <text class="kv-value">{{ priorityText }}</text>
+        <view class="chevron-right" />
+      </view>
     </view>
-    <view class="field">
-      <text>标签</text>
+
+    <view class="kv-row">
+      <text class="kv-label">目标价</text>
+      <input
+        :value="expectedPrice"
+        class="kv-input"
+        type="text"
+        inputmode="decimal"
+        maxlength="12"
+        placeholder="¥0.00"
+        @input="onPriceInput('expectedPrice', $event)"
+      />
+    </view>
+
+    <view class="kv-row">
+      <text class="kv-label">关注价</text>
+      <input
+        :value="currentPrice"
+        class="kv-input"
+        type="text"
+        inputmode="decimal"
+        maxlength="12"
+        placeholder="¥0.00"
+        @input="onPriceInput('currentPrice', $event)"
+      />
+    </view>
+
+    <view class="kv-row">
+      <text class="kv-label">来源</text>
+      <input v-model="form.source" class="kv-input" placeholder="例如京东、朋友推荐" />
+    </view>
+
+    <view class="kv-row">
+      <text class="kv-label">商品链接</text>
+      <input v-model="form.link" class="kv-input" placeholder="https://" />
+    </view>
+
+    <view class="kv-row-block">
+      <text class="kv-label">标签</text>
       <TreeSelect
         :model-value="form.tagIds"
         :nodes="tagTree"
@@ -102,13 +106,17 @@
         @update:model-value="setTags"
       />
     </view>
-    <view class="field">
-      <text>备注</text>
-      <textarea v-model="form.notes" placeholder="简单记录购买理由" />
+
+    <view class="kv-row-block">
+      <text class="kv-label">备注</text>
+      <textarea v-model="form.notes" class="note-area" placeholder="到目标价再入手" />
     </view>
-    <button class="primary submit" :loading="saving" :disabled="saving" @click="submit">
-      保存心愿
-    </button>
+
+    <view class="save-bar">
+      <button class="primary submit" :loading="saving" :disabled="saving" @click="submit">
+        保存心愿
+      </button>
+    </view>
   </view>
 </template>
 
@@ -126,6 +134,7 @@ import {
 } from "@/services/api";
 import { checkUploadSize, uploadFile } from "@/services/http";
 import { resolveMediaUrl } from "@/services/media";
+
 const id = ref(0),
   saving = ref(false),
   categoryTree = ref<CategoryNode[]>([]),
@@ -149,11 +158,9 @@ const id = ref(0),
 const brandName = computed(
     () => brands.value.find((item) => item.id === form.brandId)?.name || "",
   ),
-  priorities = [
-    { label: "低", value: 1 },
-    { label: "中", value: 2 },
-    { label: "高", value: 3 },
-  ];
+  priorityText = computed(() =>
+    form.priority === 3 ? "高" : form.priority === 1 ? "低" : "中",
+  );
 
 const back = () => uni.navigateBack();
 function cleanMoney(value: string) {
@@ -168,10 +175,7 @@ function cleanMoney(value: string) {
     .replace(/\./g, "")
     .slice(0, 2)}`;
 }
-function onPriceInput(
-  field: "expectedPrice" | "currentPrice",
-  event: any,
-) {
+function onPriceInput(field: "expectedPrice" | "currentPrice", event: any) {
   const value = cleanMoney(String(event.detail?.value ?? ""));
   if (field === "expectedPrice") expectedPrice.value = value;
   else currentPrice.value = value;
@@ -182,6 +186,19 @@ function setCategory(value: number | number[] | undefined) {
 }
 function pickBrand(event: any) {
   form.brandId = brands.value[Number(event.detail.value)]?.id;
+}
+function pickPriority() {
+  const options = [
+    { label: "高", value: 3 },
+    { label: "中", value: 2 },
+    { label: "低", value: 1 },
+  ];
+  uni.showActionSheet({
+    itemList: options.map((o) => o.label),
+    success: (res) => {
+      if (options[res.tapIndex]) form.priority = options[res.tapIndex].value;
+    },
+  });
 }
 function setTags(value: number | number[] | undefined) {
   form.tagIds = Array.isArray(value) ? value : [];
@@ -203,7 +220,11 @@ async function chooseImage() {
   uni.showLoading({ title: "上传中" });
   try {
     checkUploadSize(result.tempFiles[0]?.size);
-    const uploaded = await uploadFile(result.tempFilePaths[0], undefined, result.tempFiles[0]?.size);
+    const uploaded = await uploadFile(
+      result.tempFilePaths[0],
+      undefined,
+      result.tempFiles[0]?.size,
+    );
     form.imageUrl = uploaded.url;
   } catch (e) {
     uni.showToast({ title: (e as Error).message, icon: "none" });
@@ -233,6 +254,19 @@ async function submit() {
     saving.value = false;
   }
 }
+function remove() {
+  uni.showModal({
+    title: "删除心愿",
+    content: "确认删除这条心愿？",
+    confirmColor: "#d94b4b",
+    success: async (res) => {
+      if (!res.confirm) return;
+      await api.deleteWishlist(id.value);
+      uni.reLaunch({ url: "/pages/wishlist/index" });
+    },
+  });
+}
+
 onLoad(async (query) => {
   id.value = Number(query?.id || 0);
   const [categoryRows, brandRows, tagRows] = await Promise.all([
@@ -263,159 +297,83 @@ onLoad(async (query) => {
 </script>
 
 <style scoped>
-.editor {
-  padding-bottom: 42px;
+.editor-page {
+  background: var(--dl-bg);
+  padding-bottom: calc(116px + env(safe-area-inset-bottom));
 }
-.top {
-  height: 48px;
+.top-bar {
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: 10px;
+  justify-content: space-between;
+  margin-bottom: 14px;
 }
-.back {
-  width: 30px;
-  justify-content: flex-start;
-}
-.back-icon {
-  width: 10px;
-  height: 10px;
-  border-left: 2px solid var(--dl-text);
-  border-bottom: 2px solid var(--dl-text);
-  transform: rotate(45deg);
-}
-.title {
-  min-width: 0;
-  margin-left: 0;
-  font-size: 22px;
+.top-title {
+  color: var(--dl-ink);
+  font-size: 17px;
   font-weight: 700;
 }
-.save-button {
-  width: 62px;
-  min-height: 36px;
-  height: 36px;
-  margin: 0 0 0 auto;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--dl-card);
-  color: var(--dl-text);
-  box-shadow: var(--shadow-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  text-align: center;
+.top-spacer {
+  width: 44px;
 }
-.save-button[disabled] {
-  color: var(--dl-muted);
-  opacity: 0.6;
-}
-.cover {
-  height: 152px;
-  overflow: hidden;
-  border-radius: 28px;
-  background: var(--dl-accent-soft);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-.cover > image:not(.image-icon) {
-  width: 100%;
-  height: 100%;
-}
-.image-icon {
-  width: 24px;
-  height: 24px;
-}
-.cover-title {
-  margin-top: 8px;
-  font-weight: 700;
-}
-.hint {
-  margin-top: 5px;
-  color: var(--dl-text-secondary);
-  font-size: 11px;
-}
-.field,
-.field-grid {
-  margin-top: 18px;
-}
-.field-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.field-grid .field {
-  margin-top: 0;
-}
-.field > text {
-  display: block;
-  margin-bottom: 7px;
-  color: var(--dl-text-secondary);
-  font-size: 13px;
-}
-.field input,
-.field textarea,
-.picker {
-  width: 100%;
-  min-height: 50px;
-  padding: 0 18px;
-  border: 0;
-  outline: 2px solid transparent;
-  outline-offset: 1px;
-  border-radius: 18px;
-  background: var(--dl-card);
-  box-shadow: 0 4px 14px rgba(15, 16, 14, 0.035);
+.top-delete {
+  min-width: 44px;
+  color: var(--dl-danger);
   font-size: 15px;
+  font-weight: 600;
 }
-.field input:focus-within {
-  border-color: var(--color-focus);
-  outline-color: var(--color-focus);
+.kv-input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dl-ink);
 }
-.field input::selection {
-  background: var(--color-cyan-soft);
-  color: var(--color-ink);
-}
-.editor :deep(.uni-input-input:focus-visible) {
-  outline: none;
-}
-.picker {
+.row-right {
   display: flex;
   align-items: center;
-}
-.field textarea {
-  height: 88px;
-  padding-top: 14px;
-}
-.states {
-  display: flex;
-  flex-wrap: wrap;
   gap: 8px;
 }
-.states .pill {
-  flex: 1;
+.placeholder {
+  color: var(--dl-muted);
+  font-weight: 400;
+}
+.mini-cover {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.kv-row-block {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--dl-border);
+}
+.kv-row-block > .kv-label {
+  display: block;
+  margin-bottom: 8px;
+}
+.note-area {
+  width: 100%;
+  min-height: 84px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--dl-white);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.save-bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  left: 50%;
+  bottom: 0;
+  width: 100%;
+  max-width: var(--app-max);
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  background: var(--dl-bg);
+  transform: translateX(-50%);
 }
 .submit {
   width: 100%;
-  min-height: 52px;
-  height: 52px;
-  margin: 28px auto 0;
-  padding: 0 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1;
-  text-align: center;
 }
 </style>
-
-
-
-
-

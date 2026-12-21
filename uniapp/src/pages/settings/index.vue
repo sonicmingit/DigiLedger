@@ -1,146 +1,150 @@
 <template>
-  <view class="page settings-page">
-    <AppHeader title="设置" subtitle="管理分类、品牌、标签和数据" />
-
-    <view class="profile">
-      <view class="avatar">DL</view>
-      <view class="profile-copy">
-        <text class="profile-title">DigiLedger 物品库</text>
-        <text class="profile-meta">{{ currentLabel }} · {{ statusText }}</text>
+  <!-- 10.5 服务地址子视图 -->
+  <view v-if="subView === 'server'" class="page settings-page">
+    <view class="top-bar">
+      <view class="icon-circle touch" role="button" tabindex="0" aria-label="返回偏好与连接" @click="subView = 'main'">
+        <view class="back-chevron" />
       </view>
+      <text class="top-title">服务地址</text>
+      <view class="top-spacer" />
     </view>
 
-    <text class="section">管理</text>
-    <view class="manage-list">
-      <view
-        v-for="item in management"
-        :key="item.key"
-        class="setting card touch"
-        role="button"
-        tabindex="0"
-        @click="openDictionary(item.key)"
-        @keyup.enter="openDictionary(item.key)"
-        @keyup.space="openDictionary(item.key)"
-      >
-        <image :src="item.icon" mode="aspectFit" aria-hidden="true" />
-        <text class="setting-label">{{ item.label }}</text>
-        <text class="count">{{ counts[item.key] || 0 }} {{ item.unit }}</text>
-        <view class="chevron" aria-hidden="true" />
-      </view>
-      <view
-        class="setting card touch"
-        role="button"
-        tabindex="0"
-        @click="openRoutes"
-        @keyup.enter="openRoutes"
-        @keyup.space="openRoutes"
-      >
-        <image src="/static/icons/upgrade.svg" class="icon-dark" mode="aspectFit" aria-hidden="true" />
-        <text class="setting-label">升级路线</text>
-        <text class="count">只读查看</text>
-        <view class="chevron" aria-hidden="true" />
-      </view>
+    <view class="tip-banner">
+      <text>只在本机保存服务地址。</text>
     </view>
 
-    <text class="section">连接</text>
-    <view
-      class="setting card touch"
-      role="button"
-      tabindex="0"
-      @click="serverExpanded = !serverExpanded"
-      @keyup.enter="serverExpanded = !serverExpanded"
-      @keyup.space="serverExpanded = !serverExpanded"
+    <view class="kv-row">
+      <text class="kv-label">主服务</text>
+      <input
+        v-model="form.primaryUrl"
+        class="kv-input"
+        placeholder="https://ledger.example.com/api"
+      />
+    </view>
+
+    <view class="kv-row">
+      <text class="kv-label">备用服务</text>
+      <input
+        v-model="form.secondaryUrl"
+        class="kv-input"
+        placeholder="https://backup.example.com/api"
+      />
+    </view>
+
+    <picker
+      :range="['主服务', '备用服务']"
+      :value="form.preferred === 'primary' ? 0 : 1"
+      @change="form.preferred = Number($event.detail.value) === 0 ? 'primary' : 'secondary'"
     >
-      <image src="/static/icons/settings.svg" class="icon-dark" mode="aspectFit" aria-hidden="true" />
-      <text class="setting-label">服务器与故障转移</text>
-      <text class="count">{{ serverExpanded ? "收起" : "展开" }}</text>
-      <view class="chevron" :class="{ open: serverExpanded }" aria-hidden="true" />
-    </view>
+      <view class="kv-row touch">
+        <text class="kv-label">当前连接</text>
+        <view class="row-right">
+          <text class="kv-value">{{ form.preferred === "primary" ? "主服务" : "备用服务" }}</text>
+          <view class="chevron-right" />
+        </view>
+      </view>
+    </picker>
 
-    <view v-if="serverExpanded" class="card server">
-      <view class="field">
-        <text>主服务器地址</text>
-        <input
-          v-model="form.primaryUrl"
-          placeholder="https://server.example.com/api"
-        />
-      </view>
-      <view class="test-row">
-        <button
-          class="test"
-          :loading="testing.primary"
-          @click="test('primary')"
-        >
-          测试主节点
-        </button>
-        <text :class="nodeState.primary">{{ nodeText.primary }}</text>
-      </view>
-      <view class="field">
-        <text>备用服务器地址</text>
-        <input
-          v-model="form.secondaryUrl"
-          placeholder="https://backup.example.com/api"
-        />
-      </view>
-      <view class="test-row">
-        <button
-          class="test"
-          :loading="testing.secondary"
-          @click="test('secondary')"
-        >
-          测试备用节点
-        </button>
-        <text :class="nodeState.secondary">{{ nodeText.secondary }}</text>
-      </view>
-      <view class="field">
-        <text>首选节点</text>
-        <picker
-          :range="['主节点', '备用节点']"
-          :value="form.preferred === 'primary' ? 0 : 1"
-          @change="
-            form.preferred =
-              Number($event.detail.value) === 0 ? 'primary' : 'secondary'
-          "
-        >
-          <view class="picker">{{
-            form.preferred === "primary" ? "主节点" : "备用节点"
-          }}</view>
-        </picker>
-      </view>
-      <view class="switch-row">
-        <text>自动故障转移</text>
+    <view class="kv-row">
+      <text class="kv-label">切换方式</text>
+      <view class="row-right">
+        <text class="switch-hint">{{ form.autoFailover ? "主服务不可用时切换" : "仅使用首选节点" }}</text>
         <switch
           :checked="form.autoFailover"
-          color="#0f100e"
+          color="#171915"
           @change="form.autoFailover = $event.detail.value"
         />
       </view>
-      <view class="field">
-        <text>连接超时（毫秒）</text>
-        <input
-          :value="timeoutInput"
-          type="text"
-          inputmode="numeric"
-          maxlength="5"
-          @input="onTimeoutInput"
-        />
-      </view>
-      <button class="primary lime save-server" @click="save">
-        保存服务器设置
-      </button>
-      <text class="policy">读取失败时自动切换；写入不会自动重试。</text>
     </view>
 
-    <button class="primary signout" @click="signOut">退出登录</button>
+    <view class="kv-row">
+      <text class="kv-label">连接超时（毫秒）</text>
+      <input
+        :value="timeoutInput"
+        class="kv-input"
+        type="text"
+        inputmode="numeric"
+        maxlength="5"
+        @input="onTimeoutInput"
+      />
+    </view>
 
-    <BottomNav active="settings" />
+    <view class="test-status-row">
+      <view class="status-chip" :class="nodeState.primary" @click="test('primary')">
+        <text>主节点：{{ nodeText.primary }}</text>
+      </view>
+      <view class="status-chip" :class="nodeState.secondary" @click="test('secondary')">
+        <text>备用节点：{{ nodeText.secondary }}</text>
+      </view>
+    </view>
+
+    <view class="bottom-bar">
+      <button class="primary full-btn" :loading="testing.primary || testing.secondary" @click="saveAndTest">
+        保存并测试连接
+      </button>
+    </view>
+  </view>
+
+  <!-- 01.6 偏好与连接主视图 -->
+  <view v-else class="page settings-page">
+    <view class="top-bar">
+      <PageBackButton fallback="/pages/assets/home" />
+      <text class="top-title">偏好与连接</text>
+      <view class="top-spacer" />
+    </view>
+
+    <view class="brand-row">
+      <image class="brand-icon" src="/static/app-icon.png" mode="aspectFit" />
+      <view class="brand-copy">
+        <text class="brand-name">DigiLedger</text>
+        <text class="brand-meta">个人账本 · {{ currentLabel }}</text>
+      </view>
+    </view>
+
+    <text class="section-heading">常用设置</text>
+
+    <view class="kv-row touch" role="button" tabindex="0" @click="subView = 'server'">
+      <text class="kv-label">服务地址</text>
+      <view class="row-right">
+        <text class="kv-value">主备切换</text>
+        <view class="chevron-right" />
+      </view>
+    </view>
+
+    <view class="kv-row touch" role="button" tabindex="0" @click="toggleDefaultView">
+      <text class="kv-label">默认视图</text>
+      <view class="row-right">
+        <text class="kv-value">{{ defaultView === "gallery" ? "画廊" : "清单" }}</text>
+        <view class="chevron-right" />
+      </view>
+    </view>
+
+    <view
+      v-for="item in management"
+      :key="item.key"
+      class="kv-row touch"
+      role="button"
+      tabindex="0"
+      @click="openDictionary(item.key)"
+    >
+      <text class="kv-label">{{ item.label }}</text>
+      <view class="row-right">
+        <text class="kv-value">{{ counts[item.key] || 0 }} {{ item.unit }}</text>
+        <view class="chevron-right" />
+      </view>
+    </view>
+
+    <text class="footnote">平台和外部搜图服务可在电脑端管理。</text>
+
+    <view class="bottom-bar">
+      <button class="primary white full-btn danger-btn" @click="signOut">退出登录</button>
+    </view>
   </view>
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
-import AppHeader from "@/components/AppHeader.vue";
-import BottomNav from "@/components/BottomNav.vue";
+import PageBackButton from "@/components/PageBackButton.vue";
 import {
   getServerProfile,
   saveServerProfile,
@@ -151,21 +155,17 @@ import { testNode, mobileLogout } from "@/services/http";
 import { api } from "@/services/api";
 import { flattenTree } from "@/utils/dictionaries";
 
-async function signOut() {
-  try {
-    await mobileLogout();
-  } catch (error) {
-    uni.showToast({ title: (error as Error).message, icon: "none" });
-  }
-}
+const VIEW_PREF_KEY = "__dl_default_view__";
+const subView = ref<"main" | "server">("main");
+const defaultView = ref<"list" | "gallery">(
+  String(uni.getStorageSync(VIEW_PREF_KEY) || "list") === "gallery" ? "gallery" : "list",
+);
 
 const form = reactive<ServerProfile>(getServerProfile()),
-  serverExpanded = ref(false),
   timeoutInput = ref(String(form.timeoutMs)),
   testing = reactive({ primary: false, secondary: false }),
   nodeState = reactive({ primary: "idle", secondary: "idle" }),
-  nodeText = reactive({ primary: "未测试", secondary: "未测试" }),
-  statusText = ref("已同步"),
+  nodeText = reactive({ primary: "点击测试", secondary: "点击测试" }),
   counts = reactive<Record<string, number>>({
     categories: 0,
     brands: 0,
@@ -173,35 +173,45 @@ const form = reactive<ServerProfile>(getServerProfile()),
   });
 
 const management = [
-  {
-    key: "categories",
-    label: "物品分类",
-    unit: "个分类",
-    icon: "/static/icons/folder.svg",
-  },
-  {
-    key: "brands",
-    label: "品牌管理",
-    unit: "个品牌",
-    icon: "/static/icons/tag.svg",
-  },
-  {
-    key: "tags",
-    label: "标签管理",
-    unit: "个标签",
-    icon: "/static/icons/tag.svg",
-  },
+  { key: "categories", label: "物品分类", unit: "个分类" },
+  { key: "brands", label: "品牌管理", unit: "个品牌" },
+  { key: "tags", label: "标签管理", unit: "个标签" },
 ];
 
 const currentLabel = computed(() =>
-  form.preferred === "primary" ? "主节点优先" : "备用节点优先",
+  form.preferred === "primary" ? "已连接主服务" : "已连接备用服务",
 );
+
+function toggleDefaultView() {
+  defaultView.value = defaultView.value === "gallery" ? "list" : "gallery";
+  uni.setStorageSync(VIEW_PREF_KEY, defaultView.value);
+  uni.showToast({
+    title: `默认视图已切换为${defaultView.value === "gallery" ? "画廊" : "清单"}`,
+    icon: "none",
+  });
+}
+
+async function signOut() {
+  uni.showModal({
+    title: "退出登录",
+    content: "退出后需重新输入密码登录。",
+    confirmColor: "#d94b4b",
+    success: async (res) => {
+      if (!res.confirm) return;
+      try {
+        await mobileLogout();
+      } catch (error) {
+        uni.showToast({ title: (error as Error).message, icon: "none" });
+      }
+    },
+  });
+}
 
 async function test(node: NodeName) {
   syncTimeout();
   saveServerProfile(form);
   testing[node] = true;
-  nodeText[node] = "连接中";
+  nodeText[node] = "连接中…";
   try {
     await testNode(node);
     nodeState[node] = "ok";
@@ -214,12 +224,14 @@ async function test(node: NodeName) {
   }
 }
 
-function save() {
+async function saveAndTest() {
   syncTimeout();
   Object.assign(form, saveServerProfile(form));
   timeoutInput.value = String(form.timeoutMs);
-  statusText.value = "已保存";
-  uni.showToast({ title: "设置已保存", icon: "success" });
+  await test(form.preferred);
+  if (nodeState[form.preferred] === "ok") {
+    uni.showToast({ title: "已保存并连通", icon: "success" });
+  }
 }
 
 function onTimeoutInput(event: any) {
@@ -228,7 +240,6 @@ function onTimeoutInput(event: any) {
     .slice(0, 5);
   return timeoutInput.value;
 }
-
 function syncTimeout() {
   form.timeoutMs = Number(timeoutInput.value) || 12000;
 }
@@ -247,9 +258,6 @@ async function loadCounts() {
 function openDictionary(key: string) {
   uni.navigateTo({ url: `/pages/settings/dictionary?type=${key}` });
 }
-function openRoutes() {
-  uni.navigateTo({ url: "/pages/routes/index" });
-}
 
 onLoad(() => loadCounts().catch(() => {}));
 onShow(() => {
@@ -259,204 +267,138 @@ onShow(() => {
 <style scoped>
 .settings-page {
   background: var(--dl-bg);
+  padding-bottom: calc(116px + env(safe-area-inset-bottom));
 }
-.profile {
-  min-height: 100px;
-  border-radius: 28px;
-  background: var(--dl-black);
-  color: #ffffff;
-  padding: 18px 20px;
-  display: flex;
-  align-items: center;
-}
-.avatar {
-  width: 64px;
-  height: 64px;
-  flex: 0 0 64px;
-  border-radius: 50%;
-  background: var(--dl-lime);
-  color: var(--dl-black);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 700;
-}
-.profile-copy {
-  min-width: 0;
-  margin-left: 18px;
-}
-.profile-title,
-.profile-meta {
-  display: block;
-}
-.profile-title {
-  font-size: 18px;
-  font-weight: 700;
-}
-.profile-meta {
-  margin-top: 6px;
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 12px;
-}
-.section {
-  display: block;
-  margin: 22px 0 12px;
-  color: var(--dl-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-.manage-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.setting {
-  min-height: 60px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 22px;
-  background: var(--dl-card);
-  box-shadow: var(--shadow-soft);
-  justify-content: flex-start;
-}
-.setting image {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  margin-right: 14px;
-}
-.setting image.icon-dark {
-  filter: brightness(0);
-}
-.setting-label {
-  color: var(--dl-text);
-  font-size: 15px;
-  font-weight: 600;
-}
-.count {
-  margin-left: auto;
-  color: var(--dl-muted);
-  font-size: 13px;
-}
-.chevron {
-  width: 7px;
-  height: 7px;
-  border-top: 1.5px solid var(--dl-muted);
-  border-right: 1.5px solid var(--dl-muted);
-  transform: rotate(45deg);
-  margin-left: 10px;
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.chevron.open {
-  transform: rotate(135deg);
-}
-.server {
-  margin-top: 12px;
-  padding: 20px;
-  border: 0;
-  border-radius: 24px;
-  background: var(--dl-card);
-  box-shadow: var(--shadow-card);
-}
-.field {
-  margin-bottom: 14px;
-}
-.field > text {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--dl-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-}
-.field input,
-.picker {
-  width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--dl-bg);
-  color: var(--dl-text);
-  font-size: 14px;
-}
-.picker {
-  display: flex;
-  align-items: center;
-}
-.test-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: -4px 0 16px;
-}
-.test {
-  width: 112px;
-  min-height: 36px;
-  height: 36px;
-  margin: 0;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--dl-bg-alt);
-  color: var(--dl-text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-}
-.test-row text {
-  min-height: 28px;
-  max-width: 180px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--dl-bg);
-  display: flex;
-  align-items: center;
-  color: var(--dl-muted);
-  font-size: 11px;
-}
-.ok {
-  background: var(--dl-accent-soft) !important;
-  color: var(--dl-deep-accent) !important;
-}
-.bad {
-  background: #fdecec !important;
-  color: var(--dl-danger) !important;
-}
-.switch-row {
-  min-height: 50px;
+.top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: var(--dl-text-secondary);
-  font-size: 14px;
-  font-weight: 500;
+  margin-bottom: 22px;
 }
-.save-server {
-  width: 100%;
-  min-height: 48px;
-  margin-top: 10px;
-  font-size: 14px;
+.top-title {
+  color: var(--dl-ink);
+  font-size: 17px;
+  font-weight: 700;
 }
-.policy {
+.top-spacer {
+  width: 44px;
+}
+.back-chevron {
+  width: 9px;
+  height: 9px;
+  margin-left: 3px;
+  border-bottom: 1.8px solid var(--dl-ink);
+  border-left: 1.8px solid var(--dl-ink);
+  transform: rotate(45deg);
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 30px;
+}
+.brand-icon {
+  width: 60px;
+  height: 60px;
+  flex: 0 0 60px;
+  border-radius: 50%;
+  background: var(--dl-white);
+  box-shadow: var(--shadow-soft);
+}
+.brand-name,
+.brand-meta {
   display: block;
-  margin-top: 10px;
-  color: var(--dl-muted);
-  font-size: 11px;
-  text-align: center;
 }
-.signout {
-  width: 100%;
-  min-height: 52px;
-  margin-top: 20px;
-  background: var(--dl-card);
-  color: var(--dl-danger);
+.brand-name {
+  color: var(--dl-ink);
+  font-family: var(--font-num);
+  font-size: 24px;
+  font-weight: 700;
+}
+.brand-meta {
+  margin-top: 4px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+}
+.section-heading {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--dl-ink);
+  font-size: 17px;
+  font-weight: 700;
+}
+.row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.switch-hint {
+  color: var(--dl-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.kv-input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dl-ink);
+}
+.tip-banner {
+  margin-bottom: 14px;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: var(--dl-accent-soft);
+  color: var(--dl-ink);
   font-size: 15px;
   font-weight: 600;
-  box-shadow: var(--shadow-soft);
+}
+.test-status-row {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.status-chip {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--dl-white);
+  color: var(--dl-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.status-chip.ok {
+  background: var(--dl-accent-soft);
+  color: var(--dl-deep-accent);
+}
+.status-chip.bad {
+  background: #fdecec;
+  color: var(--dl-danger);
+}
+.footnote {
+  display: block;
+  margin-top: 22px;
+  color: var(--dl-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.bottom-bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  left: 50%;
+  bottom: 0;
+  width: 100%;
+  max-width: var(--app-max);
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  background: var(--dl-bg);
+  transform: translateX(-50%);
+}
+.full-btn {
+  width: 100%;
+}
+.danger-btn {
+  color: var(--dl-danger);
 }
 </style>
