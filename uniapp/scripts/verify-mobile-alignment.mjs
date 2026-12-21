@@ -29,10 +29,10 @@ const uiSource = [
 ].join("\n");
 
 /**
- * 该脚本验证本轮 H5 对齐中的结构性约束。视觉尺寸和真实触控仍需浏览器
- * 或真机验收，但这些断言可以防止路由、查询条件或只读边界在后续改动中回退。
+ * 该脚本验证 2.x 移动端的结构性约束，防止路由、查询条件、上传来源或只读边界回退。
  */
 for (const path of [
+  "pages/quick-add/index",
   "pages/routes/index",
   "pages/routes/detail",
   "pages/settings/dictionary",
@@ -82,16 +82,16 @@ for (const action of [
   assert.ok(api.includes(action), `missing dictionary action: ${action}`);
 }
 assert.ok(dictionary.includes("editor-sheet"), "mobile dictionary editor is missing");
-assert.ok(!settings.includes("偏好"), "preference settings must not appear on H5");
+assert.ok(settings.includes("偏好与连接"), "2.x settings title must match Figma 01.6");
 
 for (const detailCopy of [
   "购买记录",
   "出售记录",
   "相关链接",
-  "价格历史",
+  "价格走势",
 ]) {
   assert.ok(uiSource.includes(detailCopy), `missing detail query: ${detailCopy}`);
 }
 assert.ok(!uiSource.includes("资产"), 'user-facing copy must use "物品"');
 
-console.log("H5 alignment structure verified.");
+console.log("H5 2.x alignment structure verified.");

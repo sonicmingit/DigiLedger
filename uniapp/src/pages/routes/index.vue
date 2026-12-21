@@ -1,87 +1,143 @@
 <template>
-  <view class="page route-page">
-    <view class="topbar">
-      <PageBackButton fallback="/pages/assets/home" />
-      <view>
-        <text class="page-title">升级路线</text>
-        <text class="page-subtitle">查看物品的升级历程</text>
+  <view class="page routes-page">
+    <view class="top-bar">
+      <text class="page-title">升级路线</text>
+      <view class="top-actions">
+        <view
+          class="icon-circle touch"
+          :class="{ active: statusFilter !== 'ALL' }"
+          role="button"
+          tabindex="0"
+          aria-label="筛选路线"
+          @click="pickStatus"
+        >
+          <image src="/static/icons/sliders.svg" mode="aspectFit" aria-hidden="true" />
+        </view>
+        <view class="icon-circle touch" role="button" tabindex="0" aria-label="偏好与连接" @click="openSettings">
+          <image src="/static/icons/user.svg" mode="aspectFit" aria-hidden="true" />
+        </view>
       </view>
     </view>
+
     <view v-if="loading" class="loading">加载路线…</view>
-    <view
-      v-else-if="error"
-      class="error touch"
-      role="button"
-      tabindex="0"
-      @click="load"
-      @keyup.enter="load"
-      @keyup.space="load"
-      >{{ error }}，点击重试</view
-    >
-    <view v-else-if="!routes.length" class="empty card">暂无升级路线</view>
-    <view
-      v-for="route in routes"
-      :key="route.id"
-      class="route-card card touch"
-      role="button"
-      tabindex="0"
-      @click="openRoute(route.id)"
-      @keyup.enter="openRoute(route.id)"
-      @keyup.space="openRoute(route.id)"
-    >
-      <view class="route-covers">
-        <image
-          v-for="(cover, index) in route.coverImageUrls?.slice(0, 3)"
-          :key="cover"
-          :src="resolveMediaUrl(cover)"
-          mode="aspectFill"
-          aria-hidden="true"
-          :style="{ zIndex: 3 - index }"
-        />
-        <view v-if="!route.coverImageUrls?.length" class="route-fallback">
-          <image
-            src="/static/icons/upgrade.svg"
-            mode="aspectFit"
-            aria-hidden="true"
+    <view v-else-if="error" class="error touch" @click="load">{{ error }}，点击重试</view>
+    <view v-else-if="!visibleRoutes.length" class="empty">暂无升级路线</view>
+    <template v-else>
+      <!-- 主推路线大卡片 (01.3) -->
+      <view
+        v-if="featuredRoute"
+        class="featured-card card touch"
+        role="button"
+        tabindex="0"
+        @click="openRoute(featuredRoute.id)"
+      >
+        <view class="featured-head">
+          <view>
+            <text class="featured-title">{{ featuredRoute.name }}</text>
+            <text class="featured-meta">
+              {{ featuredRoute.actualSummary?.assetCount || 0 }} 件物品 · 净投入 {{ money(featuredRoute.actualSummary?.netInvestment) }}
+            </text>
+          </view>
+          <text class="arrow-ne">↗</text>
+        </view>
+
+        <view class="featured-diagram">
+          <view class="diagram-col" v-for="col in featuredCovers" :key="col.key">
+            <view class="node-box large">
+              <MediaImage v-if="col.top" :src="resolveMediaUrl(col.top)" mode="aspectFill" />
+              <image v-else class="fallback-icon" src="/static/icons/nav-routes.svg" mode="aspectFit" aria-hidden="true" />
+            </view>
+            <text class="up-arrow">↑</text>
+            <view class="node-box small">
+              <MediaImage v-if="col.bottom" :src="resolveMediaUrl(col.bottom)" mode="aspectFill" />
+              <image v-else class="fallback-icon small-icon" src="/static/icons/nav-assets.svg" mode="aspectFit" aria-hidden="true" />
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view v-if="otherRoutes.length" class="other-head">
+        <text class="other-title">其他路线</text>
+        <text class="other-hint">只读查看</text>
+      </view>
+
+      <view
+        v-for="(route, index) in otherRoutes"
+        :key="route.id"
+        class="route-row touch"
+        role="button"
+        tabindex="0"
+        @click="openRoute(route.id)"
+      >
+        <view class="route-thumb" :class="index % 2 === 0 ? 'tone-gray' : 'tone-white'">
+          <MediaImage
+            v-if="route.coverImageUrls?.[0]"
+            :src="resolveMediaUrl(route.coverImageUrls[0])"
+            mode="aspectFill"
           />
+          <image v-else class="fallback-icon" src="/static/icons/nav-routes.svg" mode="aspectFit" aria-hidden="true" />
         </view>
+        <view class="route-copy">
+          <text class="route-name">{{ route.name }}</text>
+          <text class="route-meta">
+            {{ statusLabel(route.status) }} · {{ route.actualSummary?.assetCount || 0 }} 件物品 · 净投入 {{ money(route.actualSummary?.netInvestment) }}
+          </text>
+        </view>
+        <view class="chevron-right" />
       </view>
-      <view class="route-copy">
-        <view class="route-heading">
-          <text>{{ route.name }}</text>
-          <text class="route-state">{{ statusLabel(route.status) }}</text>
-        </view>
-        <text class="route-period">{{ period(route.periodStart, route.periodEnd) }}</text>
-        <view class="route-metrics">
-          <text>{{ route.actualSummary?.assetCount || 0 }} 件物品</text>
-          <text>净投入 {{ money(route.actualSummary?.netInvestment) }}</text>
-        </view>
-      </view>
-    </view>
+    </template>
+
     <BottomNav active="routes" />
   </view>
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { onLoad, onPullDownRefresh } from "@dcloudio/uni-app";
 import BottomNav from "@/components/BottomNav.vue";
-import PageBackButton from "@/components/PageBackButton.vue";
+import MediaImage from "@/components/MediaImage.vue";
 import { api, type UpgradeRoute } from "@/services/api";
 import { resolveMediaUrl } from "@/services/media";
 
 const routes = ref<UpgradeRoute[]>([]),
+  statusFilter = ref<"ALL" | "ACTIVE" | "COMPLETED" | "ARCHIVED">("ALL"),
   loading = ref(false),
   error = ref("");
 
+const visibleRoutes = computed(() =>
+  statusFilter.value === "ALL"
+    ? routes.value
+    : routes.value.filter((r) => (r.status || "ACTIVE") === statusFilter.value),
+);
+const featuredRoute = computed(() => visibleRoutes.value[0]);
+const otherRoutes = computed(() => visibleRoutes.value.slice(1));
+const featuredCovers = computed(() => {
+  const covers = featuredRoute.value?.coverImageUrls || [];
+  return [
+    { key: "left", top: covers[0] || "", bottom: covers[2] || "" },
+    { key: "right", top: covers[1] || "", bottom: covers[3] || "" },
+  ];
+});
+
 const money = (value?: number) =>
-    `¥ ${Number(value || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`,
+    `¥${Number(value || 0).toLocaleString("zh-CN", { maximumFractionDigits: 0 })}`,
   statusLabel = (status?: UpgradeRoute["status"]) =>
-    status === "COMPLETED" ? "已完成" : status === "ARCHIVED" ? "已归档" : "进行中",
-  period = (start?: string | null, end?: string | null) => {
-    if (!start && !end) return "尚未形成时间跨度";
-    return `${start?.slice(0, 7) || "—"} 至 ${end?.slice(0, 7) || "现在"}`;
-  };
+    status === "COMPLETED" ? "已完成" : status === "ARCHIVED" ? "已归档" : "进行中";
+
+function pickStatus() {
+  const opts: Array<{ label: string; value: typeof statusFilter.value }> = [
+    { label: "全部路线", value: "ALL" },
+    { label: "进行中", value: "ACTIVE" },
+    { label: "已完成", value: "COMPLETED" },
+    { label: "已归档", value: "ARCHIVED" },
+  ];
+  uni.showActionSheet({
+    itemList: opts.map((o) => o.label),
+    success: (res) => {
+      if (opts[res.tapIndex]) statusFilter.value = opts[res.tapIndex].value;
+    },
+  });
+}
 
 async function load() {
   loading.value = true;
@@ -98,113 +154,167 @@ async function load() {
     uni.stopPullDownRefresh();
   }
 }
-const back = () => uni.navigateBack(),
-  openRoute = (id: number) =>
-    uni.navigateTo({ url: `/pages/routes/detail?id=${id}` });
+
+const openRoute = (id: number) =>
+    uni.navigateTo({ url: `/pages/routes/detail?id=${id}` }),
+  openSettings = () => uni.navigateTo({ url: "/pages/settings/index" });
 
 onLoad(load);
 onPullDownRefresh(load);
 </script>
 
 <style scoped>
-.route-page {
-  padding-bottom: calc(104px + env(safe-area-inset-bottom));
+.routes-page {
+  background: var(--dl-bg);
 }
-.topbar {
+.top-bar {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-lg);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
 }
-.back {
-  width: 34px;
-  justify-content: flex-start;
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.back-icon {
-  width: 10px;
-  height: 10px;
-  border-left: 2px solid var(--dl-text);
-  border-bottom: 2px solid var(--dl-text);
-  transform: rotate(45deg);
+.icon-circle.active {
+  background: var(--dl-lime);
 }
-.page-subtitle {
+.featured-card {
+  padding: 22px 20px 24px;
+  border-radius: 28px;
   display: block;
 }
-.route-card {
-  min-height: 132px;
-  margin-bottom: var(--space-sm);
-  padding: var(--space-sm);
-  justify-content: flex-start;
+.featured-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
 }
-.route-covers {
-  width: 96px;
-  min-width: 96px;
-  height: 96px;
-  position: relative;
+.featured-title,
+.featured-meta {
+  display: block;
 }
-.route-covers > image {
-  position: absolute;
-  width: 72px;
-  height: 96px;
-  border: 3px solid var(--color-surface);
-  border-radius: var(--radius-input);
+.featured-title {
+  color: var(--dl-ink);
+  font-size: 22px;
+  font-weight: 700;
 }
-.route-covers > image:nth-child(2) {
-  left: var(--space-sm);
+.featured-meta {
+  margin-top: 6px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
 }
-.route-covers > image:nth-child(3) {
-  left: var(--space-lg);
+.arrow-ne {
+  color: var(--dl-ink);
+  font-size: 18px;
+  font-weight: 600;
 }
-.route-fallback {
-  width: 96px;
-  height: 96px;
-  border-radius: var(--radius-card);
-  background: var(--dl-accent-soft);
+.featured-diagram {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.diagram-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.node-box {
+  border-radius: 22px;
+  background: var(--dl-bg-alt);
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.route-fallback image {
-  width: 34px;
-  height: 34px;
+.node-box.large {
+  width: 112px;
+  height: 92px;
 }
-.route-copy {
-  min-width: 0;
-  flex: 1;
-  margin-left: var(--space-sm);
+.node-box.small {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
 }
-.route-heading {
+.up-arrow {
+  margin: 8px 0;
+  color: var(--dl-ink);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+}
+.fallback-icon {
+  width: 30px;
+  height: 30px;
+  filter: brightness(0);
+  opacity: 0.48;
+}
+.small-icon {
+  width: 22px;
+  height: 22px;
+}
+.other-head {
+  margin: 26px 0 10px;
   display: flex;
-  align-items: center;
-  gap: var(--space-xs);
+  align-items: baseline;
+  justify-content: space-between;
 }
-.route-heading > text:first-child {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-base);
+.other-title {
+  color: var(--dl-ink);
+  font-size: 18px;
   font-weight: 700;
 }
-.route-state {
-  padding: var(--space-2xs) var(--space-xs);
-  border-radius: var(--radius-pill);
-  background: var(--dl-accent-soft);
-  font-size: var(--text-xs);
+.other-hint {
+  color: var(--dl-muted);
+  font-size: 12px;
 }
-.route-period {
-  display: block;
-  margin-top: var(--space-xs);
-  color: var(--dl-text-secondary);
-  font-size: var(--text-xs);
+.route-row {
+  min-height: 82px;
+  padding: 8px 0;
+  justify-content: flex-start;
+  gap: 14px;
 }
-.route-metrics {
+.route-thumb {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border-radius: 18px;
+  overflow: hidden;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs) var(--space-sm);
-  margin-top: var(--space-md);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  align-items: center;
+  justify-content: center;
+}
+.route-thumb.tone-gray {
+  background: var(--dl-bg-alt);
+}
+.route-thumb.tone-white {
+  background: var(--dl-white);
+}
+.route-copy {
+  flex: 1;
+  min-width: 0;
+}
+.route-name,
+.route-meta {
+  display: block;
+}
+.route-name {
+  color: var(--dl-ink);
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.route-meta {
+  margin-top: 5px;
+  color: var(--dl-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

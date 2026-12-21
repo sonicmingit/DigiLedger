@@ -1,87 +1,126 @@
 <template>
-  <view class="page detail-page">
-    <view class="top">
-      <PageBackButton fallback="/pages/wishlist/index" />
-      <text class="title">心愿详情</text>
-      <view class="top-actions">
-        <button class="top-action edit-button" @click="edit">编辑</button>
-        <button class="top-action delete-top-button" @click="remove">
-          删除
-        </button>
-      </view>
-    </view>
+  <view class="page-flush wish-detail-page">
     <view v-if="loading" class="loading">加载心愿…</view>
-    <view v-else-if="error" class="error">{{ error }}</view>
+    <view v-else-if="error" class="error touch" @click="load">{{ error }}，点击重试</view>
     <template v-else-if="item">
       <view class="hero">
-        <image v-if="item.imageUrl" :src="resolveMediaUrl(item.imageUrl)" mode="aspectFill" />
-        <text v-else>{{ item.name.slice(0, 2) }}</text>
-        <view class="status">{{ item.status || "未购买" }}</view>
-      </view>
-      <view class="headline">
-        <view>
-          <text class="name">{{ item.name }}</text>
-          <text class="meta">{{ [item.brandName, item.model].filter(Boolean).join(" · ") || item.categoryName || "未分类" }}</text>
+        <view class="top-bar">
+          <PageBackButton fallback="/pages/wishlist/index" />
+          <text class="top-title">心愿详情</text>
+          <text class="top-edit touch" role="button" tabindex="0" @click="edit">编辑</text>
         </view>
-        <text class="price">{{ money(item.currentPrice || item.expectedPrice) }}</text>
-      </view>
-      <view v-if="item.tags?.length" class="tags">
-        <text
-          v-for="tag in item.tags"
-          :key="tag.id"
-          :style="{ background: tag.color || 'var(--dl-accent-soft)' }"
-        >
-          {{ tag.name }}
-        </text>
-      </view>
-      <view class="card info">
-        <view><text>目标价</text><text>{{ money(item.expectedPrice) }}</text></view>
-        <view><text>关注价格</text><text>{{ money(item.currentPrice) }}</text></view>
-        <view><text>价格更新时间</text><text>{{ formatDate(item.lastPriceAt) }}</text></view>
-        <view><text>优先级</text><text>{{ priorityLabel(item.priority) }}</text></view>
-        <view><text>来源</text><text>{{ item.source || "—" }}</text></view>
-        <view><text>创建时间</text><text>{{ item.createdAt?.slice(0, 10) || "—" }}</text></view>
-        <view v-if="item.status === '已购买'"
-          ><text>购买时间</text><text>{{ formatDate(item.purchasedAt) }}</text></view
-        >
-        <view v-if="item.status === '已购买'"
-          ><text>实际购买价</text><text>{{ money(item.purchasedPrice) }}</text></view
-        >
-        <view v-if="item.status === '已购买'"
-          ><text>购买价差</text><text>{{ signedMoney(item.purchasePriceDiff) }}</text></view
-        >
-      </view>
-      <view class="history-heading">
-        <text>价格历史</text><text>{{ history.length }} 条</text>
-      </view>
-      <view v-if="history.length" class="history card">
-        <view v-for="point in history" :key="`${point.capturedAt}-${point.price}`">
-          <text>{{ formatDate(point.capturedAt) }}</text>
-          <text>{{ money(point.price) }}</text>
+
+        <view class="hero-content">
+          <view class="hero-copy">
+            <text class="hero-name">{{ item.name }}</text>
+            <view class="priority-pill">
+              <text>{{ priorityLabel(item.priority) }}</text>
+            </view>
+            <text class="hero-meta">
+              {{ [item.source || item.categoryName, formatUpdated(item.lastPriceAt || item.createdAt)].filter(Boolean).join(" · ") }}
+            </text>
+          </view>
+          <view class="hero-visual">
+            <MediaImage v-if="item.imageUrl" :src="resolveMediaUrl(item.imageUrl)" mode="aspectFill" />
+            <view v-else class="hero-monogram">
+              <text>{{ item.name.slice(0, 2) }}</text>
+            </view>
+          </view>
         </view>
       </view>
-      <view v-else class="empty-history card">暂无价格记录</view>
-      <view v-if="item.link" class="card link-card" @click="copyLink">
-        <text>商品链接</text><text>{{ item.link }}</text>
+
+      <view class="sheet-surface detail-sheet">
+        <view class="price-head">
+          <view>
+            <text class="price-label">当前关注价</text>
+            <text class="price-big">{{ money(item.currentPrice || item.expectedPrice) }}</text>
+          </view>
+          <view class="target-side">
+            <text class="target-val">目标 {{ money(item.expectedPrice) }}</text>
+            <text class="target-diff" :class="{ reached: isReached }">{{ diffLabel }}</text>
+          </view>
+        </view>
+
+        <view class="chart-head">
+          <text class="section-title">价格走势</text>
+          <text
+            v-if="history.length"
+            class="all-link touch"
+            role="button"
+            tabindex="0"
+            @click="showHistory = !showHistory"
+          >
+            {{ showHistory ? "收起记录" : `全部记录 (${history.length}) →` }}
+          </text>
+        </view>
+
+        <view v-if="history.length" class="trend-wrap">
+          <view class="trend-top-label">
+            <text>{{ money(maxPrice) }}</text>
+            <text class="trend-latest">{{ money(latestPrice) }}</text>
+          </view>
+          <svg class="trend-svg" viewBox="0 0 330 90" aria-hidden="true">
+            <line x1="0" y1="10" x2="330" y2="10" stroke="#d5dad0" stroke-width="1.3" stroke-dasharray="4 5" />
+            <line x1="0" y1="78" x2="330" y2="78" stroke="#29c477" stroke-width="1.3" stroke-dasharray="4 5" />
+            <polyline
+              :points="chartPoints"
+              fill="none"
+              stroke="#3d5f0b"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle :cx="chartEnd.x" :cy="chartEnd.y" r="5" fill="#3d5f0b" />
+          </svg>
+          <view class="trend-axis">
+            <text>{{ firstDate }}</text>
+            <text class="target-mark">目标 {{ money(item.expectedPrice) }}</text>
+            <text>{{ lastDate }}</text>
+          </view>
+        </view>
+        <view v-else class="empty-history">暂无价格历史，点击底部「更新价格」记录</view>
+
+        <view v-if="showHistory && history.length" class="history-list">
+          <view v-for="point in history" :key="`${point.capturedAt}-${point.price}`" class="kv-row">
+            <text class="kv-label">{{ formatDate(point.capturedAt) }}</text>
+            <text class="kv-value">{{ money(point.price) }}</text>
+          </view>
+        </view>
+
+        <view class="meta-rows">
+          <view v-if="item.status === '已购买'" class="kv-row">
+            <text class="kv-label">实际购买价</text>
+            <text class="kv-value">{{ money(item.purchasedPrice) }}</text>
+          </view>
+          <view v-if="item.link" class="kv-row touch" @click="copyLink">
+            <text class="kv-label">商品链接</text>
+            <text class="kv-value">点击复制 ↗</text>
+          </view>
+          <view v-if="item.notes" class="kv-row">
+            <text class="kv-label">备注</text>
+            <text class="kv-value">{{ item.notes }}</text>
+          </view>
+          <view class="kv-row touch" role="button" tabindex="0" @click="remove">
+            <text class="kv-label danger-text">删除心愿</text>
+            <view class="chevron-right" />
+          </view>
+        </view>
       </view>
-      <view class="card note">
-        <text>备注</text><text>{{ item.notes || "暂无备注" }}</text>
-      </view>
-      <button
-        v-if="item.convertedAssetId"
-        class="action-button converted-button"
-        @click="openConvertedAsset"
-      >
-        查看已购物品
-      </button>
-      <view v-if="item.status !== '已购买'" class="primary-actions">
-        <button class="action-button price-button" @click="openPrice">
-          更新关注价格
+
+      <view class="bottom-bar">
+        <button
+          v-if="item.convertedAssetId"
+          class="primary right-btn"
+          @click="openConvertedAsset"
+        >
+          查看已购物品
         </button>
-        <button class="action-button purchase-button" @click="openPurchase">
-          标记已购买
-        </button>
+        <template v-else-if="item.status !== '已购买'">
+          <button class="primary ghost left-btn" @click="openPrice">更新价格</button>
+          <button class="primary right-btn" @click="openPurchase">已购买，转为物品</button>
+        </template>
       </view>
+
       <WishlistActionSheets
         ref="actionSheets"
         :wishlist="item"
@@ -93,44 +132,94 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
+import PageBackButton from "@/components/PageBackButton.vue";
+import WishlistActionSheets from "@/components/WishlistActionSheets.vue";
+import MediaImage from "@/components/MediaImage.vue";
 import { api, type PricePoint, type Wishlist } from "@/services/api";
 import { resolveMediaUrl } from "@/services/media";
-import WishlistActionSheets from "@/components/WishlistActionSheets.vue";
-import PageBackButton from "@/components/PageBackButton.vue";
 
 const id = ref(0),
   item = ref<Wishlist>(),
   history = ref<PricePoint[]>([]),
+  showHistory = ref(false),
   actionSheets = ref<InstanceType<typeof WishlistActionSheets>>(),
   loading = ref(true),
   error = ref("");
+
 const money = (value?: number) =>
-    `¥ ${Number(value || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`,
-  signedMoney = (value?: number) =>
-    value == null
-      ? "—"
-      : `${value > 0 ? "+" : ""}${money(value)}`,
+    `¥${Number(value || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`,
   formatDate = (value?: string) => value?.slice(0, 10) || "—",
+  formatUpdated = (value?: string) => (value ? `${value.slice(5, 10).replace("-", "月")}日更新` : ""),
   priorityLabel = (priority?: number) =>
-    priority === 3 ? "高" : priority === 1 ? "低" : "中",
-  back = () => uni.navigateBack(),
-  edit = () => uni.navigateTo({ url: `/pages/wishlist/editor?id=${id.value}` });
-const openPrice = () => actionSheets.value?.openPrice();
-const openPurchase = () => actionSheets.value?.openPurchase();
+    priority === 3 ? "高优先级" : priority === 1 ? "低优先级" : "中优先级";
+
+const isReached = computed(() => {
+  const cur = Number(item.value?.currentPrice || 0);
+  const target = Number(item.value?.expectedPrice || 0);
+  return cur > 0 && target > 0 && cur <= target;
+});
+const diffLabel = computed(() => {
+  const cur = Number(item.value?.currentPrice || 0);
+  const target = Number(item.value?.expectedPrice || 0);
+  if (!target) return "未设目标价";
+  if (cur > 0 && cur <= target) return "已达目标价";
+  if (cur > target) return `还差 ${money(cur - target)}`;
+  return "待记录价格";
+});
+
+const chronological = computed(() => [...history.value].reverse());
+const maxPrice = computed(() =>
+  Math.max(...chronological.value.map((p) => Number(p.price)), Number(item.value?.expectedPrice || 1)),
+);
+const latestPrice = computed(
+  () => chronological.value[chronological.value.length - 1]?.price ?? item.value?.currentPrice ?? 0,
+);
+const firstDate = computed(() =>
+  (chronological.value[0]?.capturedAt || "").slice(5, 10).replace("-", "."),
+);
+const lastDate = computed(() =>
+  (chronological.value[chronological.value.length - 1]?.capturedAt || "")
+    .slice(5, 10)
+    .replace("-", "."),
+);
+const chartCoords = computed(() => {
+  const rows = chronological.value;
+  if (!rows.length) return [];
+  const target = Number(item.value?.expectedPrice || 0);
+  const min = Math.min(...rows.map((p) => Number(p.price)), target || Infinity);
+  const max = maxPrice.value;
+  const span = Math.max(max - min, 1);
+  return rows.map((p, idx) => ({
+    x: rows.length === 1 ? 165 : 8 + (idx / (rows.length - 1)) * 314,
+    y: 12 + ((max - Number(p.price)) / span) * 62,
+  }));
+});
+const chartPoints = computed(() =>
+  chartCoords.value.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "),
+);
+const chartEnd = computed(
+  () => chartCoords.value[chartCoords.value.length - 1] || { x: 320, y: 60 },
+);
+
+const back = () => uni.navigateBack(),
+  edit = () => uni.navigateTo({ url: `/pages/wishlist/editor?id=${id.value}` }),
+  openPrice = () => actionSheets.value?.openPrice(),
+  openPurchase = () => actionSheets.value?.openPurchase();
+
 async function load() {
   loading.value = true;
+  error.value = "";
   try {
-    const [detail, priceRows] = await Promise.all([
+    const [detailData, priceRows] = await Promise.all([
       api.wishlistDetail(id.value),
       api.wishlistPriceHistory(id.value).catch(() => []),
     ]);
-    item.value = detail;
+    item.value = detailData;
     history.value = [...priceRows].sort(
       (a, b) =>
-        new Date(b.capturedAt || 0).getTime() -
-        new Date(a.capturedAt || 0).getTime(),
+        new Date(b.capturedAt || 0).getTime() - new Date(a.capturedAt || 0).getTime(),
     );
   } catch (e) {
     error.value = (e as Error).message;
@@ -144,9 +233,7 @@ function copyLink() {
 }
 function openConvertedAsset() {
   if (!item.value?.convertedAssetId) return;
-  uni.navigateTo({
-    url: `/pages/assets/detail?id=${item.value.convertedAssetId}`,
-  });
+  uni.navigateTo({ url: `/pages/assets/detail?id=${item.value.convertedAssetId}` });
 }
 function openPurchasedAsset(assetId: number) {
   uni.redirectTo({ url: `/pages/assets/detail?id=${assetId}` });
@@ -155,7 +242,7 @@ function remove() {
   uni.showModal({
     title: "删除心愿",
     content: "确认删除这条心愿？",
-    confirmColor: "#c33",
+    confirmColor: "#d94b4b",
     success: async (result) => {
       if (!result.confirm) return;
       await api.deleteWishlist(id.value);
@@ -163,6 +250,7 @@ function remove() {
     },
   });
 }
+
 onLoad((query) => {
   id.value = Number(query?.id || 0);
   load();
@@ -173,231 +261,215 @@ onShow(() => {
 </script>
 
 <style scoped>
-.detail-page {
-  padding-bottom: 40px;
-}
-.top {
-  height: 48px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-.back {
-  width: 38px;
-  justify-content: flex-start;
-}
-.back-icon {
-  width: 10px;
-  height: 10px;
-  border-left: 2px solid var(--dl-text);
-  border-bottom: 2px solid var(--dl-text);
-  transform: rotate(45deg);
-}
-.title {
-  min-width: 0;
-  font-size: 22px;
-  font-weight: 700;
-}
-.top-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-.top-action {
-  width: 56px;
-  min-height: 36px;
-  height: 36px;
-  margin: 0;
-  padding: 0 var(--space-sm);
-  border: var(--rule-hairline);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--text-sm);
-  font-weight: 700;
-  line-height: 1;
-  text-align: center;
-}
-.delete-top-button {
-  color: var(--color-danger);
+.wish-detail-page {
+  background: var(--dl-accent-soft);
 }
 .hero {
-  height: 245px;
-  position: relative;
-  overflow: hidden;
-  border-radius: 0 0 28px 28px;
   background: var(--dl-accent-soft);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 48px;
-  font-weight: 700;
+  padding: calc(max(var(--status-bar-height, 0px), 12px) + 12px) 20px 32px;
 }
-.hero image {
-  width: 100%;
-  height: 100%;
-}
-.status {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  padding: 0 16px;
-  min-height: 36px;
-  border-radius: 999px;
-  background: var(--dl-black);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  font-size: 11px;
-}
-.headline {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  margin: 24px 0 20px;
-}
-.name,
-.meta {
-  display: block;
-}
-.name {
-  font-size: 23px;
-  font-weight: 700;
-}
-.meta {
-  margin-top: 5px;
-  color: var(--dl-text-secondary);
-  font-size: 12px;
-}
-.price {
-  font-size: 18px;
-  font-weight: 700;
-}
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin: -8px 0 16px;
-}
-.tags text {
-  min-height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  font-size: 10px;
-}
-.info,
-.note,
-.link-card {
-  padding: 15px 18px;
-}
-.history-heading {
+.top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 22px 0 10px;
 }
-.history-heading text:first-child {
+.top-title {
+  color: var(--dl-ink);
   font-size: 17px;
   font-weight: 700;
 }
-.history-heading text:last-child {
-  color: var(--dl-text-secondary);
-  font-size: 10px;
+.top-edit {
+  min-width: 44px;
+  color: var(--dl-ink);
+  font-size: 15px;
+  font-weight: 600;
 }
-.history {
-  padding: 7px 16px;
-  box-shadow: none;
-}
-.history view {
-  min-height: 48px;
+.hero-content {
+  margin-top: 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--dl-bg);
-  font-size: 12px;
+  gap: 14px;
 }
-.history view:last-child {
-  border-bottom: 0;
+.hero-copy {
+  flex: 1;
+  min-width: 0;
 }
-.history view text:first-child {
-  color: var(--dl-text-secondary);
-}
-.history view text:last-child {
-  font-weight: 700;
-}
-.empty-history {
-  padding: 24px;
-  color: var(--dl-muted);
-  text-align: center;
-  font-size: 11px;
-  box-shadow: none;
-}
-.info view {
-  display: flex;
-  justify-content: space-between;
-  padding: 7px 0;
-  font-size: 12px;
-}
-.info view text:first-child,
-.note text:first-child,
-.link-card text:first-child {
-  color: var(--dl-text-secondary);
-}
-.note,
-.link-card {
-  margin-top: 14px;
-  font-size: 12px;
-}
-.note text,
-.link-card text {
+.hero-name {
   display: block;
+  color: var(--dl-ink);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
 }
-.note text:last-child,
-.link-card text:last-child {
-  margin-top: 6px;
-  overflow-wrap: anywhere;
-  line-height: 1.55;
+.priority-pill {
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--dl-white);
+  color: var(--dl-ink);
+  font-size: 12px;
+  font-weight: 600;
 }
-.primary-actions {
-  margin-top: var(--space-lg);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-sm);
+.hero-meta {
+  display: block;
+  margin-top: 18px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
 }
-.action-button {
-  min-height: 44px;
-  height: 44px;
-  margin: 0;
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-pill);
+.hero-visual {
+  width: 134px;
+  height: 134px;
+  flex: 0 0 134px;
+  border-radius: 28px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-sm);
+}
+.hero-monogram {
+  width: 120px;
+  height: 120px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
   font-weight: 700;
-  line-height: 1;
-  text-align: center;
+  color: var(--dl-ink);
 }
-.converted-button {
-  border: var(--rule-hairline);
-  background: var(--color-surface);
-  color: var(--color-ink);
+.detail-sheet {
+  margin-top: -12px;
+  padding-bottom: calc(108px + env(safe-area-inset-bottom));
 }
-.price-button,
-.purchase-button {
-  border: 1px solid var(--color-accent-deep);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  box-shadow: 0 3px 0 var(--color-accent-deep);
+.price-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
 }
-.converted-button {
-  width: min(100%, 296px);
-  margin: var(--space-lg) auto 0;
+.price-label {
+  display: block;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+}
+.price-big {
+  display: block;
+  margin-top: 6px;
+  color: var(--dl-ink);
+  font-family: var(--font-num);
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.target-side {
+  text-align: right;
+}
+.target-val,
+.target-diff {
+  display: block;
+}
+.target-val {
+  color: var(--dl-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.target-diff {
+  margin-top: 4px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+}
+.target-diff.reached {
+  color: var(--dl-success);
+  font-weight: 600;
+}
+.chart-head {
+  margin: 28px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.section-title {
+  color: var(--dl-ink);
+  font-size: 18px;
+  font-weight: 700;
+}
+.all-link {
+  min-height: 32px;
+  color: var(--dl-text-secondary);
+  font-size: 13px;
+}
+.trend-wrap {
+  padding: 6px 0 10px;
+}
+.trend-top-label {
+  display: flex;
+  justify-content: space-between;
+  color: var(--dl-text-secondary);
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.trend-latest {
+  color: var(--dl-ink);
+  font-weight: 700;
+}
+.trend-svg {
+  width: 100%;
+  height: 90px;
+  display: block;
+}
+.trend-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--dl-muted);
+  font-family: var(--font-num);
+  font-size: 12px;
+}
+.target-mark {
+  color: var(--dl-success);
+  font-weight: 600;
+}
+.empty-history {
+  padding: 20px 0;
+  color: var(--dl-muted);
+  font-size: 13px;
+}
+.history-list {
+  margin-top: 8px;
+}
+.meta-rows {
+  margin-top: 16px;
+}
+.danger-text {
+  color: var(--dl-danger);
+}
+.bottom-bar {
+  position: fixed;
+  z-index: var(--z-sticky);
+  left: 50%;
+  bottom: 0;
+  width: 100%;
+  max-width: var(--app-max);
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom));
+  background: var(--dl-white);
+  display: flex;
+  gap: 12px;
+  transform: translateX(-50%);
+}
+.left-btn {
+  width: 114px;
+  flex: 0 0 114px;
+}
+.right-btn {
+  flex: 1;
 }
 </style>

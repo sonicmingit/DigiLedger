@@ -2,10 +2,9 @@
 
 ## 1. 设计源
 
-- Figma 文件：`https://www.figma.com/design/0l4BbT07ZRmYxgNjL89pkz`
-- H5 原型根节点：`12:2`
-- PC 原型根节点：`16:2`
-- 共享组件页：`4:3`
+- PC Figma 文件：`https://www.figma.com/design/0l4BbT07ZRmYxgNjL89pkz`（PC 根节点 `16:2`，共享组件 `4:3`）
+- 移动端 2.x Figma 文件：`https://www.figma.com/design/1DI2gMTe0vFGbwzRnScggc/%E7%A7%BB%E5%8A%A8%E7%AB%AF`（根节点 `0:1`，目标画板 `390 × 844`）
+- 移动端 1.x 旧原型与终版 APK（`v1.0.17`）已归档至分支 `archive/mobile-v1.x`、标签 `mobile-v1.0.17` 及目录 `uniapp/archive/v1.x/`
 - 设计实现必须以 Figma 节点属性和截图为准，旧前端只作为业务流程参考。
 
 ## 2. 目录边界
@@ -52,19 +51,23 @@
 
 既有新增/编辑、购买记录、出售、上传、心愿转物品等流程可使用同风格抽屉或弹窗承载，但不得破坏主画板结构。
 
-## 5. H5 / Android 页面
+## 5. H5 / Android 2.x 页面
 
-目标画板 393 × 852，支持安全区，主操作触控高度不小于 48px，底部导航固定为物品、心愿、统计、设置。
+目标画板 390 × 844，支持安全区，主操作按钮高 54px、点击区域不小于 44×44px，底部 5 槽深色导航固定为：物品、心愿单、中央新增（荧光绿圆角方块）、路线、统计；偏好与连接位于各主 Tab 页右上角个人圆形按钮。
 
-| 页面 | Figma 节点 | 建议页面路径 |
+| 页面 | Figma 节点 | 页面路径 |
 | --- | --- | --- |
-| 物品首页 | `12:5` | `pages/assets/home` |
-| 搜索筛选 | `12:51` | `pages/assets/search` |
-| 新增编辑 | `13:2` | `pages/assets/editor` |
-| 物品详情 | `13:34` | `pages/assets/detail` |
-| 心愿单 | `14:2` | `pages/wishlist/index` |
-| 数据统计 | `14:46` | `pages/statistics/index` |
-| 设置与分类 | `14:88` | `pages/settings/index` |
+| 物品中心（清单 / 画廊） | `3:21` / `3:28` | `pages/assets/home` |
+| 快速新增 | `3:25` | `pages/quick-add/index` |
+| 搜索与筛选 | `3:29` / `3:30` | `pages/assets/search` |
+| 新增与主购（2 步） | `3:44` / `3:45` | `pages/assets/editor` |
+| 物品详情 / 规格 / 收支 | `3:35` / `3:36` / `3:53` | `pages/assets/detail` |
+| 心愿单 | `3:22` | `pages/wishlist/index` |
+| 心愿详情 / 编辑 | `3:63` / `3:66` | `pages/wishlist/detail` / `editor` |
+| 升级路线 / 并行路线图 | `3:23` / `3:78` / `3:79` | `pages/routes/index` / `detail` |
+| 账本总览 / 支出分析 | `3:24` / `3:97` | `pages/statistics/index` |
+| 偏好与连接 / 服务地址 | `3:26` / `3:101` | `pages/settings/index` |
+| 登录 | `3:100` | `pages/login/index` |
 
 必须同时支持 H5 和 `app-android` 编译，避免只在浏览器 DOM 中可用的 API。
 

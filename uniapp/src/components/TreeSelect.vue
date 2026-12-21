@@ -280,18 +280,19 @@ watch(
 }
 .tree-trigger {
   width: 100%;
-  min-height: 48px;
-  padding: 0 var(--space-sm);
-  border: var(--rule-hairline);
-  border-radius: var(--radius-input);
-  background: var(--color-paper-2);
+  min-height: 50px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--dl-card);
+  box-shadow: 0 4px 14px rgba(15, 16, 14, 0.035);
   justify-content: space-between;
   gap: var(--space-sm);
-  color: var(--color-ink);
-  font-size: var(--text-sm);
+  color: var(--dl-text);
+  font-size: 15px;
 }
 .tree-trigger.open {
-  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
 }
 .tree-trigger.disabled {
   opacity: 0.48;
@@ -471,3 +472,6 @@ watch(
   font-weight: 700;
 }
 </style>
+
+
+

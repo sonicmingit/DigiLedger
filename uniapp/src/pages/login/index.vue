@@ -1,59 +1,223 @@
 <template>
-  <view class="login-page">
-    <image class="login-logo" src="/static/app-icon.png" />
-    <text class="login-brand">DIGI LEDGER</text>
-    <text class="login-title">打开我的物品库</text>
-    <text class="login-copy">输入访问密码，继续管理你的数码收藏。</text>
-    <view class="login-fields">
-      <text class="login-label">服务器地址</text>
-      <input v-model="server" placeholder="https://server.example.com/api" :disabled="busy" />
-      <text class="login-label">访问密码</text>
-      <input v-model="password" password placeholder="请输入密码" :maxlength="-1" :disabled="busy" @confirm="submit" />
-      <text class="login-error">{{ message }}</text>
-      <button class="login-button" :loading="busy" :disabled="busy" @click="submit">进入物品库 →</button>
+  <view class="page-flush login-page">
+    <view class="login-hero">
+      <image class="login-logo" src="/static/app-icon.png" mode="aspectFit" />
+      <view class="hero-row">
+        <view class="brand-copy">
+          <text class="brand-name">DigiLedger</text>
+          <text class="brand-sub">数码账本</text>
+        </view>
+        <view class="hero-mark">
+          <image src="/static/icons/nav-assets-active.svg" mode="aspectFit" aria-hidden="true" />
+        </view>
+      </view>
     </view>
-    <text class="login-caption">DigiLedger · 私人物品库</text>
+
+    <view class="sheet-surface login-sheet">
+      <text class="sheet-heading">登录账本</text>
+
+      <input
+        v-model="password"
+        class="login-input"
+        password
+        placeholder="输入访问密码"
+        :maxlength="-1"
+        :disabled="busy"
+        @confirm="submit"
+      />
+
+      <text v-if="message" class="login-error">{{ message }}</text>
+
+      <button class="primary login-submit" :loading="busy" :disabled="busy" @click="submit">
+        登录
+      </button>
+
+      <view class="server-toggle kv-row touch" role="button" tabindex="0" @click="showServer = !showServer">
+        <text class="kv-label">主服务</text>
+        <view class="server-status">
+          <text class="kv-value">{{ serverStatusLabel }}</text>
+          <view class="chevron-right" />
+        </view>
+      </view>
+
+      <view v-if="showServer" class="server-editor">
+        <text class="server-tip">只在本机保存服务地址。</text>
+        <input
+          v-model="server"
+          class="login-input"
+          placeholder="https://server.example.com/api"
+          :disabled="busy"
+        />
+      </view>
+    </view>
   </view>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
-import { Capacitor } from '@capacitor/core';
-import { onLoad } from '@dcloudio/uni-app';
-import { apiRequest, type LoginStatus } from '@/services/http';
-import { getServerProfile, nodeUrl, saveServerProfile } from '@/services/server-profile';
+import { computed, ref } from "vue";
+import { Capacitor } from "@capacitor/core";
+import { onLoad } from "@dcloudio/uni-app";
+import { apiRequest, type LoginStatus } from "@/services/http";
+import { getServerProfile, nodeUrl, saveServerProfile } from "@/services/server-profile";
+
 const profile = getServerProfile();
-const server = ref(nodeUrl(profile, profile.preferred)), password = ref(''), message = ref(''), busy = ref(false);
+const server = ref(nodeUrl(profile, profile.preferred)),
+  password = ref(""),
+  message = ref(""),
+  busy = ref(false),
+  showServer = ref(Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())),
+  connected = ref(false);
+
+const serverStatusLabel = computed(() =>
+  connected.value ? "已连接" : server.value ? "点击配置" : "未设置",
+);
+
 onLoad(async () => {
   if (Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())) return;
   busy.value = true;
   try {
-    const status = await apiRequest<LoginStatus>('/auth/status', { allowFailover: false });
-    if (status.authenticated) uni.reLaunch({ url: '/pages/assets/home' });
-    else if (!status.configured) message.value = '请先在服务器配置 DL_AUTH_PASSWORD 后重启服务';
-  } catch (error) { message.value = (error as Error).message; }
-  finally { busy.value = false; }
+    const status = await apiRequest<LoginStatus>("/auth/status", { allowFailover: false });
+    connected.value = true;
+    if (status.authenticated) uni.reLaunch({ url: "/pages/assets/home" });
+    else if (!status.configured) message.value = "请先在服务器配置 DL_AUTH_PASSWORD 后重启服务";
+  } catch (error) {
+    message.value = (error as Error).message;
+  } finally {
+    busy.value = false;
+  }
 });
+
 async function submit() {
   if (busy.value) return;
-  if (!server.value.trim() || !password.value) { message.value = '请填写服务器地址和密码'; return; }
-  if (Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())) {
-    message.value = 'APK 请填写完整服务器地址，例如 https://ledger.example.com/api'; return;
+  if (!server.value.trim() || !password.value) {
+    message.value = "请填写服务器地址和密码";
+    showServer.value = !server.value.trim();
+    return;
   }
-  busy.value = true; message.value = '';
+  if (Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())) {
+    message.value = "APK 请填写完整服务器地址，例如 https://ledger.example.com/api";
+    showServer.value = true;
+    return;
+  }
+  busy.value = true;
+  message.value = "";
   try {
     const updated = getServerProfile();
-    if (updated.preferred === 'primary') updated.primaryUrl = server.value;
+    if (updated.preferred === "primary") updated.primaryUrl = server.value;
     else updated.secondaryUrl = server.value;
     saveServerProfile(updated);
-    const status = await apiRequest<LoginStatus>('/auth/status', { allowFailover: false });
-    if (!status.configured) throw new Error('请先在服务器配置 DL_AUTH_PASSWORD 后重启服务');
-    await apiRequest('/auth/login', { method: 'POST', data: { password: password.value } });
-    password.value = '';
-    uni.reLaunch({ url: '/pages/assets/home' });
-  } catch (error) { message.value = (error as Error).message; }
-  finally { busy.value = false; }
+    const status = await apiRequest<LoginStatus>("/auth/status", { allowFailover: false });
+    connected.value = true;
+    if (!status.configured) throw new Error("请先在服务器配置 DL_AUTH_PASSWORD 后重启服务");
+    await apiRequest("/auth/login", { method: "POST", data: { password: password.value } });
+    password.value = "";
+    uni.reLaunch({ url: "/pages/assets/home" });
+  } catch (error) {
+    message.value = (error as Error).message;
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 <style scoped>
-.login-page{min-height:100vh;box-sizing:border-box;padding:100rpx 48rpx 60rpx;background:#f5f6f3;color:#171915;display:flex;flex-direction:column}.login-logo{width:96rpx;height:96rpx}.login-brand{font-size:22rpx;letter-spacing:5rpx;margin-top:24rpx;font-weight:700}.login-title{font-size:48rpx;font-weight:700;margin-top:80rpx}.login-copy{font-size:24rpx;color:#70766a;margin-top:20rpx;line-height:1.8}.login-fields{margin-top:56rpx}.login-label{display:block;font-size:24rpx;font-weight:700;margin:28rpx 0 18rpx}.login-fields input{height:100rpx;border:1px solid #c9cec1;border-radius:20rpx;padding:0 28rpx;background:#fff;font-size:28rpx}.login-error{display:block;min-height:72rpx;margin-top:20rpx;color:#b23636;font-size:24rpx;line-height:1.6}.login-button{background:#b7ff3c;border-radius:20rpx;font-size:28rpx;font-weight:700}.login-caption{margin-top:80rpx;font-size:22rpx;color:#70766a;text-align:center}
+.login-page {
+  background: var(--dl-lime);
+}
+.login-hero {
+  background: var(--dl-lime);
+  padding: calc(max(var(--status-bar-height, 0px), 16px) + 36px) 24px 42px;
+}
+.login-logo {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--dl-white);
+  box-shadow: var(--shadow-soft);
+}
+.hero-row {
+  margin-top: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.brand-name,
+.brand-sub {
+  display: block;
+  color: var(--dl-ink);
+}
+.brand-name {
+  font-family: var(--font-num);
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.brand-sub {
+  margin-top: 8px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.hero-mark {
+  width: 92px;
+  height: 92px;
+  border-radius: 28px;
+  background: rgba(23, 25, 21, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hero-mark image {
+  width: 48px;
+  height: 48px;
+  filter: brightness(0);
+}
+.login-sheet {
+  margin-top: -8px;
+  padding: 32px 24px calc(32px + env(safe-area-inset-bottom));
+}
+.sheet-heading {
+  display: block;
+  color: var(--dl-ink);
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 24px;
+}
+.login-input {
+  width: 100%;
+  height: 56px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--dl-bg);
+  color: var(--dl-ink);
+  font-size: 16px;
+}
+.login-error {
+  display: block;
+  margin-top: 12px;
+  color: var(--dl-danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.login-submit {
+  width: 100%;
+  margin-top: 24px;
+}
+.server-toggle {
+  margin-top: 32px;
+}
+.server-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.server-editor {
+  margin-top: 14px;
+}
+.server-tip {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--dl-muted);
+  font-size: 12px;
+}
 </style>

@@ -1,4 +1,5 @@
 const fallbackByRoute: Record<string, string> = {
+  "pages/quick-add/index": "/pages/assets/home",
   "pages/assets/search": "/pages/assets/home",
   "pages/assets/editor": "/pages/assets/home",
   "pages/assets/detail": "/pages/assets/home",
@@ -6,6 +7,7 @@ const fallbackByRoute: Record<string, string> = {
   "pages/wishlist/detail": "/pages/wishlist/index",
   "pages/routes/index": "/pages/assets/home",
   "pages/routes/detail": "/pages/routes/index",
+  "pages/settings/index": "/pages/assets/home",
   "pages/settings/dictionary": "/pages/settings/index",
 };
 

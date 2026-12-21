@@ -332,8 +332,8 @@ onLoad((query) => {
   font-size: 12px;
 }
 .dictionary-list {
-  padding: 4px 0;
-  box-shadow: none;
+  padding: 6px 0;
+  box-shadow: var(--shadow-card);
 }
 .dictionary-row {
   min-height: 66px;
@@ -455,3 +455,6 @@ onLoad((query) => {
   font-size: 14px;
 }
 </style>
+
+
+
