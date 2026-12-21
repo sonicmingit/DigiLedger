@@ -132,17 +132,17 @@
     </div>
 
     <template v-else>
-      <!-- 批量操作栏：选中物品后出现 -->
-      <div v-if="selectedIds.length" class="batch-bar" aria-label="批量操作栏">
+      <!-- 批量操作栏：进入批量模式后出现，未选物品时按钮置灰 -->
+      <div v-if="batchMode" class="batch-bar" aria-label="批量操作栏">
         <div class="batch-bar-left">
           <span class="batch-count mono">已选 <b>{{ selectedIds.length }}</b> 件</span>
           <button type="button" class="batch-link" @click="toggleSelectAll">{{ allPageSelected ? '取消全选' : '全选本页' }}</button>
-          <button type="button" class="batch-link" @click="clearSelection">取消选择</button>
+          <button type="button" class="batch-link" :disabled="!selectedIds.length" @click="clearSelection">取消选择</button>
         </div>
         <div class="batch-bar-right">
-          <button type="button" class="batch-btn" @click="openBatchDialog('status')">编辑状态</button>
-          <button type="button" class="batch-btn" @click="openBatchDialog('category')">修改分类</button>
-          <button type="button" class="batch-btn" @click="openBatchDialog('tags')">添加 / 删除标签</button>
+          <button type="button" class="batch-btn" :disabled="!selectedIds.length" @click="openBatchDialog('status')">编辑状态</button>
+          <button type="button" class="batch-btn" :disabled="!selectedIds.length" @click="openBatchDialog('category')">修改分类</button>
+          <button type="button" class="batch-btn" :disabled="!selectedIds.length" @click="openBatchDialog('tags')">添加 / 删除标签</button>
         </div>
       </div>
 
@@ -154,6 +154,19 @@
             已筛选 {{ activeFilterCount }} 项
             <button type="button" @click="resetFilters">清空</button>
           </span>
+          <button
+            type="button"
+            class="batch-toggle"
+            :class="{ on: batchMode }"
+            :aria-pressed="batchMode"
+            @click="toggleBatchMode"
+          >
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <rect x="2.5" y="2.5" width="15" height="15" rx="4.5" stroke="currentColor" stroke-width="1.7" />
+              <path d="M6.4 10.2l2.5 2.5 4.7-5.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>{{ batchMode ? '退出批量' : '批量操作' }}</span>
+          </button>
         </div>
 
         <div class="view-seg-dark" role="tablist" aria-label="视图切换">
@@ -201,6 +214,7 @@
             <img v-if="asset.coverImageUrl" :src="asset.coverImageUrl" :alt="asset.name" />
             <strong v-else>{{ initials(asset.name) }}</strong>
             <button
+              v-if="batchMode"
               type="button"
               class="asset-check"
               :class="{ on: isSelected(asset.id) }"
@@ -261,7 +275,7 @@
           <table class="assets-table">
             <thead>
               <tr>
-                <th class="col-check">
+                <th v-if="batchMode" class="col-check">
                   <button
                     type="button"
                     class="asset-check"
@@ -306,7 +320,7 @@
                 @click="openDetail(asset.id)"
                 @keyup.enter="openDetail(asset.id)"
               >
-                <td class="col-check" @click.stop>
+                <td v-if="batchMode" class="col-check" @click.stop>
                   <button
                     type="button"
                     class="asset-check"
@@ -583,6 +597,8 @@ const deleteDialogOpen = ref(false)
 const deleteTarget = ref<AssetSummary | null>(null)
 const deleting = ref(false)
 // 批量选择与批量操作
+// 勾选框默认不渲染，避免遮挡封面；点「批量操作」按钮进入批量模式后才出现。
+const batchMode = ref(false)
 const selectedIds = ref<number[]>([])
 const batchDialog = ref<'status' | 'category' | 'tags' | null>(null)
 const batchDialogOpen = ref(false)
@@ -814,6 +830,13 @@ function toggleSelectAll() {
 }
 function clearSelection() {
   selectedIds.value = []
+}
+function toggleBatchMode() {
+  batchMode.value = !batchMode.value
+  if (!batchMode.value) {
+    clearSelection()
+    closeBatchDialog()
+  }
 }
 function openBatchDialog(type: 'status' | 'category' | 'tags') {
   if (!selectedIds.value.length) return
@@ -1120,6 +1143,30 @@ onMounted(async () => {
   cursor: pointer;
   text-decoration: underline;
   padding: 0;
+}
+
+/* 批量操作开关：与「共 N 件」徽标同一行，默认不显示勾选框 */
+.batch-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #dfe3da;
+  background: #fff;
+  color: var(--dl-text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.batch-toggle svg { width: 15px; height: 15px; flex: none; }
+.batch-toggle:hover { border-color: var(--dl-black); color: var(--dl-text); }
+.batch-toggle.on {
+  background: var(--dl-black);
+  border-color: var(--dl-black);
+  color: var(--dl-lime);
 }
 
 .view-seg-dark {
@@ -1553,6 +1600,7 @@ onMounted(async () => {
   padding: 0;
 }
 .batch-link:hover { color: #171915; }
+.batch-link:disabled { opacity: .45; cursor: not-allowed; text-decoration: none; }
 .batch-bar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .batch-btn {
   height: 34px;
@@ -1566,7 +1614,8 @@ onMounted(async () => {
   cursor: pointer;
   transition: background .14s, color .14s;
 }
-.batch-btn:hover { background: var(--dl-black); color: var(--dl-lime); }
+.batch-btn:hover:not(:disabled) { background: var(--dl-black); color: var(--dl-lime); }
+.batch-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* 批量操作弹窗 */
 .batch-dialog-body { padding: 4px 2px 0; }
