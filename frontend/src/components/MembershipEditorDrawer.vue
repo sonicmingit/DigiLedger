@@ -228,7 +228,7 @@ const emit = defineEmits<{
 const billingTypeOptions: Array<{ value: MembershipBillingType; label: string }> = [
   { value: 'PERMANENT', label: '买断' },
   { value: 'RECURRING', label: '周期' },
-  { value: 'ONE_TIME', label: '一次性购入' },
+  { value: 'ONE_TIME', label: '单购' },
 ]
 const currencies = ['CNY', 'USD', 'HKD', 'EUR', 'JPY', 'GBP', 'SGD', 'TWD']
 const todayStr = () => new Date().toISOString().slice(0, 10)

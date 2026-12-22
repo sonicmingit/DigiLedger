@@ -148,7 +148,7 @@ const currencies = ["CNY", "USD", "HKD", "EUR", "JPY"];
 const billingTypes: Array<{ value: MembershipBillingType; label: string }> = [
   { value: "PERMANENT", label: "买断" },
   { value: "RECURRING", label: "周期" },
-  { value: "ONE_TIME", label: "一次性购入" },
+  { value: "ONE_TIME", label: "单购" },
 ];
 const cycleValues: MembershipBillingCycle[] = ["MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM"];
 const cycleLabels = cycleValues.map((k) => CYCLE_TEXT[k]);

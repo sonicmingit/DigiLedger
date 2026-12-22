@@ -119,7 +119,7 @@
         <view class="entry-left">
           <text class="entry-title">数字会员</text>
           <text class="entry-sub">
-            {{ memberNotice > 0 ? `${memberNotice} 项待关注 · 独立统计` : "永久买断 / 周期会员 / 一次性额度" }}
+            {{ memberNotice > 0 ? `${memberNotice} 项待关注 · 独立统计` : "买断 / 周期 / 单购" }}
           </text>
         </view>
         <view class="entry-pill">

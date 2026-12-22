@@ -250,8 +250,8 @@ const money = (v = 0) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumF
 const heroChipText = computed(() => {
   const d = detail.value
   if (!d) return ''
-  if (d.billingType === 'PERMANENT') return '永久买断 · 不参与周期提醒'
-  if (d.billingType === 'ONE_TIME') return `一次性购入 · ${d.oneTimeStats?.activeQuotaCount || 0} 笔进行中`
+  if (d.billingType === 'PERMANENT') return '买断 · 不参与周期提醒'
+  if (d.billingType === 'ONE_TIME') return `单购 · ${d.oneTimeStats?.activeQuotaCount || 0} 笔进行中`
   if (d.renewalIntent === 'AUTO_RENEW') return '周期会员 · 自动续费'
   return `周期会员 · ${STATUS_LABEL[d.status]}`
 })
