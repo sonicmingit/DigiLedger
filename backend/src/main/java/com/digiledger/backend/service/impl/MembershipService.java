@@ -54,7 +54,7 @@ public class MembershipService {
             "WECHAT", "ALIPAY", "GOOGLE", "GITHUB", "OTHER"
     );
     private static final Set<String> ALLOWED_UPDATE_FIELDS = Set.of(
-            "name", "categoryId", "billingCycle", "cycleDays", "usePlatform", "accountHint",
+            "name", "categoryId", "billingType", "billingCycle", "cycleDays", "usePlatform", "accountHint",
             "loginAccount", "loginEmail", "loginPhone", "quickLoginProviders", "quickLoginOther",
             "seatLimit", "icon", "licenseKey", "websiteUrl", "externalNoteUrl",
             "description", "notes", "longTermUntil", "remindEnabled", "remindDays"
@@ -657,12 +657,48 @@ public class MembershipService {
             if (cid != null && categoryMapper.findById(cid) == null) throw new BizException(ErrorCode.MEMBERSHIP_CATEGORY_NOT_FOUND);
             m.setCategoryId(cid);
         }
+        String prevBillingType = m.getBillingType();
+        if (body.has("billingType") && !body.get("billingType").isNull()) {
+            String nextType = body.get("billingType").asText().trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("PERMANENT", "RECURRING", "ONE_TIME").contains(nextType)) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的计费类型：" + nextType);
+            }
+            m.setBillingType(nextType);
+        }
+        boolean billingTypeChanged = !Objects.equals(prevBillingType, m.getBillingType());
         if (body.has("billingCycle")) {
             String next = body.get("billingCycle").isNull() ? "NONE" : body.get("billingCycle").asText().trim().toUpperCase(Locale.ROOT);
             m.setBillingCycle(next);
         }
         if (body.has("cycleDays")) {
             m.setCycleDays(body.get("cycleDays").isNull() ? null : body.get("cycleDays").asInt());
+        }
+        if (billingTypeChanged) {
+            if ("RECURRING".equals(m.getBillingType())) {
+                if (m.getBillingCycle() == null || "NONE".equals(m.getBillingCycle())) {
+                    m.setBillingCycle("MONTHLY");
+                }
+                if (!"CUSTOM".equals(m.getBillingCycle())) {
+                    m.setCycleDays(null);
+                }
+                if (m.getRenewalIntent() == null || "NONE".equals(m.getRenewalIntent())) {
+                    m.setRenewalIntent("PLANNED");
+                }
+                if ("LOST".equals(m.getManualStatus())) {
+                    m.setManualStatus(null);
+                }
+                m.setLongTermUntil(null);
+            } else {
+                m.setBillingCycle("NONE");
+                m.setCycleDays(null);
+                m.setRenewalIntent("NONE");
+                if ("ONE_TIME".equals(m.getBillingType())) {
+                    m.setLongTermUntil(null);
+                    if ("LOST".equals(m.getManualStatus())) {
+                        m.setManualStatus(null);
+                    }
+                }
+            }
         }
         validateCombinations(m.getBillingType(), m.getBillingCycle(), m.getCycleDays(), m.getRenewalIntent(), m.getManualStatus());
 
@@ -711,10 +747,11 @@ public class MembershipService {
         if (body.has("description")) m.setDescription(textOrNull(body.get("description")));
         if (body.has("notes")) m.setNotes(body.get("notes").isNull() ? null : body.get("notes").asText());
         if (body.has("longTermUntil")) {
-            if (!"PERMANENT".equals(m.getBillingType()) && !body.get("longTermUntil").isNull()) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "仅永久买断支持长效有效期备注");
+            if (!"PERMANENT".equals(m.getBillingType())) {
+                m.setLongTermUntil(null);
+            } else {
+                m.setLongTermUntil(dateOrNull(body.get("longTermUntil")));
             }
-            m.setLongTermUntil(dateOrNull(body.get("longTermUntil")));
         }
         if (body.has("remindEnabled")) m.setRemindEnabled(!body.get("remindEnabled").isNull() && body.get("remindEnabled").asBoolean());
         if (body.has("remindDays")) {
@@ -723,6 +760,9 @@ public class MembershipService {
             m.setRemindDays(days);
         }
         membershipMapper.update(m);
+        if (billingTypeChanged) {
+            recomputeDates(m);
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)

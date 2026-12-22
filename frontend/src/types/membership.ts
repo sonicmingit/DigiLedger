@@ -17,6 +17,15 @@ export interface MembershipCategory {
   totalSpendCny?: number
 }
 
+export interface MembershipUsePlatform {
+  id: number
+  code: string
+  name: string
+  icon?: string | null
+  iconUrl?: string | null
+  sort: number
+}
+
 export interface MembershipAttachment {
   id: number
   bizType: string

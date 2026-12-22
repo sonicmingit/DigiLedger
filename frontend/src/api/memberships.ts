@@ -13,6 +13,7 @@ import type {
   MembershipRenewalIntent,
   MembershipSetting,
   MembershipSummary,
+  MembershipUsePlatform,
 } from '@/types/membership'
 
 export const fetchMembershipCategories = (includeStats = false) =>
@@ -32,6 +33,24 @@ export const updateMembershipCategory = (
 
 export const deleteMembershipCategory = (id: number) =>
   http.delete<void>(`/membership-categories/${id}`)
+
+export const fetchMembershipUsePlatforms = () =>
+  http.get<MembershipUsePlatform[]>('/membership-use-platforms')
+
+export const createMembershipUsePlatform = (payload: {
+  code: string
+  name: string
+  icon?: string | null
+  sort?: number
+}) => http.post<number>('/membership-use-platforms', payload)
+
+export const updateMembershipUsePlatform = (
+  id: number,
+  payload: { code: string; name: string; icon?: string | null; sort?: number },
+) => http.put<void>(`/membership-use-platforms/${id}`, payload)
+
+export const deleteMembershipUsePlatform = (id: number) =>
+  http.delete<void>(`/membership-use-platforms/${id}`)
 
 export const fetchMemberships = (params: MembershipListQuery = {}) =>
   http.get<MembershipPage>('/memberships', { params })

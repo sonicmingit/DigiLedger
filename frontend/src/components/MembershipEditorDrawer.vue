@@ -14,13 +14,15 @@
             v-for="opt in billingTypeOptions"
             :key="opt.value"
             type="button"
-            :disabled="isEdit"
             :class="{ active: form.billingType === opt.value }"
-            @click="form.billingType = opt.value"
+            @click="switchBillingType(opt.value)"
           >
             {{ opt.label }}
           </button>
         </div>
+        <p v-if="isEdit && detail && form.billingType !== detail.billingType" class="type-change-hint">
+          保存后将切换类型并自动重算到期日与状态，历史消费流水会完整保留。
+        </p>
 
         <div class="form-grid" style="margin-top: 14px">
           <el-form-item label="会员 / 软件名称" required>
@@ -59,7 +61,30 @@
 
         <div class="form-grid">
           <el-form-item label="使用平台">
-            <el-input v-model.trim="form.usePlatform" maxlength="128" placeholder="如 全平台 / Windows / Android" />
+            <el-select
+              v-model="selectedUsePlatforms"
+              multiple
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              collapse-tags
+              collapse-tags-tooltip
+              placeholder="选择使用平台"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="up in usePlatformOptions"
+                :key="up.name"
+                :label="up.name"
+                :value="up.name"
+              >
+                <span class="dl-icon-option">
+                  <DictIconBadge :icon="up.icon" :name="up.name" kind="use-platform" size="xs" />
+                  <span>{{ up.name }}</span>
+                </span>
+              </el-option>
+            </el-select>
           </el-form-item>
           <el-form-item label="设备 / 席位限制">
             <el-input v-model.trim="form.seatLimit" maxlength="100" placeholder="如 1 / 3 台 / 无" />
@@ -224,7 +249,7 @@
             <el-input v-model.trim="form.externalNoteUrl" maxlength="500" placeholder="https://..." />
           </el-form-item>
         </div>
-        <el-form-item label="一句话简介">
+        <el-form-item label="简介">
           <el-input v-model.trim="form.description" maxlength="500" placeholder="简要说明用途" />
         </el-form-item>
         <el-form-item label="备注">
@@ -325,6 +350,7 @@ import {
   createMembership,
   fetchExchangeRate,
   fetchMembershipLoginPresets,
+  fetchMembershipUsePlatforms,
   updateMembership,
   updateMembershipIntent,
 } from '@/api/memberships'
@@ -338,6 +364,7 @@ import {
   type MembershipLoginPreset,
   type MembershipQuickProvider,
   type MembershipRenewalIntent,
+  type MembershipUsePlatform,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
 
@@ -396,6 +423,8 @@ const autoRenew = ref(false)
 const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
 const loginPresets = ref<MembershipLoginPreset[]>([])
+const usePlatformOptions = ref<MembershipUsePlatform[]>([])
+const selectedUsePlatforms = ref<string[]>([])
 const useAccount = ref(false)
 const useEmail = ref(false)
 const usePhone = ref(false)
@@ -404,6 +433,26 @@ const useQuick = ref(false)
 const accountPresets = computed(() => loginPresets.value.filter(p => p.presetType === 'ACCOUNT'))
 const emailPresets = computed(() => loginPresets.value.filter(p => p.presetType === 'EMAIL'))
 const phonePresets = computed(() => loginPresets.value.filter(p => p.presetType === 'PHONE'))
+
+function parseUsePlatforms(raw?: string | null): string[] {
+  if (!raw) return []
+  return Array.from(new Set(raw.split(/[,，/]+/).map(s => s.trim()).filter(Boolean)))
+}
+
+function serializeUsePlatforms(list: string[]): string | null {
+  const cleaned = Array.from(new Set(list.map(s => s.trim()).filter(Boolean)))
+  return cleaned.length ? cleaned.join(', ').slice(0, 128) : null
+}
+
+function switchBillingType(next: MembershipBillingType) {
+  form.billingType = next
+  if (next === 'RECURRING' && form.billingCycle === 'NONE') {
+    form.billingCycle = 'MONTHLY'
+  }
+  if (next !== 'PERMANENT') {
+    form.longTermUntil = null
+  }
+}
 
 const form = reactive<{
   name: string
@@ -565,9 +614,11 @@ watch(
     clearLicense.value = false
     fxHint.value = ''
     fetchMembershipLoginPresets().then(list => { loginPresets.value = list }).catch(() => { loginPresets.value = [] })
+    fetchMembershipUsePlatforms().then(list => { usePlatformOptions.value = list }).catch(() => { usePlatformOptions.value = [] })
     if (props.detail) {
       const d = props.detail
       autoRenew.value = d.renewalIntent === 'AUTO_RENEW'
+      selectedUsePlatforms.value = parseUsePlatforms(d.usePlatform)
       const qp = [...(d.quickLoginProviders || [])]
       useAccount.value = Boolean(d.loginAccount)
       useEmail.value = Boolean(d.loginEmail)
@@ -600,6 +651,7 @@ watch(
       })
     } else {
       autoRenew.value = false
+      selectedUsePlatforms.value = ['全平台']
       useAccount.value = false
       useEmail.value = false
       usePhone.value = false
@@ -658,7 +710,8 @@ async function submit() {
       const payload: Record<string, unknown> = {
         name: form.name.trim(),
         categoryId: form.categoryId ?? null,
-        usePlatform: form.usePlatform || null,
+        billingType: form.billingType,
+        usePlatform: serializeUsePlatforms(selectedUsePlatforms.value),
         seatLimit: form.seatLimit || null,
         icon: form.icon ?? null,
         accountHint: form.accountHint || null,
@@ -675,11 +728,16 @@ async function submit() {
         remindDays: form.remindDays ?? null,
       }
       if (form.billingType === 'RECURRING') {
-        payload.billingCycle = form.billingCycle
+        payload.billingCycle = form.billingCycle === 'NONE' ? 'MONTHLY' : form.billingCycle
         payload.cycleDays = form.billingCycle === 'CUSTOM' ? (form.cycleDays ?? null) : null
+      } else {
+        payload.billingCycle = 'NONE'
+        payload.cycleDays = null
       }
       if (form.billingType === 'PERMANENT') {
         payload.longTermUntil = form.longTermUntil || null
+      } else {
+        payload.longTermUntil = null
       }
       if (clearLicense.value) {
         payload.licenseKey = null
@@ -721,7 +779,7 @@ async function submit() {
         billingCycle: form.billingType === 'RECURRING' ? form.billingCycle : 'NONE',
         cycleDays: form.billingType === 'RECURRING' && form.billingCycle === 'CUSTOM' ? (form.cycleDays ?? null) : null,
         renewalIntent: form.billingType === 'RECURRING' ? (autoRenew.value ? 'AUTO_RENEW' : 'PLANNED') : 'NONE',
-        usePlatform: form.usePlatform || null,
+        usePlatform: serializeUsePlatforms(selectedUsePlatforms.value),
         seatLimit: form.seatLimit || null,
         icon: form.icon ?? null,
         accountHint: form.accountHint || null,
@@ -752,6 +810,7 @@ async function submit() {
 .type-switch button { height: 36px; border: 0; border-radius: 10px; background: transparent; font-size: 13px; font-weight: 600; color: var(--dl-text-secondary); cursor: pointer; }
 .type-switch button.active { background: var(--dl-black); color: var(--dl-lime); }
 .type-switch button:disabled { cursor: not-allowed; opacity: .72; }
+.type-change-hint { margin: 8px 0 0; font-size: 11.5px; color: #9a6700; }
 .license-row { display: flex; align-items: center; gap: 10px; width: 100%; }
 .money-inline { display: flex; gap: 8px; width: 100%; }
 .duration-inline { display: flex; gap: 8px; width: 100%; }

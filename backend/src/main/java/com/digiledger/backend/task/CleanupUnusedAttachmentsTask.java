@@ -2,6 +2,7 @@ package com.digiledger.backend.task;
 
 import com.digiledger.backend.config.StorageProperties;
 import com.digiledger.backend.mapper.DictBrandMapper;
+import com.digiledger.backend.mapper.DictMembershipUsePlatformMapper;
 import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.DigitalMembershipMapper;
 import com.digiledger.backend.mapper.FileAttachmentMapper;
@@ -37,6 +38,7 @@ public class CleanupUnusedAttachmentsTask {
 
     private final FileAttachmentMapper fileAttachmentMapper;
     private final DictBrandMapper dictBrandMapper;
+    private final DictMembershipUsePlatformMapper dictMembershipUsePlatformMapper;
     private final DictPlatformMapper dictPlatformMapper;
     private final DigitalMembershipMapper digitalMembershipMapper;
     private final MinioClient minioClient;
@@ -46,6 +48,7 @@ public class CleanupUnusedAttachmentsTask {
 
     public CleanupUnusedAttachmentsTask(FileAttachmentMapper fileAttachmentMapper,
                                        DictBrandMapper dictBrandMapper,
+                                       DictMembershipUsePlatformMapper dictMembershipUsePlatformMapper,
                                        DictPlatformMapper dictPlatformMapper,
                                        DigitalMembershipMapper digitalMembershipMapper,
                                        MinioClient minioClient,
@@ -54,6 +57,7 @@ public class CleanupUnusedAttachmentsTask {
                                        DictIconHelper dictIconHelper) {
         this.fileAttachmentMapper = fileAttachmentMapper;
         this.dictBrandMapper = dictBrandMapper;
+        this.dictMembershipUsePlatformMapper = dictMembershipUsePlatformMapper;
         this.dictPlatformMapper = dictPlatformMapper;
         this.digitalMembershipMapper = digitalMembershipMapper;
         this.minioClient = minioClient;
@@ -262,10 +266,11 @@ public class CleanupUnusedAttachmentsTask {
                 activeObjectKeys.add(attachment.getObjectKey());
             }
         }
-        // 将品牌、平台及数字会员中引用的自定义 OSS 图标纳入活跃对象保护，避免被清理任务误删。
+        // 将品牌、平台、数字会员及使用平台中引用的自定义 OSS 图标纳入活跃对象保护，避免被清理任务误删。
         collectDictIconObjectKeys(dictBrandMapper.findAllIcons(), activeObjectKeys);
         collectDictIconObjectKeys(dictPlatformMapper.findAllIcons(), activeObjectKeys);
         collectDictIconObjectKeys(digitalMembershipMapper.findAllActiveIcons(), activeObjectKeys);
+        collectDictIconObjectKeys(dictMembershipUsePlatformMapper.findAllActiveIcons(), activeObjectKeys);
         return activeObjectKeys;
     }
 

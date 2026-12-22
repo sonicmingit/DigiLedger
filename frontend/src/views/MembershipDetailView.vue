@@ -32,10 +32,12 @@
           <DictIconBadge :icon="detail.icon" :name="detail.name" kind="membership" size="lg" />
           <div>
             <h1>{{ detail.name }}</h1>
-            <p class="subtle">
-              {{ detail.categoryName || '未分类' }} · {{ BILLING_TYPE_LABEL[detail.billingType] }}
-              <template v-if="detail.billingType === 'RECURRING'"> · {{ BILLING_CYCLE_LABEL[detail.billingCycle] }}</template>
-              <template v-if="detail.usePlatform"> · {{ detail.usePlatform }}</template>
+            <p class="subtle detail-meta-line">
+              <span>{{ detail.categoryName || '未分类' }} · {{ BILLING_TYPE_LABEL[detail.billingType] }}<template v-if="detail.billingType === 'RECURRING'"> · {{ BILLING_CYCLE_LABEL[detail.billingCycle] }}</template></span>
+              <span v-for="up in detailUsePlatforms" :key="up.name" class="use-platform-chip">
+                <DictIconBadge :icon="up.icon" :name="up.name" kind="use-platform" size="xs" />
+                <span>{{ up.name }}</span>
+              </span>
             </p>
           </div>
         </div>
@@ -258,6 +260,7 @@ import {
   exhaustMembershipRecord,
   fetchMembershipCategories,
   fetchMembershipDetail,
+  fetchMembershipUsePlatforms,
   revealMembershipLicenseKey,
   updateMembershipIntent,
   updateMembershipStatus,
@@ -274,6 +277,7 @@ import {
   type MembershipCategory,
   type MembershipDetail,
   type MembershipQuickProvider,
+  type MembershipUsePlatform,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
 
@@ -286,6 +290,7 @@ const error = ref('')
 const detail = ref<MembershipDetail>()
 const categories = ref<MembershipCategory[]>([])
 const platforms = ref<PlatformItem[]>([])
+const usePlatformDict = ref<MembershipUsePlatform[]>([])
 
 const drawerOpen = ref(false)
 const recordModalOpen = ref(false)
@@ -303,6 +308,15 @@ function platformIcon(platformId?: number | null, platformName?: string | null) 
   const byName = platformName ? platforms.value.find(p => p.name === platformName) : undefined
   return byName?.icon || null
 }
+
+const detailUsePlatforms = computed(() => {
+  const raw = detail.value?.usePlatform || ''
+  const names = Array.from(new Set(raw.split(/[,，/]+/).map(s => s.trim()).filter(Boolean)))
+  return names.map(name => {
+    const matched = usePlatformDict.value.find(p => p.name.toLowerCase() === name.toLowerCase() || p.code.toLowerCase() === name.toLowerCase())
+    return { name, icon: matched?.icon || null }
+  })
+})
 
 const hasStructuredLogin = computed(() => {
   const d = detail.value
@@ -375,14 +389,16 @@ async function load() {
   error.value = ''
   clearRevealedKey()
   try {
-    const [d, cats, plats] = await Promise.all([
+    const [d, cats, plats, ups] = await Promise.all([
       fetchMembershipDetail(id.value),
       fetchMembershipCategories().catch(() => []),
       fetchPlatforms().catch(() => []),
+      fetchMembershipUsePlatforms().catch(() => []),
     ])
     detail.value = d
     categories.value = cats
     platforms.value = plats
+    usePlatformDict.value = ups
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -509,6 +525,8 @@ onBeforeUnmount(() => {
 .detail-hero-head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
 .detail-hero-head h1 { margin: 0; font-size: 28px; }
 .detail-hero-head p { margin: 4px 0 0; font-size: 13px; }
+.detail-meta-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.use-platform-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 999px; background: #fff; border: 1px solid #e2e6dd; color: var(--dl-text); font-size: 11.5px; font-weight: 600; }
 .detail-grid { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
 .detail-left { display: flex; flex-direction: column; gap: 16px; }
 .hero-status { padding: 24px; }
