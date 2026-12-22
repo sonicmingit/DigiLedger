@@ -177,6 +177,133 @@ public class MembershipService {
         }
     }
 
+    // ───────────────────────── 到期自动续费 ─────────────────────────
+
+    private static final int MAX_AUTO_RENEW_CATCHUP = 24;
+
+    public List<Long> findDueAutoRenewMembershipIds(LocalDate today) {
+        List<DigitalMembership> all = membershipMapper.findAllActive();
+        Map<Long, List<MembershipRecord>> recordsMap = groupRecords(all);
+        List<Long> due = new ArrayList<>();
+        for (DigitalMembership m : all) {
+            if (!"RECURRING".equals(m.getBillingType())) continue;
+            if (!"AUTO_RENEW".equals(m.getRenewalIntent())) continue;
+            if (m.getManualStatus() != null && !m.getManualStatus().isBlank()) continue;
+            List<MembershipRecord> recs = recordsMap.getOrDefault(m.getId(), List.of());
+            LocalDate expire = effectiveExpireDate(m, recs);
+            if (expire != null && expire.isBefore(today)) {
+                due.add(m.getId());
+            }
+        }
+        return due;
+    }
+
+    /**
+     * 对单个开启自动续费的周期会员执行到期顺延与流水补记（调用方须在独立事务中执行）。
+     * 返回实际新建的续费流水条数。
+     */
+    public int autoRenewMembership(Long membershipId, LocalDate today) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(membershipId);
+        if (m == null || Boolean.TRUE.equals(m.getDeleted())) return 0;
+        if (!"RECURRING".equals(m.getBillingType())) return 0;
+        if (!"AUTO_RENEW".equals(m.getRenewalIntent())) return 0;
+        if (m.getManualStatus() != null && !m.getManualStatus().isBlank()) return 0;
+
+        int created = 0;
+        for (int step = 0; step < MAX_AUTO_RENEW_CATCHUP; step++) {
+            List<MembershipRecord> recs = recordMapper.findByMembershipId(m.getId());
+            LocalDate expire = effectiveExpireDate(m, recs);
+            if (expire == null || !expire.isBefore(today)) break;
+
+            LocalDate periodStart = expire.plusDays(1);
+            LocalDate periodEnd = computeAutoRenewPeriodEnd(periodStart, m.getBillingCycle(), m.getCycleDays());
+            if (periodEnd == null) break;
+
+            String sourceKey = "auto-renew:" + m.getId() + ":" + periodStart;
+            // 若存在同周期键（含软删除墓碑），停止顺延，避免重复扣费或复活用户已删记录。
+            if (recordMapper.findBySourceRecordKey(sourceKey) != null) {
+                log.debug("自动续费周期已存在（含已删墓碑），跳过：{}", sourceKey);
+                break;
+            }
+
+            MembershipRecord template = findAutoRenewTemplateRecord(recs);
+            String planName = template != null ? template.getPlanName() : null;
+            Long platformId = template != null ? template.getPlatformId() : null;
+            BigDecimal originalAmount = template != null ? template.getOriginalAmount() : null;
+            String currency = (template != null && template.getCurrency() != null && !template.getCurrency().isBlank())
+                    ? template.getCurrency().trim().toUpperCase(Locale.ROOT)
+                    : "CNY";
+
+            BigDecimal rate = null;
+            BigDecimal amountCny = null;
+            String note;
+            if ("CNY".equals(currency) || originalAmount == null) {
+                note = "系统自动续费（按" + cycleLabel(m.getBillingCycle()) + "）";
+            } else {
+                try {
+                    ExchangeRateDTO fx = fetchExchangeRate(currency);
+                    rate = fx.rate().setScale(2, RoundingMode.HALF_UP);
+                    amountCny = originalAmount.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+                    note = "系统自动续费（实时汇率 " + rate.toPlainString() + "，" + fx.source() + "）";
+                } catch (Exception ex) {
+                    BigDecimal fallbackRate = findLastExchangeRate(recs, currency);
+                    if (fallbackRate != null) {
+                        rate = fallbackRate.setScale(2, RoundingMode.HALF_UP);
+                        amountCny = originalAmount.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+                        note = "系统自动续费（实时查询失败，沿用上期汇率 " + rate.toPlainString() + "）";
+                    } else {
+                        note = "系统自动续费（实时查询失败且无上期汇率，待补汇率）";
+                    }
+                }
+            }
+
+            RecordCreateRequest recReq = new RecordCreateRequest(
+                    null, "RENEWAL", planName, platformId,
+                    periodStart, periodStart, periodEnd,
+                    true, null,
+                    originalAmount, currency, rate, amountCny,
+                    null, null, note,
+                    null, false, null, false, sourceKey
+            );
+            insertRecordInternal(m, recReq, false);
+            created++;
+            log.info("已自动续费会员 id={} name={} 周期 {} ~ {}", m.getId(), m.getName(), periodStart, periodEnd);
+        }
+        return created;
+    }
+
+    private MembershipRecord findAutoRenewTemplateRecord(List<MembershipRecord> recs) {
+        return recs.stream()
+                .filter(r -> isPeriodAdvancingRecord(r) || r.getOriginalAmount() != null)
+                .max(Comparator
+                        .comparing((MembershipRecord r) -> r.getPeriodEnd() != null ? r.getPeriodEnd() : LocalDate.MIN)
+                        .thenComparing(r -> r.getPurchaseDate() != null ? r.getPurchaseDate() : LocalDate.MIN)
+                        .thenComparingLong(r -> r.getId() == null ? 0L : r.getId()))
+                .orElse(null);
+    }
+
+    private BigDecimal findLastExchangeRate(List<MembershipRecord> recs, String currency) {
+        return recs.stream()
+                .filter(r -> currency.equalsIgnoreCase(r.getCurrency())
+                        && r.getExchangeRate() != null
+                        && r.getExchangeRate().compareTo(BigDecimal.ZERO) > 0)
+                .max(Comparator
+                        .comparing((MembershipRecord r) -> r.getPurchaseDate() != null ? r.getPurchaseDate() : LocalDate.MIN)
+                        .thenComparingLong(r -> r.getId() == null ? 0L : r.getId()))
+                .map(MembershipRecord::getExchangeRate)
+                .orElse(null);
+    }
+
+    private String cycleLabel(String billingCycle) {
+        return switch (billingCycle == null ? "" : billingCycle) {
+            case "MONTHLY" -> "月";
+            case "QUARTERLY" -> "季";
+            case "YEARLY" -> "年";
+            case "CUSTOM" -> "自定义周期";
+            default -> "周期";
+        };
+    }
+
     // ───────────────────────── 列表与提醒 ─────────────────────────
 
     public PageDTO list(String q, Long categoryId, String billingType, String status, String statusIn,

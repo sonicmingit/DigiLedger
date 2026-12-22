@@ -257,6 +257,18 @@ public final class MembershipDomainSupport {
         return !e1.isBefore(s2) && !e2.isBefore(s1);
     }
 
+    /** 根据开始日期（含当日）和周期计算自动续费本期的最后有效日（含当日）。 */
+    public static LocalDate computeAutoRenewPeriodEnd(LocalDate start, String billingCycle, Integer cycleDays) {
+        if (start == null || billingCycle == null) return null;
+        return switch (billingCycle) {
+            case "MONTHLY" -> start.plusMonths(1).minusDays(1);
+            case "QUARTERLY" -> start.plusMonths(3).minusDays(1);
+            case "YEARLY" -> start.plusYears(1).minusDays(1);
+            case "CUSTOM" -> start.plusDays(Math.max(1, cycleDays == null ? 30 : cycleDays) - 1L);
+            default -> null;
+        };
+    }
+
     /** 合法组合校验。 */
     public static void validateCombinations(String billingType, String billingCycle, Integer cycleDays,
                                             String renewalIntent, String manualStatus) {

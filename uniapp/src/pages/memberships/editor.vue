@@ -106,6 +106,11 @@
           <picker :range="cycleLabels" @change="(e: any) => (form.billingCycle = cycleValues[Number(e.detail.value)])">
             <view class="picker-box"><text>{{ CYCLE_TEXT[form.billingCycle] }}</text></view>
           </picker>
+
+          <view class="switch-row">
+            <text class="switch-label">自动续费</text>
+            <switch :checked="form.autoRenew" color="#0f100e" @change="(e: any) => (form.autoRenew = Boolean(e?.detail?.value))" />
+          </view>
         </template>
 
         <text class="label">账号提示</text>
@@ -180,6 +185,7 @@ const form = reactive({
   categoryId: null as number | null,
   billingType: "RECURRING" as MembershipBillingType,
   billingCycle: "MONTHLY" as MembershipBillingCycle,
+  autoRenew: false,
   icon: null as string | null,
   accountHint: "",
 });
@@ -323,6 +329,12 @@ async function submit() {
         accountHint: form.accountHint || null,
         billingCycle: form.billingType === "RECURRING" ? form.billingCycle : undefined,
       });
+      if (form.billingType === "RECURRING" && targetDetail.value?.manualStatus !== "STOPPED") {
+        const wasAuto = targetDetail.value?.renewalIntent === "AUTO_RENEW";
+        if (form.autoRenew !== wasAuto) {
+          await membershipApi.updateIntent(id.value, form.autoRenew ? "AUTO_RENEW" : "PLANNED");
+        }
+      }
       uni.showToast({ title: "已更新", icon: "success" });
       setTimeout(() => uni.navigateBack(), 400);
     } else {
@@ -337,7 +349,7 @@ async function submit() {
         categoryId: form.categoryId,
         billingType: form.billingType,
         billingCycle: form.billingType === "RECURRING" ? form.billingCycle : "NONE",
-        renewalIntent: form.billingType === "RECURRING" ? "PLANNED" : "NONE",
+        renewalIntent: form.billingType === "RECURRING" ? (form.autoRenew ? "AUTO_RENEW" : "PLANNED") : "NONE",
         icon: form.icon,
         accountHint: form.accountHint || null,
         initialRecord: recForm.originalAmount
@@ -373,6 +385,7 @@ onLoad(async (q) => {
       form.categoryId = d.categoryId ?? null;
       form.billingType = d.billingType;
       form.billingCycle = d.billingCycle;
+      form.autoRenew = d.renewalIntent === "AUTO_RENEW";
       form.icon = d.icon ?? null;
       form.accountHint = d.accountHint || "";
       if (mode.value === "record") {
@@ -404,6 +417,8 @@ onLoad(async (q) => {
 .fx-btn { height: 42px; padding: 0 14px; border-radius: 12px; background: #0f100e; color: #b7ff3c; display: flex; align-items: center; font-size: 12px; font-weight: 600; flex: 0 0 auto; }
 .dur-unit { min-width: 72px; justify-content: center; }
 .calc-hint { display: block; margin-top: 6px; font-size: 11.5px; color: #4e534b; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 8px 12px; border-radius: 12px; background: #f5f6f3; }
+.switch-label { font-size: 13px; font-weight: 600; color: #171915; }
 .input-box, .picker-box { height: 42px; padding: 0 12px; border-radius: 12px; background: #f5f6f3; display: flex; align-items: center; font-size: 13.5px; color: #171915; }
 .icon-scroll { width: 100%; white-space: nowrap; }
 .icon-row { display: inline-flex; align-items: center; gap: 8px; padding: 2px 0; }

@@ -186,7 +186,7 @@
                 <DictIconBadge :icon="item.icon" :name="item.name" kind="membership" size="lg" />
               </div>
               <span class="status-pill floating" :class="badgeClass(item)">{{ statusBadgeText(item) }}</span>
-              <span class="type-badge mono">{{ BILLING_TYPE_LABEL[item.billingType] }}<template v-if="item.billingType === 'RECURRING' && item.billingCycle !== 'NONE'"> · {{ BILLING_CYCLE_LABEL[item.billingCycle] }}</template></span>
+              <span class="type-badge mono">{{ BILLING_TYPE_LABEL[item.billingType] }}<template v-if="item.billingType === 'RECURRING' && item.billingCycle !== 'NONE'"> · {{ BILLING_CYCLE_LABEL[item.billingCycle] }}</template><template v-if="item.billingType === 'RECURRING' && item.renewalIntent === 'AUTO_RENEW'"> · 自动</template></span>
             </div>
 
             <div class="m-body">
@@ -283,6 +283,7 @@
                     <span class="type-pill">
                       {{ BILLING_TYPE_LABEL[item.billingType] }}<template v-if="item.billingType === 'RECURRING' && item.billingCycle !== 'NONE'"> · {{ BILLING_CYCLE_LABEL[item.billingCycle] }}</template>
                     </span>
+                    <span v-if="item.billingType === 'RECURRING' && item.renewalIntent === 'AUTO_RENEW'" class="auto-pill">自动</span>
                   </td>
                   <td class="cell-category">
                     <span v-if="item.categoryName" class="cat-cell">
@@ -1259,6 +1260,19 @@ onMounted(async () => {
   border: 1px solid #dfe3da;
   color: var(--dl-text);
   font-size: 12px;
+  font-weight: 700;
+}
+.auto-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #ecffc9;
+  border: 1px solid #c5ec7c;
+  color: #365200;
+  font-size: 11px;
   font-weight: 700;
 }
 .cell-category { font-size: 13.5px; color: var(--dl-text); font-weight: 500; }

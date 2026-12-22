@@ -55,6 +55,16 @@
               <h2>档案信息</h2>
               <div class="kv"><span>当前状态</span><strong>{{ STATUS_LABEL[detail.status] }}</strong></div>
               <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>续费意向</span><strong>{{ INTENT_LABEL[detail.renewalIntent] }}</strong></div>
+              <div v-if="detail.billingType === 'RECURRING' && detail.manualStatus !== 'STOPPED'" class="kv">
+                <span>自动续费</span>
+                <el-switch
+                  :model-value="detail.renewalIntent === 'AUTO_RENEW'"
+                  inline-prompt
+                  active-text="开"
+                  inactive-text="关"
+                  @change="toggleAutoRenew"
+                />
+              </div>
               <div v-if="detail.seatLimit" class="kv"><span>设备 / 席位限制</span><strong>{{ detail.seatLimit }}</strong></div>
               <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>提醒阈值</span><strong>{{ detail.remindEnabled ? `${detail.effectiveRemindDays} 天` : '已静音' }}</strong></div>
               <div v-if="detail.accountHint" class="kv"><span>账号提示</span><strong>{{ detail.accountHint }}</strong></div>
@@ -353,6 +363,18 @@ async function handleReveal() {
     ElMessage.error((e as Error).message)
   } finally {
     revealing.value = false
+  }
+}
+
+async function toggleAutoRenew(enabled: boolean | string | number) {
+  if (!detail.value) return
+  const next = enabled ? 'AUTO_RENEW' : 'PLANNED'
+  try {
+    await updateMembershipIntent(detail.value.id, next)
+    ElMessage.success(enabled ? '已开启自动续费，到期将自动顺延并记录流水' : '已关闭自动续费')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
   }
 }
 
