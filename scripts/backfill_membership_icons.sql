@@ -1,0 +1,27 @@
+-- 为现有数字会员补齐官方预设图标（幂等安全：仅更新当前 icon 为空的记录，不覆盖用户自定义图标）。
+UPDATE digital_membership SET icon = 'preset:membership/muhan' WHERE name = '一个木函' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/hcfy' WHERE name = '划词翻译' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/jiakechuang-adb' WHERE name = '甲壳虫ADB' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/sence' WHERE name = 'Sence' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/purewriter' WHERE name = '纯纯写作' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/icebox' WHERE name = '冰箱' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/appops' WHERE name = '存储重定向 (App Ops)' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/nfc-emulator' WHERE name = 'NFC卡模拟器' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/femind' WHERE name = 'Femind' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/thanox' WHERE name = 'Thanox Pro' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/qingqidong' WHERE name = '轻启动' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/stardock-groupy' WHERE name = 'Stardock Groupy' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/stardock-fences' WHERE name = 'Stardock Fences' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/brevent' WHERE name IN ('黑域2', '黑域23') AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/join' WHERE name = 'Join' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/yibenriji' WHERE name = '一本日记' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/rizi' WHERE name = '日子' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/notifybuddy' WHERE name = 'NotifyBuddy' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/journal' WHERE name = 'Journal' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/liuzhou-file' WHERE name = '流舟文件' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/aiwanji' WHERE name = '爱玩机工具箱' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/eleme' WHERE name = '饿了么' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/mgtv' WHERE name = '芒果 TV' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/pptv' WHERE name = 'PPTV' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/fandeng' WHERE name = '樊登' AND (icon IS NULL OR icon = '');
+UPDATE digital_membership SET icon = 'preset:membership/tencent-docs' WHERE name = '腾讯文档' AND (icon IS NULL OR icon = '');

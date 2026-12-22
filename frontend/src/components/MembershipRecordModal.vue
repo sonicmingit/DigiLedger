@@ -2,25 +2,33 @@
   <el-dialog
     :model-value="open"
     :title="modalTitle"
-    width="520px"
+    width="540px"
     class="dl-dialog"
     destroy-on-close
     @update:model-value="(val: boolean) => emit('update:open', val)"
   >
     <el-form label-position="top" class="dialog-form">
       <div v-if="isRenewPrefill" class="prefill-tip">
-        <span>已自动衔接上期最后有效日 {{ membership.currentExpireDate }} → 本期从 {{ form.periodStart }} 起</span>
+        <span>已衔接上期到期日 {{ membership.currentExpireDate }} → 本期从 {{ form.periodStart }} 起</span>
       </div>
 
       <div class="dialog-grid">
-        <el-form-item label="流水类型">
+        <el-form-item label="流水类型" required>
           <el-select v-model="form.recordType">
             <el-option v-for="opt in allowedRecordTypes" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="购买平台">
-          <el-select v-model="form.platformId" clearable placeholder="选择平台">
-            <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id" />
+          <el-select v-model="form.platformId" clearable filterable placeholder="选择平台">
+            <template v-if="selectedPlatform" #prefix>
+              <DictIconBadge :icon="selectedPlatform.icon" :name="selectedPlatform.name" kind="platform" size="xs" />
+            </template>
+            <el-option v-for="p in platforms" :key="p.id" :label="p.name" :value="p.id">
+              <span class="dl-icon-option">
+                <DictIconBadge :icon="p.icon" :name="p.name" kind="platform" size="xs" />
+                <span>{{ p.name }}</span>
+              </span>
+            </el-option>
           </el-select>
         </el-form-item>
       </div>
@@ -44,20 +52,34 @@
       </div>
 
       <div v-if="form.currency !== 'CNY'" class="dialog-grid">
-        <el-form-item label="汇率（可留空待补）">
-          <el-input-number v-model="form.exchangeRate" :min="0.000001" :precision="6" controls-position="right" style="width: 100%" />
+        <el-form-item label="汇率">
+          <div class="fx-input-wrap">
+            <el-input-number v-model="form.exchangeRate" :min="0.01" :step="0.01" :precision="2" controls-position="right" style="width: 100%" />
+            <button type="button" class="fx-refresh-btn" :disabled="fxLoading" @click="loadFxRate(form.currency)">
+              {{ fxLoading ? '查询中…' : '获取实时' }}
+            </button>
+          </div>
+          <p v-if="fxHint" class="fx-hint">{{ fxHint }}</p>
         </el-form-item>
-        <el-form-item label="折算 CNY（可留空待补）">
+        <el-form-item label="折算 CNY">
           <el-input-number v-model="form.amountCny" :min="0" :precision="2" controls-position="right" style="width: 100%" />
         </el-form-item>
       </div>
 
       <div v-if="showPeriodFields" class="dialog-grid">
-        <el-form-item label="开始日期（含当日）">
+        <el-form-item label="开始日期" required>
           <el-date-picker v-model="form.periodStart" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="最后有效日（含当日）">
-          <el-date-picker v-model="form.periodEnd" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+        <el-form-item label="有效时间" required>
+          <div class="duration-inline">
+            <el-input-number v-model="durationCount" :min="1" :max="3650" controls-position="right" style="flex: 1" />
+            <el-select v-model="durationUnit" style="width: 84px">
+              <el-option label="日" value="DAY" />
+              <el-option label="月" value="MONTH" />
+              <el-option label="年" value="YEAR" />
+            </el-select>
+          </div>
+          <p v-if="form.periodEnd" class="calc-expire-hint">自动计算到期：<strong>{{ form.periodEnd }}</strong></p>
         </el-form-item>
       </div>
 
@@ -65,7 +87,7 @@
         <el-checkbox v-model="form.resumeFromStopped">同时恢复为「使用中 / 计划续费」</el-checkbox>
       </div>
 
-      <el-form-item label="订单号（可选）">
+      <el-form-item label="订单号">
         <el-input v-model.trim="form.orderNo" maxlength="100" />
       </el-form-item>
       <el-form-item label="备注">
@@ -85,13 +107,16 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { createMembershipRecord } from '@/api/memberships'
+import DictIconBadge from './DictIconBadge.vue'
+import { createMembershipRecord, fetchExchangeRate } from '@/api/memberships'
 import {
   newClientRequestId,
   type MembershipDetail,
   type MembershipRecordType,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
+
+type DurationUnit = 'DAY' | 'MONTH' | 'YEAR'
 
 const props = defineProps<{
   open: boolean
@@ -105,28 +130,36 @@ const emit = defineEmits<{
 
 const currencies = ['CNY', 'USD', 'HKD', 'EUR', 'JPY', 'GBP', 'SGD', 'TWD']
 const saving = ref(false)
+const fxLoading = ref(false)
+const fxHint = ref('')
+const durationCount = ref(1)
+const durationUnit = ref<DurationUnit>('MONTH')
+
 const todayIso = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso: string, days: number) => {
   const d = new Date(`${iso}T00:00:00`)
   d.setDate(d.getDate() + days)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
-const calcEndDate = (startIso: string, cycle: string, customDays?: number | null) => {
+const calcExpireByDuration = (startIso: string | null, count: number, unit: DurationUnit): string | null => {
+  if (!startIso || !count || count < 1) return null
   const d = new Date(`${startIso}T00:00:00`)
-  if (cycle === 'MONTHLY') {
+  if (Number.isNaN(d.getTime())) return null
+  if (unit === 'DAY') {
+    d.setDate(d.getDate() + count - 1)
+  } else if (unit === 'MONTH') {
     const targetDay = d.getDate()
     d.setDate(1)
-    d.setMonth(d.getMonth() + 1)
+    d.setMonth(d.getMonth() + count)
     const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-    d.setDate(Math.min(targetDay, lastDay))
-  } else if (cycle === 'QUARTERLY') {
-    d.setMonth(d.getMonth() + 3)
-  } else if (cycle === 'YEARLY') {
-    d.setFullYear(d.getFullYear() + 1)
+    d.setDate(Math.min(targetDay, lastDay) - 1)
   } else {
-    d.setDate(d.getDate() + Math.max(1, customDays || 30))
+    const targetDay = d.getDate()
+    d.setDate(1)
+    d.setFullYear(d.getFullYear() + count)
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+    d.setDate(Math.min(targetDay, lastDay) - 1)
   }
-  d.setDate(d.getDate() - 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
@@ -159,6 +192,8 @@ const form = reactive<{
   notes: '',
   resumeFromStopped: false,
 })
+
+const selectedPlatform = computed(() => props.platforms.find(p => p.id === form.platformId))
 
 const allowedRecordTypes = computed(() => {
   if (props.membership.billingType === 'RECURRING') {
@@ -194,10 +229,55 @@ const isRenewPrefill = computed(
   () => props.membership.billingType === 'RECURRING' && Boolean(props.membership.currentExpireDate) && props.membership.currentExpireDate! >= todayIso(),
 )
 
+function syncPeriodEnd() {
+  form.periodEnd = showPeriodFields.value
+    ? calcExpireByDuration(form.periodStart, durationCount.value, durationUnit.value)
+    : null
+}
+
+function recalcCny() {
+  if (form.currency === 'CNY') return
+  if (form.originalAmount != null && form.exchangeRate != null && form.exchangeRate > 0) {
+    form.amountCny = Number((form.originalAmount * form.exchangeRate).toFixed(2))
+  }
+}
+
+async function loadFxRate(cur: string) {
+  if (!cur || cur === 'CNY') {
+    fxHint.value = ''
+    return
+  }
+  fxLoading.value = true
+  try {
+    const res = await fetchExchangeRate(cur)
+    const rounded = Number(Number(res.rate).toFixed(2))
+    form.exchangeRate = rounded
+    fxHint.value = `实时 1 ${cur} ≈ ¥${rounded.toFixed(2)} · ${res.source}`
+    recalcCny()
+  } catch {
+    fxHint.value = '暂未获取到实时汇率，可手动填写'
+  } finally {
+    fxLoading.value = false
+  }
+}
+
+watch(() => [form.periodStart, durationCount.value, durationUnit.value, showPeriodFields.value], syncPeriodEnd)
+watch(() => form.currency, (cur) => {
+  if (cur === 'CNY') {
+    form.exchangeRate = null
+    form.amountCny = null
+    fxHint.value = ''
+  } else if (props.open) {
+    void loadFxRate(cur)
+  }
+})
+watch(() => [form.originalAmount, form.exchangeRate], recalcCny)
+
 watch(
   () => props.open,
   (val) => {
     if (!val) return
+    fxHint.value = ''
     const last = props.membership.records?.[0]
     const today = todayIso()
     const defType: MembershipRecordType =
@@ -210,6 +290,18 @@ watch(
       props.membership.currentExpireDate && props.membership.currentExpireDate >= today
         ? addDays(props.membership.currentExpireDate, 1)
         : today
+
+    if (props.membership.billingCycle === 'YEARLY') {
+      durationCount.value = 1; durationUnit.value = 'YEAR'
+    } else if (props.membership.billingCycle === 'QUARTERLY') {
+      durationCount.value = 3; durationUnit.value = 'MONTH'
+    } else if (props.membership.billingCycle === 'CUSTOM') {
+      durationCount.value = Math.max(1, props.membership.cycleDays || 30); durationUnit.value = 'DAY'
+    } else {
+      durationCount.value = 1; durationUnit.value = 'MONTH'
+    }
+
+    const nextCurrency = last?.currency || 'CNY'
     Object.assign(form, {
       recordType: defType,
       planName: last?.planName || '',
@@ -218,22 +310,26 @@ watch(
       periodStart: props.membership.billingType === 'RECURRING' ? baseStart : null,
       periodEnd:
         props.membership.billingType === 'RECURRING'
-          ? calcEndDate(baseStart, props.membership.billingCycle, props.membership.cycleDays)
+          ? calcExpireByDuration(baseStart, durationCount.value, durationUnit.value)
           : null,
       originalAmount: last?.originalAmount ?? null,
-      currency: last?.currency || 'CNY',
-      exchangeRate: last?.currency && last.currency !== 'CNY' ? (last.exchangeRate ?? null) : null,
-      amountCny: last?.currency && last.currency !== 'CNY' ? (last.amountCny ?? null) : null,
+      currency: nextCurrency,
+      exchangeRate: nextCurrency !== 'CNY' && last?.exchangeRate != null ? Number(Number(last.exchangeRate).toFixed(2)) : null,
+      amountCny: nextCurrency !== 'CNY' ? (last?.amountCny ?? null) : null,
       orderNo: '',
       notes: '',
       resumeFromStopped: props.membership.manualStatus === 'STOPPED',
     })
+    if (nextCurrency !== 'CNY' && form.exchangeRate == null) {
+      void loadFxRate(nextCurrency)
+    }
   },
 )
 
 async function submit() {
   saving.value = true
   try {
+    syncPeriodEnd()
     await createMembershipRecord(props.membership.id, {
       clientRequestId: newClientRequestId(),
       recordType: form.recordType,
@@ -267,4 +363,13 @@ async function submit() {
 <style scoped>
 .prefill-tip { padding: 10px 14px; border-radius: 12px; background: #eef4ff; color: #2563eb; font-size: 12px; font-weight: 600; }
 .resume-box { padding: 8px 12px; border-radius: 12px; background: var(--dl-accent-soft); }
+.duration-inline { display: flex; gap: 8px; width: 100%; }
+.calc-expire-hint { margin: 6px 0 0; font-size: 11.5px; color: var(--dl-text-secondary); }
+.calc-expire-hint strong { color: var(--dl-text); font-family: var(--dl-font-mono); }
+.fx-input-wrap { display: flex; align-items: center; gap: 8px; width: 100%; }
+.fx-refresh-btn { flex: none; height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid #d5dacd; background: #fff; color: var(--dl-text); font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.fx-refresh-btn:hover:not(:disabled) { border-color: var(--dl-black); background: var(--dl-lime); }
+.fx-refresh-btn:disabled { opacity: .6; cursor: not-allowed; }
+.fx-hint { margin: 5px 0 0; font-size: 11px; color: var(--dl-muted); }
+.dl-icon-option { display: inline-flex; align-items: center; gap: 8px; }
 </style>

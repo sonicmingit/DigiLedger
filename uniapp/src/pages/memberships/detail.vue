@@ -47,14 +47,18 @@
         <view v-if="!detail.records?.length" class="empty-rec">暂无流水记录</view>
         <view v-for="r in detail.records" :key="r.id" class="rec-card">
           <view class="rec-top">
-            <text class="rec-title">#{{ r.id }} {{ RECORD_TEXT[r.recordType] }}{{ r.planName ? ` · ${r.planName}` : "" }}</text>
+            <text class="rec-title">{{ RECORD_TEXT[r.recordType] }}{{ r.planName ? ` · ${r.planName}` : "" }}</text>
             <text class="rec-amt">{{ r.amountCny != null ? `¥${Number(r.amountCny).toFixed(2)}` : (r.originalAmount != null ? `${r.originalAmount} ${r.currency}` : "缺价") }}</text>
           </view>
           <text class="rec-meta">
-            {{ r.purchaseDate || "无日期" }}
+            购入 {{ r.purchaseDate || "无日期" }}
             <template v-if="r.platformName"> · {{ r.platformName }}</template>
-            <template v-if="r.periodEnd"> · 至 {{ r.periodEnd }}</template>
-            <template v-if="r.exhaustedDate"> · 用完 {{ r.exhaustedDate }}</template>
+          </text>
+          <text v-if="r.periodStart || r.periodEnd" class="rec-meta">
+            周期 {{ r.periodStart || "—" }} ~ {{ r.periodEnd || "—" }}
+          </text>
+          <text v-if="r.exhaustedDate" class="rec-meta">
+            用完 {{ r.exhaustedDate }}
           </text>
           <view v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP')" class="rec-ops">
             <text v-if="r.durationDays != null" class="rec-calc">

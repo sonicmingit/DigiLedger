@@ -8,22 +8,22 @@
     @update:model-value="(val: boolean) => emit('update:open', val)"
   >
     <el-form label-position="top" class="dialog-form">
-      <el-form-item v-if="!fixedRecordId && activeQuotas.length > 1" label="选择要标记用完的充值记录 *">
+      <el-form-item v-if="!fixedRecordId && activeQuotas.length > 1" label="选择充值记录" required>
         <el-select v-model="selectedRecordId" style="width: 100%">
           <el-option
             v-for="r in activeQuotas"
             :key="r.id"
-            :label="`#${r.id} · ${r.purchaseDate || '无日期'} · ${r.planName || '充值'} (¥${r.amountCny ?? '—'})`"
+            :label="`${r.purchaseDate || '无日期'} · ${r.planName || '充值'} · ¥${r.amountCny ?? '—'}`"
             :value="r.id"
           />
         </el-select>
       </el-form-item>
 
       <div v-if="targetRecord" class="quota-pill">
-        <span>已选流水：#{{ targetRecord.id }} · 购入 {{ targetRecord.purchaseDate || '无日期' }} · ¥{{ targetRecord.amountCny ?? '—' }}</span>
+        <span>已选流水：购入 {{ targetRecord.purchaseDate || '无日期' }} · ¥{{ targetRecord.amountCny ?? '—' }}</span>
       </div>
 
-      <el-form-item label="回溯用完日期（≥ 购入日 且 ≤ 今天）">
+      <el-form-item label="回溯用完日期" required>
         <el-date-picker
           v-model="exhaustedDate"
           type="date"

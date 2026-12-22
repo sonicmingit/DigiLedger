@@ -121,7 +121,7 @@
                 <article v-for="r in detail.records" :key="r.id" class="record-item">
                   <div class="rec-main">
                     <div class="rec-title">
-                      <strong>#{{ r.id }} {{ RECORD_TYPE_LABEL[r.recordType] }}</strong>
+                      <strong>{{ RECORD_TYPE_LABEL[r.recordType] }}</strong>
                       <span v-if="r.planName">· {{ r.planName }}</span>
                       <span v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP')" class="quota-tag" :class="{ done: Boolean(r.exhaustedDate) }">
                         {{ r.exhaustedDate ? '已用完' : '进行中' }}
@@ -129,9 +129,16 @@
                     </div>
                     <div class="rec-meta">
                       <span>购入 {{ r.purchaseDate || '无日期' }}</span>
-                      <span v-if="r.platformName">· {{ r.platformName }}</span>
-                      <span v-if="r.periodStart || r.periodEnd">· 周期 {{ r.periodStart || '—' }} ~ {{ r.periodEnd || '—' }}</span>
-                      <span v-if="r.exhaustedDate">· 用完 {{ r.exhaustedDate }}</span>
+                      <span v-if="r.platformName" class="rec-platform">
+                        <DictIconBadge :icon="platformIcon(r.platformId, r.platformName)" :name="r.platformName" kind="platform" size="xs" />
+                        <span>{{ r.platformName }}</span>
+                      </span>
+                    </div>
+                    <div v-if="r.periodStart || r.periodEnd" class="rec-period">
+                      周期 {{ r.periodStart || '—' }} ~ {{ r.periodEnd || '—' }}
+                    </div>
+                    <div v-if="r.exhaustedDate" class="rec-period">
+                      用完 {{ r.exhaustedDate }}
                     </div>
                     <div v-if="detail.billingType === 'ONE_TIME' && r.durationDays != null" class="rec-calc">
                       {{ r.isOngoing ? '进行中' : '持续' }} {{ r.durationDays }} 天
@@ -139,7 +146,7 @@
                     </div>
                     <div v-if="r.currency !== 'CNY'" class="rec-fx">
                       原币 {{ r.originalAmount ?? '—' }} {{ r.currency }}
-                      <template v-if="r.exchangeRate"> × {{ r.exchangeRate }}</template>
+                      <template v-if="r.exchangeRate"> × {{ Number(r.exchangeRate).toFixed(2) }}</template>
                       <template v-else-if="r.amountCny == null">（待补汇率/折算）</template>
                     </div>
                   </div>
@@ -246,6 +253,13 @@ const revealedKey = ref<string | null>(null)
 const revealing = ref(false)
 
 const money = (v = 0) => `¥ ${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+function platformIcon(platformId?: number | null, platformName?: string | null) {
+  const byId = platformId != null ? platforms.value.find(p => p.id === platformId) : undefined
+  if (byId?.icon) return byId.icon
+  const byName = platformName ? platforms.value.find(p => p.name === platformName) : undefined
+  return byName?.icon || null
+}
 
 const heroChipText = computed(() => {
   const d = detail.value
@@ -444,7 +458,9 @@ onBeforeUnmount(() => {
 .record-list { display: flex; flex-direction: column; gap: 12px; }
 .record-item { display: flex; justify-content: space-between; gap: 16px; padding: 16px; border-radius: 16px; background: #fafbf8; border: 1px solid #ecefe8; }
 .rec-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
-.rec-meta, .rec-calc, .rec-fx { margin-top: 4px; font-size: 11.5px; color: var(--dl-muted); }
+.rec-meta, .rec-period, .rec-calc, .rec-fx { margin-top: 5px; font-size: 12px; color: var(--dl-muted); }
+.rec-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.rec-platform { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 3px; border-radius: 999px; background: #fff; border: 1px solid #e4e7e0; color: var(--dl-text-secondary); font-size: 11.5px; font-weight: 600; }
 .rec-calc { color: var(--dl-text-secondary); }
 .quota-tag { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: #dcfaec; color: #177a49; }
 .quota-tag.done { background: var(--dl-bg-alt); color: var(--dl-muted); }

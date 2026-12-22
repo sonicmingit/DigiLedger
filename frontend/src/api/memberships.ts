@@ -94,6 +94,16 @@ export const fetchMembershipSummary = (params?: {
   granularity?: 'month' | 'year'
 }) => http.get<MembershipSummary>('/memberships/summary', { params })
 
+export interface ExchangeRateResult {
+  currency: string
+  rate: number
+  source: string
+  updatedAt: string
+}
+
+export const fetchExchangeRate = (currency: string) =>
+  http.get<ExchangeRateResult>('/memberships/exchange-rate', { params: { currency } })
+
 export const fetchMembershipSettings = () =>
   http.get<MembershipSetting>('/settings/membership')
 

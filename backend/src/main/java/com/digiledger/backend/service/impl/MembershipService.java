@@ -13,6 +13,7 @@ import com.digiledger.backend.util.MembershipCryptoHelper;
 import com.digiledger.backend.util.SafeUrlValidator;
 import com.digiledger.backend.util.StoragePathHelper;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +23,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
@@ -69,6 +76,13 @@ public class MembershipService {
     /** 按会话 ID 的激活码揭示简易滑窗限流（每分钟 10 次）。 */
     private final Map<String, Deque<Long>> revealHits = new ConcurrentHashMap<>();
 
+    /** 实时汇率缓存（1 小时 TTL），避免每次切换币种重复请求外网。 */
+    private record CachedRate(ExchangeRateDTO dto, long expiresAtMs) {}
+    private static final long FX_CACHE_TTL_MS = 3_600_000L;
+    private final Map<String, CachedRate> fxCache = new ConcurrentHashMap<>();
+    private final HttpClient fxHttp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
+    private final ObjectMapper fxMapper = new ObjectMapper();
+
     public MembershipService(DigitalMembershipMapper membershipMapper,
                              MembershipRecordMapper recordMapper,
                              DictMembershipCategoryMapper categoryMapper,
@@ -91,6 +105,76 @@ public class MembershipService {
         this.storagePathHelper = storagePathHelper;
         this.cryptoHelper = cryptoHelper;
         this.importEnabled = importEnabled;
+    }
+
+    // ───────────────────────── 实时汇率查询 ─────────────────────────
+
+    public ExchangeRateDTO fetchExchangeRate(String rawCurrency) {
+        String cur = rawCurrency == null ? "" : rawCurrency.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_CURRENCIES.contains(cur)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的币种：" + cur);
+        }
+        if ("CNY".equals(cur)) {
+            return new ExchangeRateDTO("CNY", new BigDecimal("1.00"), "local", Instant.now().toString());
+        }
+        long now = System.currentTimeMillis();
+        CachedRate cached = fxCache.get(cur);
+        if (cached != null && cached.expiresAtMs() > now) {
+            return cached.dto();
+        }
+        ExchangeRateDTO fetched = queryErApi(cur);
+        if (fetched == null) {
+            fetched = queryJsdelivrCurrencyApi(cur);
+        }
+        if (fetched == null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "实时汇率暂不可用，请手动输入");
+        }
+        fxCache.put(cur, new CachedRate(fetched, now + FX_CACHE_TTL_MS));
+        return fetched;
+    }
+
+    private ExchangeRateDTO queryErApi(String cur) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create("https://open.er-api.com/v6/latest/" + cur))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("User-Agent", "DigiLedger/2.9")
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = fxHttp.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            JsonNode root = fxMapper.readTree(resp.body());
+            JsonNode cny = root.path("rates").path("CNY");
+            if (!cny.isNumber() || cny.decimalValue().compareTo(BigDecimal.ZERO) <= 0) return null;
+            BigDecimal rate = cny.decimalValue().setScale(2, RoundingMode.HALF_UP);
+            String updated = root.path("time_last_update_utc").asText(Instant.now().toString());
+            return new ExchangeRateDTO(cur, rate, "open.er-api.com", updated);
+        } catch (Exception ex) {
+            log.debug("FX er-api lookup failed for {}", cur, ex);
+            return null;
+        }
+    }
+
+    private ExchangeRateDTO queryJsdelivrCurrencyApi(String cur) {
+        try {
+            String lower = cur.toLowerCase(Locale.ROOT);
+            HttpRequest req = HttpRequest.newBuilder(
+                            URI.create("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/" + lower + ".json"))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("User-Agent", "DigiLedger/2.9")
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = fxHttp.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) return null;
+            JsonNode root = fxMapper.readTree(resp.body());
+            JsonNode cny = root.path(lower).path("cny");
+            if (!cny.isNumber() || cny.decimalValue().compareTo(BigDecimal.ZERO) <= 0) return null;
+            BigDecimal rate = cny.decimalValue().setScale(2, RoundingMode.HALF_UP);
+            String updated = root.path("date").asText(Instant.now().toString());
+            return new ExchangeRateDTO(cur, rate, "currency-api", updated);
+        } catch (Exception ex) {
+            log.debug("FX jsdelivr lookup failed for {}", cur, ex);
+            return null;
+        }
     }
 
     // ───────────────────────── 列表与提醒 ─────────────────────────

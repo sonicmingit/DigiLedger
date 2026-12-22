@@ -239,6 +239,13 @@ public final class MembershipResponses {
 
     public record RevealDTO(String licenseKey) {}
 
+    public record ExchangeRateDTO(
+            String currency,
+            BigDecimal rate,
+            String source,
+            String updatedAt
+    ) {}
+
     public record ImportItemResultDTO(
             String sourceRecordId,
             String resolution,
