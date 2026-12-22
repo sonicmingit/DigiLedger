@@ -20,28 +20,39 @@
         </picker>
 
         <text class="label">实付金额</text>
-        <input v-model="recForm.originalAmount" type="digit" class="input-box" placeholder="如 145.00" />
+        <input v-model="recForm.originalAmount" type="digit" class="input-box" placeholder="如 145.00" @input="recalcMobileCny" />
 
         <text class="label">币种</text>
-        <picker :range="currencies" @change="(e: any) => (recForm.currency = currencies[Number(e.detail.value)])">
+        <picker :range="currencies" @change="onCurrencyChange">
           <view class="picker-box"><text>{{ recForm.currency }}</text></view>
         </picker>
 
         <template v-if="recForm.currency !== 'CNY'">
-          <text class="label">折算 CNY（可留空待补）</text>
-          <input v-model="recForm.amountCny" type="digit" class="input-box" placeholder="留空不默认按 1 折算" />
+          <text class="label">汇率</text>
+          <view class="fx-row">
+            <input v-model="recForm.exchangeRate" type="digit" class="input-box" style="flex: 1" placeholder="如 6.71" @input="recalcMobileCny" />
+            <view class="fx-btn touch" @click="loadMobileFxRate(recForm.currency)">
+              <text>{{ fxLoading ? "查询中" : "获取实时" }}</text>
+            </view>
+          </view>
+          <text class="label">折算 CNY</text>
+          <input v-model="recForm.amountCny" type="digit" class="input-box" placeholder="自动计算，可手动修改" />
         </template>
 
         <template v-if="targetDetail?.billingType === 'RECURRING' && recForm.recordType !== 'UPGRADE'">
-          <text class="label">开始日期（含当日）</text>
+          <text class="label">开始日期</text>
           <picker mode="date" :value="recForm.periodStart" @change="(e: any) => (recForm.periodStart = e.detail.value)">
             <view class="picker-box"><text>{{ recForm.periodStart || "请选择" }}</text></view>
           </picker>
 
-          <text class="label">最后有效日（含当日）</text>
-          <picker mode="date" :value="recForm.periodEnd" @change="(e: any) => (recForm.periodEnd = e.detail.value)">
-            <view class="picker-box"><text>{{ recForm.periodEnd || "请选择" }}</text></view>
-          </picker>
+          <text class="label">有效时间</text>
+          <view class="dur-row">
+            <input v-model="durationCount" type="number" class="input-box" style="flex: 1" @input="syncMobilePeriodEnd" />
+            <picker :range="durationUnitLabels" :value="durationUnitIdx" @change="onDurationUnitChange">
+              <view class="picker-box dur-unit"><text>{{ durationUnitLabels[durationUnitIdx] }}</text></view>
+            </picker>
+          </view>
+          <text v-if="recForm.periodEnd" class="calc-hint">自动计算到期：{{ recForm.periodEnd }}</text>
         </template>
 
         <text class="label">套餐/备注</text>
@@ -64,7 +75,7 @@
           </view>
         </view>
 
-        <text class="label">软件图标（常用预设 / 自定义上传）</text>
+        <text class="label">软件图标</text>
         <scroll-view scroll-x class="icon-scroll" :show-scrollbar="false">
           <view class="icon-row">
             <view
@@ -82,7 +93,7 @@
           </view>
         </scroll-view>
 
-        <text class="label">会员 / 软件名称 *</text>
+        <text class="label">会员 / 软件名称 <text class="req">*</text></text>
         <input v-model="form.name" class="input-box" placeholder="如 GPT Plus、DeepSeek API、Quicker" />
 
         <text class="label">独立分类</text>
@@ -97,11 +108,11 @@
           </picker>
         </template>
 
-        <text class="label">账号提示（请勿填密码）</text>
+        <text class="label">账号提示</text>
         <input v-model="form.accountHint" class="input-box" placeholder="如 主邮箱 Google 登录" />
 
         <template v-if="mode === 'create'">
-          <text class="label">首笔金额（可选，留空跳过）</text>
+          <text class="label">首笔金额</text>
           <input v-model="recForm.originalAmount" type="digit" class="input-box" placeholder="如 50.00" />
           <text class="label">首笔购买日期</text>
           <picker mode="date" :value="recForm.purchaseDate" @change="(e: any) => (recForm.purchaseDate = e.detail.value)">
@@ -142,9 +153,14 @@ const mode = ref<"create" | "edit" | "record">("create");
 const id = ref(0);
 const saving = ref(false);
 const uploadingIcon = ref(false);
+const fxLoading = ref(false);
+const durationCount = ref("1");
+const durationUnitValues = ["DAY", "MONTH", "YEAR"] as const;
+const durationUnitLabels = ["日", "月", "年"];
+const durationUnitIdx = ref(1);
 const categories = ref<MembershipCategory[]>([]);
 const targetDetail = ref<MembershipDetail>();
-const currencies = ["CNY", "USD", "HKD", "EUR", "JPY"];
+const currencies = ["CNY", "USD", "HKD", "EUR", "JPY", "GBP", "SGD", "TWD"];
 const billingTypes: Array<{ value: MembershipBillingType; label: string }> = [
   { value: "PERMANENT", label: "买断" },
   { value: "RECURRING", label: "周期" },
@@ -176,8 +192,75 @@ const recForm = reactive({
   periodEnd: addDays(todayIso(), 29),
   originalAmount: "",
   currency: "CNY",
+  exchangeRate: "",
   amountCny: "",
 });
+
+function calcEndByDuration(startIso: string, count: number, unit: "DAY" | "MONTH" | "YEAR") {
+  if (!startIso || count < 1) return "";
+  const d = new Date(`${startIso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return "";
+  if (unit === "DAY") {
+    d.setDate(d.getDate() + count - 1);
+  } else if (unit === "MONTH") {
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + count);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, last) - 1);
+  } else {
+    const day = d.getDate();
+    d.setDate(1);
+    d.setFullYear(d.getFullYear() + count);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, last) - 1);
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function syncMobilePeriodEnd() {
+  const n = Math.max(1, Number(durationCount.value) || 1);
+  const unit = durationUnitValues[durationUnitIdx.value] || "MONTH";
+  recForm.periodEnd = calcEndByDuration(recForm.periodStart, n, unit);
+}
+
+function onDurationUnitChange(e: any) {
+  durationUnitIdx.value = Number(e?.detail?.value || 0);
+  syncMobilePeriodEnd();
+}
+
+function recalcMobileCny() {
+  if (recForm.currency === "CNY") return;
+  const amt = Number(recForm.originalAmount);
+  const rate = Number(recForm.exchangeRate);
+  if (Number.isFinite(amt) && amt >= 0 && Number.isFinite(rate) && rate > 0) {
+    recForm.amountCny = (amt * rate).toFixed(2);
+  }
+}
+
+async function loadMobileFxRate(cur: string) {
+  if (!cur || cur === "CNY") return;
+  fxLoading.value = true;
+  try {
+    const res = await membershipApi.exchangeRate(cur);
+    recForm.exchangeRate = Number(res.rate).toFixed(2);
+    recalcMobileCny();
+  } catch {
+    uni.showToast({ title: "汇率暂不可用，请手填", icon: "none" });
+  } finally {
+    fxLoading.value = false;
+  }
+}
+
+function onCurrencyChange(e: any) {
+  recForm.currency = currencies[Number(e?.detail?.value || 0)];
+  if (recForm.currency === "CNY") {
+    recForm.exchangeRate = "";
+    recForm.amountCny = "";
+  } else {
+    void loadMobileFxRate(recForm.currency);
+  }
+}
 
 const pageTitle = computed(() =>
   mode.value === "record" ? "记录续费 / 充值" : mode.value === "edit" ? "编辑会员" : "新建数字会员",
@@ -226,6 +309,7 @@ async function submit() {
         periodEnd: targetDetail.value?.billingType === "RECURRING" && recForm.recordType !== "UPGRADE" ? recForm.periodEnd : null,
         originalAmount: recForm.originalAmount ? Number(recForm.originalAmount) : null,
         currency: recForm.currency,
+        exchangeRate: recForm.currency !== "CNY" && recForm.exchangeRate ? Number(Number(recForm.exchangeRate).toFixed(2)) : undefined,
         amountCny: recForm.currency !== "CNY" && recForm.amountCny ? Number(recForm.amountCny) : undefined,
         expectedCurrentExpireDate: recForm.recordType === "RENEWAL" ? (targetDetail.value?.currentExpireDate ?? null) : undefined,
       });
@@ -315,6 +399,11 @@ onLoad(async (q) => {
 .seg-item { flex: 1; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; color: #4e534b; }
 .seg-item.active { background: #0f100e; color: #b7ff3c; }
 .label { display: block; margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: #4e534b; }
+.req { color: #d94b4b; }
+.fx-row, .dur-row { display: flex; align-items: center; gap: 8px; }
+.fx-btn { height: 42px; padding: 0 14px; border-radius: 12px; background: #0f100e; color: #b7ff3c; display: flex; align-items: center; font-size: 12px; font-weight: 600; flex: 0 0 auto; }
+.dur-unit { min-width: 72px; justify-content: center; }
+.calc-hint { display: block; margin-top: 6px; font-size: 11.5px; color: #4e534b; }
 .input-box, .picker-box { height: 42px; padding: 0 12px; border-radius: 12px; background: #f5f6f3; display: flex; align-items: center; font-size: 13.5px; color: #171915; }
 .icon-scroll { width: 100%; white-space: nowrap; }
 .icon-row { display: inline-flex; align-items: center; gap: 8px; padding: 2px 0; }

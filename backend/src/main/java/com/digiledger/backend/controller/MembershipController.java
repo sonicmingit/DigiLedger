@@ -68,6 +68,11 @@ public class MembershipController {
         return ApiResponse.success(service.summary(dateFrom, dateTo, categoryId, billingType, granularity));
     }
 
+    @GetMapping("/exchange-rate")
+    public ApiResponse<ExchangeRateDTO> exchangeRate(@RequestParam("currency") String currency) {
+        return ApiResponse.success(service.fetchExchangeRate(currency));
+    }
+
     @GetMapping("/export")
     public ApiResponse<DataExportDTO> export(
             @RequestParam(name = "format", defaultValue = "json") String format,

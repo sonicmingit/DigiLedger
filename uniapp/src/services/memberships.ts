@@ -179,6 +179,10 @@ export const membershipApi = {
     apiRequest<void>(`/memberships/${id}/records/${recordId}`, { method: "DELETE" }),
   summary: (granularity: "year" | "month" = "year") =>
     apiRequest<MembershipSummary>(`/memberships/summary${qs({ granularity })}`),
+  exchangeRate: (currency: string) =>
+    apiRequest<{ currency: string; rate: number; source: string; updatedAt: string }>(
+      `/memberships/exchange-rate${qs({ currency })}`,
+    ),
 };
 
 export const TYPE_TEXT: Record<MembershipBillingType, string> = {
