@@ -94,8 +94,8 @@
                 <span>快捷登录</span>
                 <span class="quick-badges">
                   <span v-for="code in detail.quickLoginProviders" :key="code" class="quick-badge">
-                    <i class="quick-dot" :style="{ background: quickProviderColor(code) }" />
-                    {{ code === 'OTHER' && detail.quickLoginOther ? detail.quickLoginOther : QUICK_PROVIDER_LABEL[code] }}
+                    <DictIconBadge :icon="quickProviderIcon(code)" :name="quickProviderName(code)" kind="quick-login" size="xs" />
+                    {{ code === 'OTHER' && detail.quickLoginOther ? detail.quickLoginOther : quickProviderName(code) }}
                   </span>
                 </span>
               </div>
@@ -260,6 +260,7 @@ import {
   exhaustMembershipRecord,
   fetchMembershipCategories,
   fetchMembershipDetail,
+  fetchMembershipQuickLogins,
   fetchMembershipUsePlatforms,
   revealMembershipLicenseKey,
   updateMembershipIntent,
@@ -276,6 +277,7 @@ import {
   STATUS_LABEL,
   type MembershipCategory,
   type MembershipDetail,
+  type MembershipQuickLogin,
   type MembershipQuickProvider,
   type MembershipUsePlatform,
 } from '@/types/membership'
@@ -291,6 +293,7 @@ const detail = ref<MembershipDetail>()
 const categories = ref<MembershipCategory[]>([])
 const platforms = ref<PlatformItem[]>([])
 const usePlatformDict = ref<MembershipUsePlatform[]>([])
+const quickLoginDict = ref<MembershipQuickLogin[]>([])
 
 const drawerOpen = ref(false)
 const recordModalOpen = ref(false)
@@ -323,8 +326,15 @@ const hasStructuredLogin = computed(() => {
   return Boolean(d?.loginAccount || d?.loginEmail || d?.loginPhone || d?.quickLoginProviders?.length)
 })
 
-function quickProviderColor(code: MembershipQuickProvider) {
-  return QUICK_PROVIDER_OPTIONS.find(o => o.value === code)?.color || '#6B7280'
+function quickProviderIcon(code: MembershipQuickProvider) {
+  const fromDict = quickLoginDict.value.find(o => o.code === code)
+  if (fromDict?.icon) return fromDict.icon
+  return QUICK_PROVIDER_OPTIONS.find(o => o.value === code)?.icon || null
+}
+
+function quickProviderName(code: MembershipQuickProvider) {
+  const fromDict = quickLoginDict.value.find(o => o.code === code)
+  return fromDict?.name || QUICK_PROVIDER_LABEL[code] || code
 }
 
 async function copyText(val: string, label: string) {
@@ -389,16 +399,18 @@ async function load() {
   error.value = ''
   clearRevealedKey()
   try {
-    const [d, cats, plats, ups] = await Promise.all([
+    const [d, cats, plats, ups, qls] = await Promise.all([
       fetchMembershipDetail(id.value),
       fetchMembershipCategories().catch(() => []),
       fetchPlatforms().catch(() => []),
       fetchMembershipUsePlatforms().catch(() => []),
+      fetchMembershipQuickLogins().catch(() => []),
     ])
     detail.value = d
     categories.value = cats
     platforms.value = plats
     usePlatformDict.value = ups
+    quickLoginDict.value = qls
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -544,7 +556,7 @@ onBeforeUnmount(() => {
 .copy-chip { border: 1px solid #dfe3da; background: #fff; color: var(--dl-text-secondary); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; cursor: pointer; flex: none; }
 .copy-chip:hover { border-color: var(--dl-black); color: var(--dl-text); }
 .quick-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.quick-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; background: var(--dl-bg); border: 1px solid #e1e5dc; font-size: 11.5px; font-weight: 600; color: var(--dl-text); }
+.quick-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 2px 4px; border-radius: 999px; background: var(--dl-bg); border: 1px solid #e1e5dc; font-size: 11.5px; font-weight: 600; color: var(--dl-text); }
 .quick-dot { width: 7px; height: 7px; border-radius: 999px; flex: none; }
 .ext-link { color: #2563eb; text-decoration: none; font-weight: 600; }
 .desc-text { margin: 12px 0 0; font-size: 12.5px; color: var(--dl-text-secondary); line-height: 1.5; }

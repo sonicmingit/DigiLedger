@@ -2,6 +2,7 @@ package com.digiledger.backend.task;
 
 import com.digiledger.backend.config.StorageProperties;
 import com.digiledger.backend.mapper.DictBrandMapper;
+import com.digiledger.backend.mapper.DictMembershipQuickLoginMapper;
 import com.digiledger.backend.mapper.DictMembershipUsePlatformMapper;
 import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.DigitalMembershipMapper;
@@ -38,6 +39,7 @@ public class CleanupUnusedAttachmentsTask {
 
     private final FileAttachmentMapper fileAttachmentMapper;
     private final DictBrandMapper dictBrandMapper;
+    private final DictMembershipQuickLoginMapper dictMembershipQuickLoginMapper;
     private final DictMembershipUsePlatformMapper dictMembershipUsePlatformMapper;
     private final DictPlatformMapper dictPlatformMapper;
     private final DigitalMembershipMapper digitalMembershipMapper;
@@ -48,6 +50,7 @@ public class CleanupUnusedAttachmentsTask {
 
     public CleanupUnusedAttachmentsTask(FileAttachmentMapper fileAttachmentMapper,
                                        DictBrandMapper dictBrandMapper,
+                                       DictMembershipQuickLoginMapper dictMembershipQuickLoginMapper,
                                        DictMembershipUsePlatformMapper dictMembershipUsePlatformMapper,
                                        DictPlatformMapper dictPlatformMapper,
                                        DigitalMembershipMapper digitalMembershipMapper,
@@ -57,6 +60,7 @@ public class CleanupUnusedAttachmentsTask {
                                        DictIconHelper dictIconHelper) {
         this.fileAttachmentMapper = fileAttachmentMapper;
         this.dictBrandMapper = dictBrandMapper;
+        this.dictMembershipQuickLoginMapper = dictMembershipQuickLoginMapper;
         this.dictMembershipUsePlatformMapper = dictMembershipUsePlatformMapper;
         this.dictPlatformMapper = dictPlatformMapper;
         this.digitalMembershipMapper = digitalMembershipMapper;
@@ -271,6 +275,7 @@ public class CleanupUnusedAttachmentsTask {
         collectDictIconObjectKeys(dictPlatformMapper.findAllIcons(), activeObjectKeys);
         collectDictIconObjectKeys(digitalMembershipMapper.findAllActiveIcons(), activeObjectKeys);
         collectDictIconObjectKeys(dictMembershipUsePlatformMapper.findAllActiveIcons(), activeObjectKeys);
+        collectDictIconObjectKeys(dictMembershipQuickLoginMapper.findAllActiveIcons(), activeObjectKeys);
         return activeObjectKeys;
     }
 

@@ -59,7 +59,7 @@
         v-model="keyword"
         type="search"
         class="preset-search"
-        :placeholder="kind === 'brand' ? '搜索品牌名或英文，如 Apple / 索尼 / 拓竹' : kind === 'membership' ? '搜索常用软件，如 GPT / DeepSeek / Quicker / 印象笔记' : kind === 'use-platform' ? '搜索使用平台，如 Windows / macOS / Android / Linux' : '搜索平台，如 京东 / 淘宝 / 闲鱼 / 天猫'"
+        :placeholder="kind === 'brand' ? '搜索品牌名或英文，如 Apple / 索尼 / 拓竹' : kind === 'membership' ? '搜索常用软件，如 GPT / DeepSeek / Quicker / 印象笔记' : kind === 'use-platform' ? '搜索使用平台，如 Windows / macOS / Android / Linux' : kind === 'quick-login' ? '搜索快捷登录，如 微信 / 支付宝 / Google / Telegram' : '搜索平台，如 京东 / 淘宝 / 闲鱼 / 天猫'"
       />
       <div v-if="filteredPresets.length" class="preset-grid">
         <button

@@ -1,6 +1,6 @@
 import { buildOssUrl } from '@/utils/storage'
 
-export type DictIconKind = 'brand' | 'platform' | 'membership' | 'use-platform'
+export type DictIconKind = 'brand' | 'platform' | 'membership' | 'use-platform' | 'quick-login'
 
 export interface DictIconPreset {
   /** 落库与接口传输使用的唯一标识，格式 preset:brand/<slug> 或 preset:platform/<slug> */
@@ -43,6 +43,11 @@ const USE_PLATFORM_ICON_MODULES = import.meta.glob<string>('@/assets/dict-icons/
   import: 'default',
 })
 
+const QUICK_LOGIN_ICON_MODULES = import.meta.glob<string>('@/assets/dict-icons/quick-logins/*.svg', {
+  eager: true,
+  import: 'default',
+})
+
 const extractSlug = (filePath: string) => {
   const filename = filePath.split('/').pop() || ''
   return filename.replace(/\.(svg|png)$/i, '')
@@ -60,6 +65,7 @@ const BRAND_SVG_MAP = buildSvgMap(BRAND_SVG_MODULES)
 const PLATFORM_SVG_MAP = buildSvgMap(PLATFORM_SVG_MODULES)
 const MEMBERSHIP_SVG_MAP = buildSvgMap(MEMBERSHIP_ICON_MODULES)
 const USE_PLATFORM_SVG_MAP = buildSvgMap(USE_PLATFORM_ICON_MODULES)
+const QUICK_LOGIN_SVG_MAP = buildSvgMap(QUICK_LOGIN_ICON_MODULES)
 
 const BRAND_SEEDS: PresetSeed[] = [
   { slug: 'apple', label: 'Apple 苹果', brandColor: '#111111', keywords: ['apple', '苹果', 'mac', 'iphone', 'ipad'] },
@@ -256,12 +262,34 @@ export const USE_PLATFORM_ICON_PRESETS: DictIconPreset[] = USE_PLATFORM_SEEDS
     src: USE_PLATFORM_SVG_MAP[seed.slug],
   }))
 
+const QUICK_LOGIN_SEEDS: PresetSeed[] = [
+  { slug: 'wechat', label: '微信', brandColor: '#07C160', keywords: ['微信', 'wechat', 'weixin'] },
+  { slug: 'alipay', label: '支付宝', brandColor: '#1677FF', keywords: ['支付宝', 'alipay'] },
+  { slug: 'google', label: 'Google', brandColor: '#4285F4', keywords: ['google', '谷歌'] },
+  { slug: 'github', label: 'GitHub', brandColor: '#171915', keywords: ['github', 'git'] },
+  { slug: 'telegram', label: 'Telegram', brandColor: '#26A5E4', keywords: ['telegram', 'tg', '电报'] },
+  { slug: 'other', label: '其他', brandColor: '#6B7280', keywords: ['other', '其他'] },
+]
+
+export const QUICK_LOGIN_ICON_PRESETS: DictIconPreset[] = QUICK_LOGIN_SEEDS
+  .filter((seed) => Boolean(QUICK_LOGIN_SVG_MAP[seed.slug]))
+  .map((seed) => ({
+    key: `preset:quick-login/${seed.slug}`,
+    kind: 'quick-login',
+    slug: seed.slug,
+    label: seed.label,
+    brandColor: seed.brandColor,
+    keywords: seed.keywords,
+    src: QUICK_LOGIN_SVG_MAP[seed.slug],
+  }))
+
 const PRESET_LOOKUP = new Map<string, DictIconPreset>(
   [
     ...BRAND_ICON_PRESETS,
     ...PLATFORM_ICON_PRESETS,
     ...MEMBERSHIP_ICON_PRESETS,
     ...USE_PLATFORM_ICON_PRESETS,
+    ...QUICK_LOGIN_ICON_PRESETS,
   ].map((preset) => [preset.key, preset]),
 )
 
@@ -272,6 +300,7 @@ export const getDictIconPresets = (kind: DictIconKind): DictIconPreset[] => {
   if (kind === 'brand') return BRAND_ICON_PRESETS
   if (kind === 'platform') return PLATFORM_ICON_PRESETS
   if (kind === 'use-platform') return USE_PLATFORM_ICON_PRESETS
+  if (kind === 'quick-login') return QUICK_LOGIN_ICON_PRESETS
   return MEMBERSHIP_ICON_PRESETS
 }
 

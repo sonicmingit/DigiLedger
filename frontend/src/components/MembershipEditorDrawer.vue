@@ -207,14 +207,14 @@
           <el-form-item label="快捷登录渠道">
             <div class="quick-provider-grid">
               <button
-                v-for="opt in QUICK_PROVIDER_OPTIONS"
+                v-for="opt in quickLoginOptions"
                 :key="opt.value"
                 type="button"
                 class="quick-chip"
                 :class="{ active: form.quickLoginProviders.includes(opt.value) }"
                 @click="toggleQuickProvider(opt.value)"
               >
-                <i class="quick-dot" :style="{ background: opt.color }" />
+                <DictIconBadge :icon="opt.icon" :name="opt.label" kind="quick-login" size="xs" />
                 <span>{{ opt.label }}</span>
               </button>
             </div>
@@ -350,6 +350,7 @@ import {
   createMembership,
   fetchExchangeRate,
   fetchMembershipLoginPresets,
+  fetchMembershipQuickLogins,
   fetchMembershipUsePlatforms,
   updateMembership,
   updateMembershipIntent,
@@ -362,6 +363,7 @@ import {
   type MembershipCategory,
   type MembershipDetail,
   type MembershipLoginPreset,
+  type MembershipQuickLogin,
   type MembershipQuickProvider,
   type MembershipRenewalIntent,
   type MembershipUsePlatform,
@@ -424,6 +426,7 @@ const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
 const loginPresets = ref<MembershipLoginPreset[]>([])
 const usePlatformOptions = ref<MembershipUsePlatform[]>([])
+const quickLoginDict = ref<MembershipQuickLogin[]>([])
 const selectedUsePlatforms = ref<string[]>([])
 const useAccount = ref(false)
 const useEmail = ref(false)
@@ -433,6 +436,17 @@ const useQuick = ref(false)
 const accountPresets = computed(() => loginPresets.value.filter(p => p.presetType === 'ACCOUNT'))
 const emailPresets = computed(() => loginPresets.value.filter(p => p.presetType === 'EMAIL'))
 const phonePresets = computed(() => loginPresets.value.filter(p => p.presetType === 'PHONE'))
+const quickLoginOptions = computed(() => {
+  if (quickLoginDict.value.length) {
+    return quickLoginDict.value.map(item => ({
+      value: item.code,
+      label: item.name,
+      icon: item.icon || null,
+      color: item.color || '#6B7280',
+    }))
+  }
+  return QUICK_PROVIDER_OPTIONS
+})
 
 function parseUsePlatforms(raw?: string | null): string[] {
   if (!raw) return []
@@ -615,6 +629,7 @@ watch(
     fxHint.value = ''
     fetchMembershipLoginPresets().then(list => { loginPresets.value = list }).catch(() => { loginPresets.value = [] })
     fetchMembershipUsePlatforms().then(list => { usePlatformOptions.value = list }).catch(() => { usePlatformOptions.value = [] })
+    fetchMembershipQuickLogins().then(list => { quickLoginDict.value = list }).catch(() => { quickLoginDict.value = [] })
     if (props.detail) {
       const d = props.detail
       autoRenew.value = d.renewalIntent === 'AUTO_RENEW'
@@ -829,7 +844,7 @@ async function submit() {
 .login-mode-chips button.active { background: var(--dl-black); border-color: var(--dl-black); color: var(--dl-lime); }
 .login-field-block { margin-bottom: 4px; }
 .quick-provider-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.quick-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #d7ddd1; background: #fff; color: var(--dl-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.quick-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 6px; border-radius: 999px; border: 1px solid #d7ddd1; background: #fff; color: var(--dl-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
 .quick-chip.active { border-color: var(--dl-black); background: #f4ffdf; color: var(--dl-black); font-weight: 700; }
 .quick-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
 .legacy-hint-note { margin: 0 0 10px; font-size: 11.5px; color: var(--dl-muted); }

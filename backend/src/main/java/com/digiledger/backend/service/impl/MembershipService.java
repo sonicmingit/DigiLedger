@@ -50,8 +50,8 @@ public class MembershipService {
 
     private static final Logger log = LoggerFactory.getLogger(MembershipService.class);
     private static final int REVEAL_LIMIT_PER_MIN = 10;
-    private static final Set<String> ALLOWED_QUICK_PROVIDERS = Set.of(
-            "WECHAT", "ALIPAY", "GOOGLE", "GITHUB", "OTHER"
+    private static final Set<String> FALLBACK_QUICK_PROVIDERS = Set.of(
+            "WECHAT", "ALIPAY", "GOOGLE", "GITHUB", "TELEGRAM", "OTHER"
     );
     private static final Set<String> ALLOWED_UPDATE_FIELDS = Set.of(
             "name", "categoryId", "billingType", "billingCycle", "cycleDays", "usePlatform", "accountHint",
@@ -76,6 +76,9 @@ public class MembershipService {
     private final StoragePathHelper storagePathHelper;
     private final MembershipCryptoHelper cryptoHelper;
     private final boolean importEnabled;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DictMembershipQuickLoginMapper quickLoginMapper;
 
     /** 按会话 ID 的激活码揭示简易滑窗限流（每分钟 10 次）。 */
     private final Map<String, Deque<Long>> revealHits = new ConcurrentHashMap<>();
@@ -298,13 +301,32 @@ public class MembershipService {
                 .orElse(null);
     }
 
+    private Set<String> allowedQuickProviders() {
+        if (quickLoginMapper != null) {
+            List<com.digiledger.backend.model.entity.DictMembershipQuickLogin> rows = quickLoginMapper.findAll();
+            if (rows != null && !rows.isEmpty()) {
+                Set<String> codes = new LinkedHashSet<>();
+                for (var row : rows) {
+                    if (row.getCode() != null && !row.getCode().isBlank()) {
+                        codes.add(row.getCode().trim().toUpperCase(Locale.ROOT));
+                    }
+                }
+                if (!codes.isEmpty()) {
+                    return codes;
+                }
+            }
+        }
+        return FALLBACK_QUICK_PROVIDERS;
+    }
+
     private List<String> normalizeQuickProviders(List<String> raw) {
         if (raw == null || raw.isEmpty()) return List.of();
+        Set<String> allowed = allowedQuickProviders();
         LinkedHashSet<String> set = new LinkedHashSet<>();
         for (String item : raw) {
             if (item == null || item.isBlank()) continue;
             String code = item.trim().toUpperCase(Locale.ROOT);
-            if (!ALLOWED_QUICK_PROVIDERS.contains(code)) {
+            if (!allowed.contains(code)) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的快捷登录方式：" + code);
             }
             set.add(code);
@@ -330,7 +352,7 @@ public class MembershipService {
             for (JsonNode item : node) {
                 if (item != null && item.isTextual()) {
                     String c = item.asText().trim().toUpperCase(Locale.ROOT);
-                    if (ALLOWED_QUICK_PROVIDERS.contains(c) && !out.contains(c)) {
+                    if (!c.isEmpty() && !out.contains(c)) {
                         out.add(c);
                     }
                 }
@@ -888,9 +910,7 @@ public class MembershipService {
         if (r.getPeriodStart() != null && r.getPeriodEnd() != null && r.getPeriodEnd().isBefore(r.getPeriodStart())) {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "结束日期不能早于开始日期");
         }
-        if ("RENEWAL".equals(r.getRecordType()) && !isCorrection) {
-            checkRenewalOverlap(membershipId, recordId, r.getPeriodStart(), r.getPeriodEnd());
-        }
+        // 允许提前续费/重叠周期区间，主档到期日由所有有效推进流水取 MAX(period_end) 自动派生。
         r.setPeriodDays(computePeriodDays(r.getPeriodStart(), r.getPeriodEnd()));
         if (r.getExhaustedDate() != null) {
             validateExhaustDate(r.getPurchaseDate(), r.getExhaustedDate());
@@ -1314,9 +1334,7 @@ public class MembershipService {
         if (isCorrection && (req.notes() == null || req.notes().isBlank())) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "纠错覆盖重叠区间必须填写备注原因");
         }
-        if ("RENEWAL".equals(rt) && !isCorrection) {
-            checkRenewalOverlap(m.getId(), null, req.periodStart(), req.periodEnd());
-        }
+        // 允许提前续费/重叠周期区间，主档到期日由所有有效推进流水取 MAX(period_end) 自动派生。
         if (req.exhaustedDate() != null) {
             validateExhaustDate(req.purchaseDate(), req.exhaustedDate());
         }
@@ -1348,17 +1366,6 @@ public class MembershipService {
         recordMapper.insert(r);
         recomputeDates(m);
         return r.getId();
-    }
-
-    private void checkRenewalOverlap(Long membershipId, Long excludeRecordId, LocalDate start, LocalDate end) {
-        if (start == null || end == null) return;
-        for (MembershipRecord existing : recordMapper.findByMembershipId(membershipId)) {
-            if (Objects.equals(existing.getId(), excludeRecordId)) continue;
-            if (!isPeriodAdvancingRecord(existing)) continue;
-            if (periodsOverlap(start, end, existing.getPeriodStart(), existing.getPeriodEnd())) {
-                throw new BizException(ErrorCode.MEMBERSHIP_PERIOD_OVERLAP);
-            }
-        }
     }
 
     private void validateExhaustDate(LocalDate purchaseDate, LocalDate exhaustedDate) {
