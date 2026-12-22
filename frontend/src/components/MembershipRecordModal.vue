@@ -83,7 +83,7 @@
         </el-form-item>
       </div>
 
-      <div v-if="membership.billingType === 'RECURRING' && (membership.manualStatus === 'STOPPED' || membership.renewalIntent === 'DO_NOT_RENEW' || membership.renewalIntent === 'STOPPED')" class="resume-box">
+      <div v-if="!isEditRecord && membership.billingType === 'RECURRING' && (membership.manualStatus === 'STOPPED' || membership.renewalIntent === 'DO_NOT_RENEW' || membership.renewalIntent === 'STOPPED')" class="resume-box">
         <el-checkbox v-model="form.resumeFromStopped">同时恢复为「使用中 / 计划续费」</el-checkbox>
       </div>
 
@@ -105,13 +105,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import DictIconBadge from './DictIconBadge.vue'
-import { createMembershipRecord, fetchExchangeRate } from '@/api/memberships'
+import { createMembershipRecord, fetchExchangeRate, updateMembershipRecord } from '@/api/memberships'
 import {
   newClientRequestId,
   type MembershipDetail,
+  type MembershipRecordItem,
   type MembershipRecordType,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
@@ -122,6 +123,7 @@ const props = defineProps<{
   open: boolean
   membership: MembershipDetail
   platforms: PlatformItem[]
+  record?: MembershipRecordItem | null
 }>()
 const emit = defineEmits<{
   'update:open': [v: boolean]
@@ -134,6 +136,8 @@ const fxLoading = ref(false)
 const fxHint = ref('')
 const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
+const hydrating = ref(false)
+const isEditRecord = computed(() => Boolean(props.record?.id))
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso: string, days: number) => {
@@ -196,26 +200,32 @@ const form = reactive<{
 const selectedPlatform = computed(() => props.platforms.find(p => p.id === form.platformId))
 
 const allowedRecordTypes = computed(() => {
+  let opts: Array<{ value: MembershipRecordType; label: string }>
   if (props.membership.billingType === 'RECURRING') {
-    return [
-      { value: 'RENEWAL' as const, label: '续费' },
-      { value: 'UPGRADE' as const, label: '升级/补差' },
-      { value: 'GIFT' as const, label: '赠送/兑换' },
+    opts = [
+      { value: 'RENEWAL', label: '续费' },
+      { value: 'UPGRADE', label: '升级/补差' },
+      { value: 'GIFT', label: '赠送/兑换' },
+    ]
+  } else if (props.membership.billingType === 'ONE_TIME') {
+    opts = [
+      { value: 'TOPUP', label: '充值/额度' },
+      { value: 'GIFT', label: '赠送/兑换' },
+    ]
+  } else {
+    opts = [
+      { value: 'UPGRADE', label: '版本升级' },
+      { value: 'GIFT', label: '赠送/兑换' },
     ]
   }
-  if (props.membership.billingType === 'ONE_TIME') {
-    return [
-      { value: 'TOPUP' as const, label: '充值/额度' },
-      { value: 'GIFT' as const, label: '赠送/兑换' },
-    ]
+  if (isEditRecord.value && props.record?.recordType === 'INITIAL') {
+    return [{ value: 'INITIAL' as const, label: '首次购买' }, ...opts]
   }
-  return [
-    { value: 'UPGRADE' as const, label: '版本升级' },
-    { value: 'GIFT' as const, label: '赠送/兑换' },
-  ]
+  return opts
 })
 
 const modalTitle = computed(() => {
+  if (isEditRecord.value) return `编辑流水 · ${props.membership.name}`
   if (props.membership.billingType === 'RECURRING') return `续费 · ${props.membership.name}`
   if (props.membership.billingType === 'ONE_TIME') return `充值额度 · ${props.membership.name}`
   return `追加记录 · ${props.membership.name}`
@@ -226,8 +236,24 @@ const showPeriodFields = computed(
 )
 
 const isRenewPrefill = computed(
-  () => props.membership.billingType === 'RECURRING' && Boolean(props.membership.currentExpireDate) && props.membership.currentExpireDate! >= todayIso(),
+  () => !isEditRecord.value && props.membership.billingType === 'RECURRING' && Boolean(props.membership.currentExpireDate) && props.membership.currentExpireDate! >= todayIso(),
 )
+
+function inferDuration(startIso: string | null | undefined, endIso: string | null | undefined): { count: number; unit: DurationUnit } {
+  if (!startIso || !endIso) return { count: 1, unit: 'MONTH' }
+  const s = new Date(`${startIso}T00:00:00`)
+  const e = new Date(`${endIso}T00:00:00`)
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e < s) return { count: 1, unit: 'MONTH' }
+  const diffDays = Math.round((e.getTime() - s.getTime()) / 86_400_000) + 1
+  // 优先匹配整年 / 整月（复用相同含端日推算规则）
+  for (let y = 1; y <= 10; y++) {
+    if (calcExpireByDuration(startIso, y, 'YEAR') === endIso) return { count: y, unit: 'YEAR' }
+  }
+  for (let m = 1; m <= 36; m++) {
+    if (calcExpireByDuration(startIso, m, 'MONTH') === endIso) return { count: m, unit: 'MONTH' }
+  }
+  return { count: Math.max(1, diffDays), unit: 'DAY' }
+}
 
 function syncPeriodEnd() {
   form.periodEnd = showPeriodFields.value
@@ -261,8 +287,11 @@ async function loadFxRate(cur: string) {
   }
 }
 
-watch(() => [form.periodStart, durationCount.value, durationUnit.value, showPeriodFields.value], syncPeriodEnd)
+watch(() => [form.periodStart, durationCount.value, durationUnit.value, showPeriodFields.value], () => {
+  if (!hydrating.value) syncPeriodEnd()
+})
 watch(() => form.currency, (cur) => {
+  if (hydrating.value) return
   if (cur === 'CNY') {
     form.exchangeRate = null
     form.amountCny = null
@@ -271,13 +300,41 @@ watch(() => form.currency, (cur) => {
     void loadFxRate(cur)
   }
 })
-watch(() => [form.originalAmount, form.exchangeRate], recalcCny)
+watch(() => [form.originalAmount, form.exchangeRate], () => {
+  if (!hydrating.value) recalcCny()
+})
 
 watch(
   () => props.open,
-  (val) => {
+  async (val) => {
     if (!val) return
+    hydrating.value = true
     fxHint.value = ''
+    if (props.record) {
+      const r = props.record
+      const inferred = inferDuration(r.periodStart, r.periodEnd)
+      durationCount.value = inferred.count
+      durationUnit.value = inferred.unit
+      const cur = r.currency || 'CNY'
+      Object.assign(form, {
+        recordType: r.recordType,
+        planName: r.planName || '',
+        platformId: r.platformId ?? null,
+        purchaseDate: r.purchaseDate ?? null,
+        periodStart: r.periodStart ?? null,
+        periodEnd: r.periodEnd ?? null,
+        originalAmount: r.originalAmount ?? null,
+        currency: cur,
+        exchangeRate: cur !== 'CNY' && r.exchangeRate != null ? Number(Number(r.exchangeRate).toFixed(2)) : null,
+        amountCny: cur !== 'CNY' ? (r.amountCny ?? null) : null,
+        orderNo: r.orderNo || '',
+        notes: r.notes || '',
+        resumeFromStopped: false,
+      })
+      await nextTick()
+      hydrating.value = false
+      return
+    }
     const last = props.membership.records?.[0]
     const today = todayIso()
     const defType: MembershipRecordType =
@@ -320,6 +377,8 @@ watch(
       notes: '',
       resumeFromStopped: props.membership.manualStatus === 'STOPPED',
     })
+    await nextTick()
+    hydrating.value = false
     if (nextCurrency !== 'CNY' && form.exchangeRate == null) {
       void loadFxRate(nextCurrency)
     }
@@ -330,26 +389,44 @@ async function submit() {
   saving.value = true
   try {
     syncPeriodEnd()
-    await createMembershipRecord(props.membership.id, {
-      clientRequestId: newClientRequestId(),
-      recordType: form.recordType,
-      planName: form.planName || null,
-      platformId: form.platformId ?? null,
-      purchaseDate: form.purchaseDate || null,
-      periodStart: showPeriodFields.value ? (form.periodStart || null) : null,
-      periodEnd: showPeriodFields.value ? (form.periodEnd || null) : null,
-      originalAmount: form.originalAmount ?? null,
-      currency: form.currency,
-      exchangeRate: form.currency === 'CNY' ? undefined : (form.exchangeRate ?? null),
-      amountCny: form.currency === 'CNY' ? undefined : (form.amountCny ?? null),
-      orderNo: form.orderNo || null,
-      notes: form.notes || null,
-      expectedCurrentExpireDate:
-        form.recordType === 'RENEWAL' ? (props.membership.currentExpireDate ?? null) : undefined,
-      resumeFromStopped: form.resumeFromStopped || undefined,
-      updateRenewalIntent: form.resumeFromStopped ? 'PLANNED' : undefined,
-    })
-    ElMessage.success('记录已保存')
+    if (isEditRecord.value && props.record) {
+      await updateMembershipRecord(props.membership.id, props.record.id, {
+        recordType: form.recordType,
+        planName: form.planName || null,
+        platformId: form.platformId ?? null,
+        purchaseDate: form.purchaseDate || null,
+        periodStart: showPeriodFields.value ? (form.periodStart || null) : null,
+        periodEnd: showPeriodFields.value ? (form.periodEnd || null) : null,
+        originalAmount: form.originalAmount ?? null,
+        currency: form.currency,
+        exchangeRate: form.currency === 'CNY' ? null : (form.exchangeRate ?? null),
+        amountCny: form.currency === 'CNY' ? null : (form.amountCny ?? null),
+        orderNo: form.orderNo || null,
+        notes: form.notes || null,
+      })
+      ElMessage.success('流水已更新')
+    } else {
+      await createMembershipRecord(props.membership.id, {
+        clientRequestId: newClientRequestId(),
+        recordType: form.recordType,
+        planName: form.planName || null,
+        platformId: form.platformId ?? null,
+        purchaseDate: form.purchaseDate || null,
+        periodStart: showPeriodFields.value ? (form.periodStart || null) : null,
+        periodEnd: showPeriodFields.value ? (form.periodEnd || null) : null,
+        originalAmount: form.originalAmount ?? null,
+        currency: form.currency,
+        exchangeRate: form.currency === 'CNY' ? undefined : (form.exchangeRate ?? null),
+        amountCny: form.currency === 'CNY' ? undefined : (form.amountCny ?? null),
+        orderNo: form.orderNo || null,
+        notes: form.notes || null,
+        expectedCurrentExpireDate:
+          form.recordType === 'RENEWAL' ? (props.membership.currentExpireDate ?? null) : undefined,
+        resumeFromStopped: form.resumeFromStopped || undefined,
+        updateRenewalIntent: form.resumeFromStopped ? 'PLANNED' : undefined,
+      })
+      ElMessage.success('记录已保存')
+    }
     emit('saved')
     emit('update:open', false)
   } catch (e) {
