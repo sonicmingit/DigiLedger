@@ -95,9 +95,47 @@ export interface MembershipListItem {
   updatedAt?: string | null
 }
 
+export type MembershipQuickProvider = 'WECHAT' | 'ALIPAY' | 'GOOGLE' | 'GITHUB' | 'OTHER'
+export type MembershipLoginPresetType = 'ACCOUNT' | 'EMAIL' | 'PHONE'
+
+export interface MembershipLoginPreset {
+  id: number
+  presetType: MembershipLoginPresetType
+  label?: string | null
+  value: string
+  sort: number
+}
+
+export const QUICK_PROVIDER_OPTIONS: ReadonlyArray<{ value: MembershipQuickProvider; label: string; color: string }> = [
+  { value: 'WECHAT', label: '微信', color: '#07C160' },
+  { value: 'ALIPAY', label: '支付宝', color: '#1677FF' },
+  { value: 'GOOGLE', label: 'Google', color: '#4285F4' },
+  { value: 'GITHUB', label: 'GitHub', color: '#171915' },
+  { value: 'OTHER', label: '其他', color: '#6B7280' },
+]
+
+export const QUICK_PROVIDER_LABEL: Record<MembershipQuickProvider, string> = {
+  WECHAT: '微信',
+  ALIPAY: '支付宝',
+  GOOGLE: 'Google',
+  GITHUB: 'GitHub',
+  OTHER: '其他',
+}
+
+export const LOGIN_PRESET_TYPE_LABEL: Record<MembershipLoginPresetType, string> = {
+  ACCOUNT: '账号',
+  EMAIL: '邮箱',
+  PHONE: '手机',
+}
+
 export interface MembershipDetail extends MembershipListItem {
   cycleDays?: number | null
   accountHint?: string | null
+  loginAccount?: string | null
+  loginEmail?: string | null
+  loginPhone?: string | null
+  quickLoginProviders?: MembershipQuickProvider[]
+  quickLoginOther?: string | null
   hasLicenseKey: boolean
   licenseKeyMasked?: string | null
   websiteUrl?: string | null
@@ -243,6 +281,11 @@ export interface MembershipCreatePayload {
   renewalIntent?: MembershipRenewalIntent
   usePlatform?: string | null
   accountHint?: string | null
+  loginAccount?: string | null
+  loginEmail?: string | null
+  loginPhone?: string | null
+  quickLoginProviders?: MembershipQuickProvider[]
+  quickLoginOther?: string | null
   seatLimit?: string | null
   icon?: string | null
   licenseKey?: string | null

@@ -113,8 +113,68 @@
           </view>
         </template>
 
-        <text class="label">账号提示</text>
-        <input v-model="form.accountHint" class="input-box" placeholder="如 主邮箱 Google 登录" />
+        <text class="label">登录方式</text>
+        <view class="chip-row">
+          <view class="mode-chip touch" :class="{ active: useAccount }" @click="toggleMode('account')"><text>账号</text></view>
+          <view class="mode-chip touch" :class="{ active: useEmail }" @click="toggleMode('email')"><text>邮箱</text></view>
+          <view class="mode-chip touch" :class="{ active: usePhone }" @click="toggleMode('phone')"><text>手机</text></view>
+          <view class="mode-chip touch" :class="{ active: useQuick }" @click="toggleMode('quick')"><text>快捷登录</text></view>
+        </view>
+
+        <template v-if="useAccount">
+          <text class="label">登录账号</text>
+          <input v-model="form.loginAccount" class="input-box" placeholder="输入或点选常用账号" />
+          <scroll-view v-if="accountPresets.length" scroll-x class="quick-preset-scroll" :show-scrollbar="false">
+            <view class="chip-row compact">
+              <view v-for="p in accountPresets" :key="p.id" class="preset-chip touch" @click="form.loginAccount = p.value">
+                <text>{{ p.label || p.value }}</text>
+              </view>
+            </view>
+          </scroll-view>
+        </template>
+
+        <template v-if="useEmail">
+          <text class="label">绑定邮箱</text>
+          <input v-model="form.loginEmail" class="input-box" placeholder="输入或点选常用邮箱" />
+          <scroll-view v-if="emailPresets.length" scroll-x class="quick-preset-scroll" :show-scrollbar="false">
+            <view class="chip-row compact">
+              <view v-for="p in emailPresets" :key="p.id" class="preset-chip touch" @click="form.loginEmail = p.value">
+                <text>{{ p.label || p.value }}</text>
+              </view>
+            </view>
+          </scroll-view>
+        </template>
+
+        <template v-if="usePhone">
+          <text class="label">绑定手机</text>
+          <input v-model="form.loginPhone" type="number" class="input-box" placeholder="输入或点选常用手机" />
+          <scroll-view v-if="phonePresets.length" scroll-x class="quick-preset-scroll" :show-scrollbar="false">
+            <view class="chip-row compact">
+              <view v-for="p in phonePresets" :key="p.id" class="preset-chip touch" @click="form.loginPhone = p.value">
+                <text>{{ p.label || p.value }}</text>
+              </view>
+            </view>
+          </scroll-view>
+        </template>
+
+        <template v-if="useQuick">
+          <text class="label">快捷登录渠道</text>
+          <view class="chip-row">
+            <view
+              v-for="opt in QUICK_PROVIDER_OPTIONS"
+              :key="opt.value"
+              class="mode-chip touch"
+              :class="{ active: form.quickLoginProviders.includes(opt.value) }"
+              @click="toggleQuickProvider(opt.value)"
+            >
+              <text>{{ opt.label }}</text>
+            </view>
+          </view>
+          <template v-if="form.quickLoginProviders.includes('OTHER')">
+            <text class="label">其他快捷方式</text>
+            <input v-model="form.quickLoginOther" class="input-box" placeholder="如 Apple ID、QQ" />
+          </template>
+        </template>
 
         <template v-if="mode === 'create'">
           <text class="label">首笔金额</text>
@@ -143,6 +203,7 @@ import MembershipIconBadge from "@/components/MembershipIconBadge.vue";
 import { uploadFile } from "@/services/http";
 import {
   CYCLE_TEXT,
+  QUICK_PROVIDER_OPTIONS,
   RECORD_TEXT,
   makeReqId,
   membershipApi,
@@ -150,6 +211,8 @@ import {
   type MembershipBillingType,
   type MembershipCategory,
   type MembershipDetail,
+  type MembershipLoginPreset,
+  type MembershipQuickProvider,
   type MembershipRecordType,
 } from "@/services/memberships";
 import { MEMBERSHIP_ICON_PRESETS } from "@/utils/membershipIcons";
@@ -164,6 +227,14 @@ const durationUnitValues = ["DAY", "MONTH", "YEAR"] as const;
 const durationUnitLabels = ["日", "月", "年"];
 const durationUnitIdx = ref(1);
 const categories = ref<MembershipCategory[]>([]);
+const loginPresets = ref<MembershipLoginPreset[]>([]);
+const useAccount = ref(false);
+const useEmail = ref(false);
+const usePhone = ref(false);
+const useQuick = ref(false);
+const accountPresets = computed(() => loginPresets.value.filter((p) => p.presetType === "ACCOUNT"));
+const emailPresets = computed(() => loginPresets.value.filter((p) => p.presetType === "EMAIL"));
+const phonePresets = computed(() => loginPresets.value.filter((p) => p.presetType === "PHONE"));
 const targetDetail = ref<MembershipDetail>();
 const currencies = ["CNY", "USD", "HKD", "EUR", "JPY", "GBP", "SGD", "TWD"];
 const billingTypes: Array<{ value: MembershipBillingType; label: string }> = [
@@ -188,7 +259,41 @@ const form = reactive({
   autoRenew: false,
   icon: null as string | null,
   accountHint: "",
+  loginAccount: "",
+  loginEmail: "",
+  loginPhone: "",
+  quickLoginProviders: [] as MembershipQuickProvider[],
+  quickLoginOther: "",
 });
+
+function toggleMode(modeKey: "account" | "email" | "phone" | "quick") {
+  if (modeKey === "account") {
+    useAccount.value = !useAccount.value;
+    if (!useAccount.value) form.loginAccount = "";
+  } else if (modeKey === "email") {
+    useEmail.value = !useEmail.value;
+    if (!useEmail.value) form.loginEmail = "";
+  } else if (modeKey === "phone") {
+    usePhone.value = !usePhone.value;
+    if (!usePhone.value) form.loginPhone = "";
+  } else {
+    useQuick.value = !useQuick.value;
+    if (!useQuick.value) {
+      form.quickLoginProviders = [];
+      form.quickLoginOther = "";
+    }
+  }
+}
+
+function toggleQuickProvider(code: MembershipQuickProvider) {
+  const idx = form.quickLoginProviders.indexOf(code);
+  if (idx >= 0) {
+    form.quickLoginProviders.splice(idx, 1);
+    if (code === "OTHER") form.quickLoginOther = "";
+  } else {
+    form.quickLoginProviders.push(code);
+  }
+}
 
 const recForm = reactive({
   recordType: "RENEWAL" as MembershipRecordType,
@@ -327,6 +432,11 @@ async function submit() {
         categoryId: form.categoryId,
         icon: form.icon,
         accountHint: form.accountHint || null,
+        loginAccount: useAccount.value ? (form.loginAccount.trim() || null) : null,
+        loginEmail: useEmail.value ? (form.loginEmail.trim() || null) : null,
+        loginPhone: usePhone.value ? (form.loginPhone.trim() || null) : null,
+        quickLoginProviders: useQuick.value ? [...form.quickLoginProviders] : [],
+        quickLoginOther: useQuick.value && form.quickLoginProviders.includes("OTHER") ? (form.quickLoginOther.trim() || null) : null,
         billingCycle: form.billingType === "RECURRING" ? form.billingCycle : undefined,
       });
       if (form.billingType === "RECURRING" && targetDetail.value?.manualStatus !== "STOPPED") {
@@ -352,6 +462,11 @@ async function submit() {
         renewalIntent: form.billingType === "RECURRING" ? (form.autoRenew ? "AUTO_RENEW" : "PLANNED") : "NONE",
         icon: form.icon,
         accountHint: form.accountHint || null,
+        loginAccount: useAccount.value ? (form.loginAccount.trim() || null) : null,
+        loginEmail: useEmail.value ? (form.loginEmail.trim() || null) : null,
+        loginPhone: usePhone.value ? (form.loginPhone.trim() || null) : null,
+        quickLoginProviders: useQuick.value ? [...form.quickLoginProviders] : [],
+        quickLoginOther: useQuick.value && form.quickLoginProviders.includes("OTHER") ? (form.quickLoginOther.trim() || null) : null,
         initialRecord: recForm.originalAmount
           ? {
               clientRequestId: makeReqId(),
@@ -376,6 +491,7 @@ onLoad(async (q) => {
   if (q?.mode === "edit" || q?.mode === "record") mode.value = q.mode;
   id.value = Number(q?.id || 0);
   categories.value = await membershipApi.categories().catch(() => []);
+  loginPresets.value = await membershipApi.loginPresets().catch(() => []);
   if (!form.categoryId && categories.value.length) form.categoryId = categories.value[0].id;
   if (id.value) {
     const d = await membershipApi.detail(id.value).catch(() => undefined);
@@ -388,6 +504,15 @@ onLoad(async (q) => {
       form.autoRenew = d.renewalIntent === "AUTO_RENEW";
       form.icon = d.icon ?? null;
       form.accountHint = d.accountHint || "";
+      form.loginAccount = d.loginAccount || "";
+      form.loginEmail = d.loginEmail || "";
+      form.loginPhone = d.loginPhone || "";
+      form.quickLoginProviders = [...(d.quickLoginProviders || [])];
+      form.quickLoginOther = d.quickLoginOther || "";
+      useAccount.value = Boolean(d.loginAccount);
+      useEmail.value = Boolean(d.loginEmail);
+      usePhone.value = Boolean(d.loginPhone);
+      useQuick.value = form.quickLoginProviders.length > 0;
       if (mode.value === "record") {
         recForm.recordType = d.billingType === "ONE_TIME" ? "TOPUP" : d.billingType === "PERMANENT" ? "UPGRADE" : "RENEWAL";
         const today = todayIso();
@@ -419,6 +544,12 @@ onLoad(async (q) => {
 .calc-hint { display: block; margin-top: 6px; font-size: 11.5px; color: #4e534b; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; padding: 8px 12px; border-radius: 12px; background: #f5f6f3; }
 .switch-label { font-size: 13px; font-weight: 600; color: #171915; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-row.compact { display: inline-flex; flex-wrap: nowrap; padding-top: 6px; }
+.mode-chip { height: 32px; padding: 0 13px; border-radius: 999px; background: #f5f6f3; border: 1px solid #e2e6dd; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: #4e534b; }
+.mode-chip.active { background: #0f100e; border-color: #0f100e; color: #b7ff3c; }
+.quick-preset-scroll { width: 100%; white-space: nowrap; }
+.preset-chip { height: 28px; padding: 0 11px; border-radius: 999px; background: #ecffc9; color: #365200; display: flex; align-items: center; font-size: 11.5px; font-weight: 600; }
 .input-box, .picker-box { height: 42px; padding: 0 12px; border-radius: 12px; background: #f5f6f3; display: flex; align-items: center; font-size: 13.5px; color: #171915; }
 .icon-scroll { width: 100%; white-space: nowrap; }
 .icon-row { display: inline-flex; align-items: center; gap: 8px; padding: 2px 0; }

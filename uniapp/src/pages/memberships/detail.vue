@@ -32,7 +32,11 @@
           <switch :checked="detail.renewalIntent === 'AUTO_RENEW'" color="#0f100e" @change="toggleAutoRenew" />
         </view>
         <view v-if="detail.seatLimit" class="kv"><text class="k">设备/席位</text><text class="v">{{ detail.seatLimit }}</text></view>
-        <view v-if="detail.accountHint" class="kv"><text class="k">账号提示</text><text class="v">{{ detail.accountHint }}</text></view>
+        <view v-if="detail.loginAccount" class="kv"><text class="k">登录账号</text><text class="v">{{ detail.loginAccount }}</text></view>
+        <view v-if="detail.loginEmail" class="kv"><text class="k">绑定邮箱</text><text class="v">{{ detail.loginEmail }}</text></view>
+        <view v-if="detail.loginPhone" class="kv"><text class="k">绑定手机</text><text class="v">{{ detail.loginPhone }}</text></view>
+        <view v-if="detail.quickLoginProviders?.length" class="kv"><text class="k">快捷登录</text><text class="v">{{ quickLoginText }}</text></view>
+        <view v-if="!hasStructuredLogin && detail.accountHint" class="kv"><text class="k">账号提示</text><text class="v">{{ detail.accountHint }}</text></view>
       </view>
 
       <view v-if="detail.hasLicenseKey" class="license-card">
@@ -120,6 +124,7 @@ import { onHide, onLoad, onShow, onUnload } from "@dcloudio/uni-app";
 import PageBackButton from "@/components/PageBackButton.vue";
 import MembershipIconBadge from "@/components/MembershipIconBadge.vue";
 import {
+  QUICK_PROVIDER_OPTIONS,
   RECORD_TEXT,
   STATUS_TEXT,
   TYPE_TEXT,
@@ -139,6 +144,20 @@ const activeQuotas = computed(() =>
     (r) => (r.recordType === "INITIAL" || r.recordType === "TOPUP") && !r.exhaustedDate,
   ),
 );
+
+const hasStructuredLogin = computed(() => {
+  const d = detail.value;
+  return Boolean(d?.loginAccount || d?.loginEmail || d?.loginPhone || d?.quickLoginProviders?.length);
+});
+
+const quickLoginText = computed(() => {
+  const d = detail.value;
+  if (!d?.quickLoginProviders?.length) return "";
+  const map = new Map(QUICK_PROVIDER_OPTIONS.map((o) => [o.value, o.label]));
+  return d.quickLoginProviders
+    .map((c) => (c === "OTHER" && d.quickLoginOther ? d.quickLoginOther : map.get(c) || c))
+    .join(" / ");
+});
 
 const heroChip = computed(() => {
   const d = detail.value;

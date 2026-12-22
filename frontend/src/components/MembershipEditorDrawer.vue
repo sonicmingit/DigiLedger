@@ -102,13 +102,107 @@
       <div class="dl-modal-card" style="margin-top: 14px">
         <div class="section-heading" style="margin-bottom: 10px">
           <div>
-            <strong>账号与授权</strong>
-            <span>请勿填写登录密码、验证码或 API Key</span>
+            <strong>登录方式与授权</strong>
+            <span>可同时勾选多项；请勿填写登录密码</span>
           </div>
+          <RouterLink to="/settings?tab=membership" class="preset-manage-link">维护常用登录</RouterLink>
         </div>
-        <el-form-item label="账号 / 登录方式提示">
-          <el-input v-model.trim="form.accountHint" maxlength="200" placeholder="如 主邮箱 Google 登录、微信扫码" />
-        </el-form-item>
+
+        <div class="login-mode-chips" role="group" aria-label="登录方式多选">
+          <button type="button" :class="{ active: useAccount }" @click="toggleMode('account')">账号</button>
+          <button type="button" :class="{ active: useEmail }" @click="toggleMode('email')">邮箱</button>
+          <button type="button" :class="{ active: usePhone }" @click="toggleMode('phone')">手机</button>
+          <button type="button" :class="{ active: useQuick }" @click="toggleMode('quick')">快捷登录</button>
+        </div>
+
+        <div v-if="useAccount" class="login-field-block">
+          <el-form-item label="登录账号">
+            <el-select
+              v-model="form.loginAccount"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              placeholder="选择常用账号或直接输入"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="p in accountPresets"
+                :key="p.id"
+                :label="p.label ? `${p.label} · ${p.value}` : p.value"
+                :value="p.value"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
+
+        <div v-if="useEmail" class="login-field-block">
+          <el-form-item label="绑定邮箱">
+            <el-select
+              v-model="form.loginEmail"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              placeholder="选择常用邮箱或直接输入"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="p in emailPresets"
+                :key="p.id"
+                :label="p.label ? `${p.label} · ${p.value}` : p.value"
+                :value="p.value"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
+
+        <div v-if="usePhone" class="login-field-block">
+          <el-form-item label="绑定手机">
+            <el-select
+              v-model="form.loginPhone"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              placeholder="选择常用手机号或直接输入"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="p in phonePresets"
+                :key="p.id"
+                :label="p.label ? `${p.label} · ${p.value}` : p.value"
+                :value="p.value"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
+
+        <div v-if="useQuick" class="login-field-block">
+          <el-form-item label="快捷登录渠道">
+            <div class="quick-provider-grid">
+              <button
+                v-for="opt in QUICK_PROVIDER_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="quick-chip"
+                :class="{ active: form.quickLoginProviders.includes(opt.value) }"
+                @click="toggleQuickProvider(opt.value)"
+              >
+                <i class="quick-dot" :style="{ background: opt.color }" />
+                <span>{{ opt.label }}</span>
+              </button>
+            </div>
+          </el-form-item>
+          <el-form-item v-if="form.quickLoginProviders.includes('OTHER')" label="其他快捷方式">
+            <el-input v-model.trim="form.quickLoginOther" maxlength="100" placeholder="如 Apple ID、QQ、扫码登录" />
+          </el-form-item>
+        </div>
+
+        <p v-if="isEdit && detail?.accountHint && !useAccount && !useEmail && !usePhone && !useQuick" class="legacy-hint-note">
+          历史备注：{{ detail.accountHint }}
+        </p>
+
         <el-form-item :label="isEdit ? '更新激活码' : '激活码'">
           <div class="license-row">
             <el-input
@@ -227,13 +321,22 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import DictIconPicker from './DictIconPicker.vue'
 import DictIconBadge from './DictIconBadge.vue'
-import { createMembership, fetchExchangeRate, updateMembership, updateMembershipIntent } from '@/api/memberships'
 import {
+  createMembership,
+  fetchExchangeRate,
+  fetchMembershipLoginPresets,
+  updateMembership,
+  updateMembershipIntent,
+} from '@/api/memberships'
+import {
+  QUICK_PROVIDER_OPTIONS,
   newClientRequestId,
   type MembershipBillingCycle,
   type MembershipBillingType,
   type MembershipCategory,
   type MembershipDetail,
+  type MembershipLoginPreset,
+  type MembershipQuickProvider,
   type MembershipRenewalIntent,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
@@ -292,6 +395,15 @@ const fxHint = ref('')
 const autoRenew = ref(false)
 const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
+const loginPresets = ref<MembershipLoginPreset[]>([])
+const useAccount = ref(false)
+const useEmail = ref(false)
+const usePhone = ref(false)
+const useQuick = ref(false)
+
+const accountPresets = computed(() => loginPresets.value.filter(p => p.presetType === 'ACCOUNT'))
+const emailPresets = computed(() => loginPresets.value.filter(p => p.presetType === 'EMAIL'))
+const phonePresets = computed(() => loginPresets.value.filter(p => p.presetType === 'PHONE'))
 
 const form = reactive<{
   name: string
@@ -304,6 +416,11 @@ const form = reactive<{
   seatLimit: string
   icon: string | null
   accountHint: string
+  loginAccount: string
+  loginEmail: string
+  loginPhone: string
+  quickLoginProviders: MembershipQuickProvider[]
+  quickLoginOther: string
   licenseKey: string
   websiteUrl: string
   externalNoteUrl: string
@@ -323,6 +440,11 @@ const form = reactive<{
   seatLimit: '',
   icon: null,
   accountHint: '',
+  loginAccount: '',
+  loginEmail: '',
+  loginPhone: '',
+  quickLoginProviders: [],
+  quickLoginOther: '',
   licenseKey: '',
   websiteUrl: '',
   externalNoteUrl: '',
@@ -332,6 +454,35 @@ const form = reactive<{
   remindEnabled: true,
   remindDays: null,
 })
+
+function toggleMode(mode: 'account' | 'email' | 'phone' | 'quick') {
+  if (mode === 'account') {
+    useAccount.value = !useAccount.value
+    if (!useAccount.value) form.loginAccount = ''
+  } else if (mode === 'email') {
+    useEmail.value = !useEmail.value
+    if (!useEmail.value) form.loginEmail = ''
+  } else if (mode === 'phone') {
+    usePhone.value = !usePhone.value
+    if (!usePhone.value) form.loginPhone = ''
+  } else {
+    useQuick.value = !useQuick.value
+    if (!useQuick.value) {
+      form.quickLoginProviders = []
+      form.quickLoginOther = ''
+    }
+  }
+}
+
+function toggleQuickProvider(provider: MembershipQuickProvider) {
+  const idx = form.quickLoginProviders.indexOf(provider)
+  if (idx >= 0) {
+    form.quickLoginProviders.splice(idx, 1)
+    if (provider === 'OTHER') form.quickLoginOther = ''
+  } else {
+    form.quickLoginProviders.push(provider)
+  }
+}
 
 const rec = reactive<{
   planName: string
@@ -413,9 +564,15 @@ watch(
     if (!val) return
     clearLicense.value = false
     fxHint.value = ''
+    fetchMembershipLoginPresets().then(list => { loginPresets.value = list }).catch(() => { loginPresets.value = [] })
     if (props.detail) {
       const d = props.detail
       autoRenew.value = d.renewalIntent === 'AUTO_RENEW'
+      const qp = [...(d.quickLoginProviders || [])]
+      useAccount.value = Boolean(d.loginAccount)
+      useEmail.value = Boolean(d.loginEmail)
+      usePhone.value = Boolean(d.loginPhone)
+      useQuick.value = qp.length > 0
       Object.assign(form, {
         name: d.name,
         categoryId: d.categoryId ?? null,
@@ -427,6 +584,11 @@ watch(
         seatLimit: d.seatLimit || '',
         icon: d.icon ?? null,
         accountHint: d.accountHint || '',
+        loginAccount: d.loginAccount || '',
+        loginEmail: d.loginEmail || '',
+        loginPhone: d.loginPhone || '',
+        quickLoginProviders: qp,
+        quickLoginOther: d.quickLoginOther || '',
         licenseKey: '',
         websiteUrl: d.websiteUrl || '',
         externalNoteUrl: d.externalNoteUrl || '',
@@ -438,6 +600,10 @@ watch(
       })
     } else {
       autoRenew.value = false
+      useAccount.value = false
+      useEmail.value = false
+      usePhone.value = false
+      useQuick.value = false
       Object.assign(form, {
         name: '',
         categoryId: props.categories[0]?.id ?? null,
@@ -449,6 +615,11 @@ watch(
         seatLimit: '',
         icon: null,
         accountHint: '',
+        loginAccount: '',
+        loginEmail: '',
+        loginPhone: '',
+        quickLoginProviders: [],
+        quickLoginOther: '',
         licenseKey: '',
         websiteUrl: '',
         externalNoteUrl: '',
@@ -491,6 +662,11 @@ async function submit() {
         seatLimit: form.seatLimit || null,
         icon: form.icon ?? null,
         accountHint: form.accountHint || null,
+        loginAccount: useAccount.value ? (form.loginAccount?.trim() || null) : null,
+        loginEmail: useEmail.value ? (form.loginEmail?.trim() || null) : null,
+        loginPhone: usePhone.value ? (form.loginPhone?.trim() || null) : null,
+        quickLoginProviders: useQuick.value ? [...form.quickLoginProviders] : [],
+        quickLoginOther: useQuick.value && form.quickLoginProviders.includes('OTHER') ? (form.quickLoginOther.trim() || null) : null,
         websiteUrl: form.websiteUrl || null,
         externalNoteUrl: form.externalNoteUrl || null,
         description: form.description || null,
@@ -587,4 +763,15 @@ async function submit() {
 .fx-refresh-btn:disabled { opacity: .6; cursor: not-allowed; }
 .fx-hint { margin: 5px 0 0; font-size: 11px; color: var(--dl-muted); }
 .dl-icon-option { display: inline-flex; align-items: center; gap: 8px; }
+.preset-manage-link { font-size: 11.5px; font-weight: 600; color: var(--dl-text-secondary); text-decoration: none; white-space: nowrap; }
+.preset-manage-link:hover { color: var(--dl-text); text-decoration: underline; }
+.login-mode-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.login-mode-chips button { height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid #d7ddd1; background: #fff; color: var(--dl-text-secondary); font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.login-mode-chips button.active { background: var(--dl-black); border-color: var(--dl-black); color: var(--dl-lime); }
+.login-field-block { margin-bottom: 4px; }
+.quick-provider-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #d7ddd1; background: #fff; color: var(--dl-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; }
+.quick-chip.active { border-color: var(--dl-black); background: #f4ffdf; color: var(--dl-black); font-weight: 700; }
+.quick-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
+.legacy-hint-note { margin: 0 0 10px; font-size: 11.5px; color: var(--dl-muted); }
 </style>

@@ -67,7 +67,37 @@
               </div>
               <div v-if="detail.seatLimit" class="kv"><span>设备 / 席位限制</span><strong>{{ detail.seatLimit }}</strong></div>
               <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>提醒阈值</span><strong>{{ detail.remindEnabled ? `${detail.effectiveRemindDays} 天` : '已静音' }}</strong></div>
-              <div v-if="detail.accountHint" class="kv"><span>账号提示</span><strong>{{ detail.accountHint }}</strong></div>
+              <div v-if="detail.loginAccount" class="kv">
+                <span>登录账号</span>
+                <span class="kv-copy">
+                  <strong>{{ detail.loginAccount }}</strong>
+                  <button type="button" class="copy-chip" @click="copyText(detail.loginAccount, '登录账号')">复制</button>
+                </span>
+              </div>
+              <div v-if="detail.loginEmail" class="kv">
+                <span>绑定邮箱</span>
+                <span class="kv-copy">
+                  <strong>{{ detail.loginEmail }}</strong>
+                  <button type="button" class="copy-chip" @click="copyText(detail.loginEmail, '绑定邮箱')">复制</button>
+                </span>
+              </div>
+              <div v-if="detail.loginPhone" class="kv">
+                <span>绑定手机</span>
+                <span class="kv-copy">
+                  <strong>{{ detail.loginPhone }}</strong>
+                  <button type="button" class="copy-chip" @click="copyText(detail.loginPhone, '绑定手机')">复制</button>
+                </span>
+              </div>
+              <div v-if="detail.quickLoginProviders?.length" class="kv">
+                <span>快捷登录</span>
+                <span class="quick-badges">
+                  <span v-for="code in detail.quickLoginProviders" :key="code" class="quick-badge">
+                    <i class="quick-dot" :style="{ background: quickProviderColor(code) }" />
+                    {{ code === 'OTHER' && detail.quickLoginOther ? detail.quickLoginOther : QUICK_PROVIDER_LABEL[code] }}
+                  </span>
+                </span>
+              </div>
+              <div v-if="!hasStructuredLogin && detail.accountHint" class="kv"><span>账号提示</span><strong>{{ detail.accountHint }}</strong></div>
               <div v-if="detail.websiteUrl" class="kv">
                 <span>官网</span>
                 <a :href="detail.websiteUrl" target="_blank" rel="noopener noreferrer" class="ext-link">打开链接 ↗</a>
@@ -237,10 +267,13 @@ import {
   BILLING_CYCLE_LABEL,
   BILLING_TYPE_LABEL,
   INTENT_LABEL,
+  QUICK_PROVIDER_LABEL,
+  QUICK_PROVIDER_OPTIONS,
   RECORD_TYPE_LABEL,
   STATUS_LABEL,
   type MembershipCategory,
   type MembershipDetail,
+  type MembershipQuickProvider,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
 
@@ -269,6 +302,24 @@ function platformIcon(platformId?: number | null, platformName?: string | null) 
   if (byId?.icon) return byId.icon
   const byName = platformName ? platforms.value.find(p => p.name === platformName) : undefined
   return byName?.icon || null
+}
+
+const hasStructuredLogin = computed(() => {
+  const d = detail.value
+  return Boolean(d?.loginAccount || d?.loginEmail || d?.loginPhone || d?.quickLoginProviders?.length)
+})
+
+function quickProviderColor(code: MembershipQuickProvider) {
+  return QUICK_PROVIDER_OPTIONS.find(o => o.value === code)?.color || '#6B7280'
+}
+
+async function copyText(val: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(val)
+    ElMessage.success(`已复制${label}`)
+  } catch {
+    ElMessage.info('请手动复制')
+  }
 }
 
 const heroChipText = computed(() => {
@@ -470,6 +521,13 @@ onBeforeUnmount(() => {
 .kv { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid #f2f4ef; }
 .kv:last-of-type { border-bottom: 0; }
 .kv span { color: var(--dl-muted); }
+.kv-copy { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.kv-copy strong { color: var(--dl-text); word-break: break-all; }
+.copy-chip { border: 1px solid #dfe3da; background: #fff; color: var(--dl-text-secondary); border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 600; cursor: pointer; flex: none; }
+.copy-chip:hover { border-color: var(--dl-black); color: var(--dl-text); }
+.quick-badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.quick-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; background: var(--dl-bg); border: 1px solid #e1e5dc; font-size: 11.5px; font-weight: 600; color: var(--dl-text); }
+.quick-dot { width: 7px; height: 7px; border-radius: 999px; flex: none; }
 .ext-link { color: #2563eb; text-decoration: none; font-weight: 600; }
 .desc-text { margin: 12px 0 0; font-size: 12.5px; color: var(--dl-text-secondary); line-height: 1.5; }
 .license-box { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--dl-bg); }
