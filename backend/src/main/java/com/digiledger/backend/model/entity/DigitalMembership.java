@@ -17,6 +17,11 @@ public class DigitalMembership {
     private String renewalIntent;
     private String usePlatform;
     private String accountHint;
+    private String loginAccount;
+    private String loginEmail;
+    private String loginPhone;
+    private String quickLoginProviders;
+    private String quickLoginOther;
     private String seatLimit;
     private String licenseKeyEnc;
     private String licenseKeyLast4;

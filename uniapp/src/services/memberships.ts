@@ -62,9 +62,33 @@ export type MembershipRecordItem = {
   notes?: string | null;
 };
 
+export type MembershipQuickProvider = "WECHAT" | "ALIPAY" | "GOOGLE" | "GITHUB" | "OTHER";
+export type MembershipLoginPresetType = "ACCOUNT" | "EMAIL" | "PHONE";
+
+export type MembershipLoginPreset = {
+  id: number;
+  presetType: MembershipLoginPresetType;
+  label?: string | null;
+  value: string;
+  sort: number;
+};
+
+export const QUICK_PROVIDER_OPTIONS: Array<{ value: MembershipQuickProvider; label: string }> = [
+  { value: "WECHAT", label: "微信" },
+  { value: "ALIPAY", label: "支付宝" },
+  { value: "GOOGLE", label: "Google" },
+  { value: "GITHUB", label: "GitHub" },
+  { value: "OTHER", label: "其他" },
+];
+
 export type MembershipDetail = MembershipListItem & {
   cycleDays?: number | null;
   accountHint?: string | null;
+  loginAccount?: string | null;
+  loginEmail?: string | null;
+  loginPhone?: string | null;
+  quickLoginProviders?: MembershipQuickProvider[];
+  quickLoginOther?: string | null;
   hasLicenseKey: boolean;
   licenseKeyMasked?: string | null;
   seatLimit?: string | null;
@@ -183,6 +207,8 @@ export const membershipApi = {
     apiRequest<{ currency: string; rate: number; source: string; updatedAt: string }>(
       `/memberships/exchange-rate${qs({ currency })}`,
     ),
+  loginPresets: (type?: MembershipLoginPresetType) =>
+    apiRequest<MembershipLoginPreset[]>(`/settings/membership/login-presets${qs({ type })}`),
 };
 
 export const TYPE_TEXT: Record<MembershipBillingType, string> = {

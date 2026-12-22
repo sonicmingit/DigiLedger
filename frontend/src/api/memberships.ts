@@ -5,6 +5,8 @@ import type {
   MembershipDetail,
   MembershipExpiringResponse,
   MembershipListQuery,
+  MembershipLoginPreset,
+  MembershipLoginPresetType,
   MembershipPage,
   MembershipPatchSnapshot,
   MembershipRecordPayload,
@@ -109,6 +111,29 @@ export const fetchMembershipSettings = () =>
 
 export const saveMembershipSettings = (payload: MembershipSetting) =>
   http.put<void>('/settings/membership', payload)
+
+export const fetchMembershipLoginPresets = (type?: MembershipLoginPresetType) =>
+  http.get<MembershipLoginPreset[]>('/settings/membership/login-presets', { params: type ? { type } : undefined })
+
+export const createMembershipLoginPreset = (payload: {
+  presetType: MembershipLoginPresetType
+  label?: string | null
+  value: string
+  sort?: number
+}) => http.post<number>('/settings/membership/login-presets', payload)
+
+export const updateMembershipLoginPreset = (
+  id: number,
+  payload: {
+    presetType: MembershipLoginPresetType
+    label?: string | null
+    value: string
+    sort?: number
+  },
+) => http.put<void>(`/settings/membership/login-presets/${id}`, payload)
+
+export const deleteMembershipLoginPreset = (id: number) =>
+  http.delete<void>(`/settings/membership/login-presets/${id}`)
 
 export interface DataExportPayload {
   format: string

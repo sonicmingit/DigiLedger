@@ -13,6 +13,11 @@
         <result column="renewal_intent" property="renewalIntent"/>
         <result column="use_platform" property="usePlatform"/>
         <result column="account_hint" property="accountHint"/>
+        <result column="login_account" property="loginAccount"/>
+        <result column="login_email" property="loginEmail"/>
+        <result column="login_phone" property="loginPhone"/>
+        <result column="quick_login_providers" property="quickLoginProviders"/>
+        <result column="quick_login_other" property="quickLoginOther"/>
         <result column="seat_limit" property="seatLimit"/>
         <result column="license_key_enc" property="licenseKeyEnc"/>
         <result column="license_key_last4" property="licenseKeyLast4"/>
@@ -37,7 +42,8 @@
 
     <sql id="Cols">
         id, name, category_id, billing_type, billing_cycle, cycle_days, manual_status,
-        renewal_intent, use_platform, account_hint, seat_limit, license_key_enc, license_key_last4,
+        renewal_intent, use_platform, account_hint, login_account, login_email, login_phone,
+        quick_login_providers, quick_login_other, seat_limit, license_key_enc, license_key_last4,
         website_url, external_note_url, icon, description, notes,
         first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until,
         remind_enabled, remind_days, client_request_id, client_request_hash, is_deleted, created_at, updated_at
@@ -77,13 +83,15 @@
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO digital_membership (
             name, category_id, billing_type, billing_cycle, cycle_days, manual_status,
-            renewal_intent, use_platform, account_hint, seat_limit, license_key_enc, license_key_last4,
+            renewal_intent, use_platform, account_hint, login_account, login_email, login_phone,
+            quick_login_providers, quick_login_other, seat_limit, license_key_enc, license_key_last4,
             website_url, external_note_url, icon, description, notes,
             first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until,
             remind_enabled, remind_days, client_request_id, client_request_hash, is_deleted
         ) VALUES (
             #{name}, #{categoryId}, #{billingType}, #{billingCycle}, #{cycleDays}, #{manualStatus},
-            #{renewalIntent}, #{usePlatform}, #{accountHint}, #{seatLimit}, #{licenseKeyEnc}, #{licenseKeyLast4},
+            #{renewalIntent}, #{usePlatform}, #{accountHint}, #{loginAccount}, #{loginEmail}, #{loginPhone},
+            #{quickLoginProviders}, #{quickLoginOther}, #{seatLimit}, #{licenseKeyEnc}, #{licenseKeyLast4},
             #{websiteUrl}, #{externalNoteUrl}, #{icon}, #{description}, #{notes},
             #{firstPurchaseDate}, #{legacyFirstPurchaseDate}, #{currentExpireDate}, #{legacyExpireDate}, #{longTermUntil},
             #{remindEnabled}, #{remindDays}, #{clientRequestId}, #{clientRequestHash}, 0
@@ -98,6 +106,11 @@
             cycle_days = #{cycleDays},
             use_platform = #{usePlatform},
             account_hint = #{accountHint},
+            login_account = #{loginAccount},
+            login_email = #{loginEmail},
+            login_phone = #{loginPhone},
+            quick_login_providers = #{quickLoginProviders},
+            quick_login_other = #{quickLoginOther},
             seat_limit = #{seatLimit},
             license_key_enc = #{licenseKeyEnc},
             license_key_last4 = #{licenseKeyLast4},

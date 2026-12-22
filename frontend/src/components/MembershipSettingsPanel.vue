@@ -19,6 +19,52 @@
       </div>
     </section>
 
+    <!-- 常用登录信息预设维护（账号 / 邮箱 / 手机，新增会员可直接点选） -->
+    <section
+      v-if="section === 'all' || section === 'remind'"
+      class="card panel-card"
+      style="margin-top: 20px"
+    >
+      <div class="panel-head">
+        <div>
+          <h2>常用登录信息（{{ loginPresets.length }} 项）</h2>
+          <p>提前维护常用账号、邮箱与手机号，新增或编辑数字会员时可直接下拉选中，禁止填写密码。</p>
+        </div>
+        <PrimaryButton label="新增登录信息" :icon="plusIcon" @click="openPresetCreate" />
+      </div>
+
+      <div class="preset-filter-tabs" role="tablist">
+        <button
+          v-for="tab in presetFilterTabs"
+          :key="tab.value"
+          type="button"
+          :class="{ active: presetFilter === tab.value }"
+          @click="presetFilter = tab.value"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+
+      <div v-if="filteredPresets.length" class="cat-grid">
+        <div v-for="p in filteredPresets" :key="p.id" class="cat-item">
+          <div class="cat-main">
+            <span class="preset-type-pill" :class="`tp-${p.presetType.toLowerCase()}`">
+              {{ LOGIN_PRESET_TYPE_LABEL[p.presetType] }}
+            </span>
+            <div class="preset-copy">
+              <strong>{{ p.value }}</strong>
+              <span class="mono">{{ p.label || '无备注' }} · 排序 #{{ p.sort }}</span>
+            </div>
+          </div>
+          <div class="cat-ops">
+            <button type="button" class="text-button" @click="openPresetEdit(p)">编辑</button>
+            <button type="button" class="text-button danger" @click="removePreset(p)">删除</button>
+          </div>
+        </div>
+      </div>
+      <div v-else class="empty-presets">暂无常用登录信息，点击右上角添加。</div>
+    </section>
+
     <section
       v-if="section === 'all' || section === 'categories'"
       class="card panel-card"
@@ -49,12 +95,13 @@
       </div>
     </section>
 
+    <!-- 会员分类编辑弹窗 -->
     <el-dialog v-model="dialogOpen" :title="editing ? '编辑会员分类' : '新增会员分类'" width="440px" class="dl-dialog">
       <el-form label-position="top" class="dialog-form">
-        <el-form-item label="编码（小写字母/数字/_/-）*">
+        <el-form-item label="编码" required>
           <el-input v-model.trim="form.code" :disabled="editing?.code === 'other'" maxlength="64" placeholder="如 game" />
         </el-form-item>
-        <el-form-item label="名称 *">
+        <el-form-item label="名称" required>
           <el-input v-model.trim="form.name" maxlength="100" placeholder="如 游戏订阅" />
         </el-form-item>
         <el-form-item label="分类颜色">
@@ -74,7 +121,7 @@
             </div>
           </div>
         </el-form-item>
-        <el-form-item label="排序（数字越小越靠前）">
+        <el-form-item label="排序">
           <el-input-number v-model="form.sort" :min="0" :max="9999" controls-position="right" style="width: 160px" />
         </el-form-item>
       </el-form>
@@ -83,23 +130,58 @@
         <button type="button" class="dl-btn-save" :disabled="savingCat" @click="saveCat">保存</button>
       </template>
     </el-dialog>
+
+    <!-- 常用登录信息编辑弹窗 -->
+    <el-dialog v-model="presetDialogOpen" :title="editingPreset ? '编辑常用登录信息' : '新增常用登录信息'" width="440px" class="dl-dialog">
+      <el-form label-position="top" class="dialog-form">
+        <el-form-item label="类型" required>
+          <el-select v-model="presetForm.presetType" style="width: 100%">
+            <el-option label="账号" value="ACCOUNT" />
+            <el-option label="邮箱" value="EMAIL" />
+            <el-option label="手机" value="PHONE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="presetValueLabel" required>
+          <el-input v-model.trim="presetForm.value" maxlength="200" :placeholder="presetValuePlaceholder" />
+        </el-form-item>
+        <el-form-item label="备注标签">
+          <el-input v-model.trim="presetForm.label" maxlength="100" placeholder="如 主邮箱 / 工作手机" />
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="presetForm.sort" :min="0" :max="9999" controls-position="right" style="width: 160px" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <button type="button" class="dl-btn-cancel" @click="presetDialogOpen = false">取消</button>
+        <button type="button" class="dl-btn-save" :disabled="savingPreset" @click="savePreset">保存</button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PrimaryButton from './PrimaryButton.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 import {
   createMembershipCategory,
+  createMembershipLoginPreset,
   deleteMembershipCategory,
+  deleteMembershipLoginPreset,
   fetchMembershipCategories,
+  fetchMembershipLoginPresets,
   fetchMembershipSettings,
   saveMembershipSettings,
   updateMembershipCategory,
+  updateMembershipLoginPreset,
 } from '@/api/memberships'
-import type { MembershipCategory } from '@/types/membership'
+import {
+  LOGIN_PRESET_TYPE_LABEL,
+  type MembershipCategory,
+  type MembershipLoginPreset,
+  type MembershipLoginPresetType,
+} from '@/types/membership'
 
 withDefaults(defineProps<{
   section?: 'all' | 'categories' | 'remind'
@@ -113,20 +195,56 @@ const emit = defineEmits<{
 }>()
 
 const colorPresets = ['#b7ff3c', '#29c477', '#38bdf8', '#f5a623', '#f472b6', '#8b5cf6', '#ef4444', '#171915']
+const presetFilterTabs: ReadonlyArray<{ value: 'ALL' | MembershipLoginPresetType; label: string }> = [
+  { value: 'ALL', label: '全部' },
+  { value: 'ACCOUNT', label: '账号' },
+  { value: 'EMAIL', label: '邮箱' },
+  { value: 'PHONE', label: '手机' },
+]
 
 const defaultRemindDays = ref(30)
 const savingSetting = ref(false)
 const categories = ref<MembershipCategory[]>([])
+const loginPresets = ref<MembershipLoginPreset[]>([])
+const presetFilter = ref<'ALL' | MembershipLoginPresetType>('ALL')
+
 const dialogOpen = ref(false)
 const editing = ref<MembershipCategory | null>(null)
 const savingCat = ref(false)
 const form = reactive({ code: '', name: '', color: '#B7FF3C', sort: 100 })
 
+const presetDialogOpen = ref(false)
+const editingPreset = ref<MembershipLoginPreset | null>(null)
+const savingPreset = ref(false)
+const presetForm = reactive<{ presetType: MembershipLoginPresetType; label: string; value: string; sort: number }>({
+  presetType: 'EMAIL',
+  label: '',
+  value: '',
+  sort: 10,
+})
+
+const filteredPresets = computed(() =>
+  presetFilter.value === 'ALL'
+    ? loginPresets.value
+    : loginPresets.value.filter(p => p.presetType === presetFilter.value),
+)
+const presetValueLabel = computed(() =>
+  presetForm.presetType === 'EMAIL' ? '邮箱地址' : presetForm.presetType === 'PHONE' ? '手机号码' : '登录账号',
+)
+const presetValuePlaceholder = computed(() =>
+  presetForm.presetType === 'EMAIL' ? '如 name@gmail.com' : presetForm.presetType === 'PHONE' ? '如 13800000000' : '如用户名 / ID',
+)
+
 async function load() {
   try {
-    const [s, list] = await Promise.all([fetchMembershipSettings(), fetchMembershipCategories()])
+    const [s, list, presets] = await Promise.all([
+      fetchMembershipSettings(),
+      fetchMembershipCategories(),
+      fetchMembershipLoginPresets().catch(() => []),
+    ])
     defaultRemindDays.value = s.defaultRemindDays || 30
     categories.value = list
+    loginPresets.value = presets
     emit('categories-change', list.length)
   } catch (e) {
     ElMessage.error((e as Error).message)
@@ -195,6 +313,67 @@ async function remove(cat: MembershipCategory) {
   }
 }
 
+function openPresetCreate() {
+  editingPreset.value = null
+  Object.assign(presetForm, {
+    presetType: presetFilter.value === 'ALL' ? 'EMAIL' : presetFilter.value,
+    label: '',
+    value: '',
+    sort: (loginPresets.value.length + 1) * 10,
+  })
+  presetDialogOpen.value = true
+}
+
+function openPresetEdit(p: MembershipLoginPreset) {
+  editingPreset.value = p
+  Object.assign(presetForm, {
+    presetType: p.presetType,
+    label: p.label || '',
+    value: p.value,
+    sort: p.sort,
+  })
+  presetDialogOpen.value = true
+}
+
+async function savePreset() {
+  if (!presetForm.value.trim()) {
+    ElMessage.warning('请填写登录信息内容')
+    return
+  }
+  savingPreset.value = true
+  try {
+    const payload = {
+      presetType: presetForm.presetType,
+      label: presetForm.label || null,
+      value: presetForm.value.trim(),
+      sort: presetForm.sort,
+    }
+    if (editingPreset.value) {
+      await updateMembershipLoginPreset(editingPreset.value.id, payload)
+    } else {
+      await createMembershipLoginPreset(payload)
+    }
+    presetDialogOpen.value = false
+    ElMessage.success('常用登录信息已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    savingPreset.value = false
+  }
+}
+
+async function removePreset(p: MembershipLoginPreset) {
+  try {
+    await ElMessageBox.confirm(`确认删除常用${LOGIN_PRESET_TYPE_LABEL[p.presetType]}「${p.value}」？`, '删除确认', { type: 'warning' })
+    await deleteMembershipLoginPreset(p.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error((e as Error).message)
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -205,13 +384,22 @@ onMounted(load)
 .panel-head p { margin: 4px 0 0; font-size: 12px; color: var(--dl-muted); }
 .remind-inline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .unit { font-size: 13px; color: var(--dl-text-secondary); }
-.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 18px; }
-.cat-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-radius: 14px; background: var(--dl-bg); border: 1px solid #e6e9e1; }
-.cat-main { display: flex; align-items: center; gap: 10px; }
-.cat-main strong { display: block; font-size: 13.5px; }
+.preset-filter-tabs { display: inline-flex; gap: 6px; padding: 4px; margin-top: 16px; border-radius: 999px; background: var(--dl-bg-alt); }
+.preset-filter-tabs button { border: 0; background: transparent; padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--dl-text-secondary); cursor: pointer; }
+.preset-filter-tabs button.active { background: var(--dl-black); color: var(--dl-lime); }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin-top: 16px; }
+.cat-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; background: var(--dl-bg); border: 1px solid #e6e9e1; }
+.cat-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.preset-copy { min-width: 0; }
+.cat-main strong { display: block; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cat-main span { font-size: 11px; color: var(--dl-muted); }
+.preset-type-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.preset-type-pill.tp-account { background: #eef2ff; color: #3730a3; }
+.preset-type-pill.tp-email { background: #ecfdf5; color: #047857; }
+.preset-type-pill.tp-phone { background: #fff7ed; color: #c2410c; }
+.empty-presets { padding: 28px 0; text-align: center; font-size: 12.5px; color: var(--dl-muted); }
 .cat-dot { width: 10px; height: 10px; border-radius: 999px; flex: none; }
-.cat-ops { display: flex; gap: 4px; }
+.cat-ops { display: flex; gap: 4px; flex: none; }
 .color-picker-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .color-presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .preset-dot { width: 20px; height: 20px; border-radius: 999px; border: 1px solid rgba(15, 16, 14, 0.14); cursor: pointer; padding: 0; }

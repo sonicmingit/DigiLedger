@@ -50,8 +50,12 @@ public class MembershipService {
 
     private static final Logger log = LoggerFactory.getLogger(MembershipService.class);
     private static final int REVEAL_LIMIT_PER_MIN = 10;
+    private static final Set<String> ALLOWED_QUICK_PROVIDERS = Set.of(
+            "WECHAT", "ALIPAY", "GOOGLE", "GITHUB", "OTHER"
+    );
     private static final Set<String> ALLOWED_UPDATE_FIELDS = Set.of(
             "name", "categoryId", "billingCycle", "cycleDays", "usePlatform", "accountHint",
+            "loginAccount", "loginEmail", "loginPhone", "quickLoginProviders", "quickLoginOther",
             "seatLimit", "icon", "licenseKey", "websiteUrl", "externalNoteUrl",
             "description", "notes", "longTermUntil", "remindEnabled", "remindDays"
     );
@@ -294,6 +298,49 @@ public class MembershipService {
                 .orElse(null);
     }
 
+    private List<String> normalizeQuickProviders(List<String> raw) {
+        if (raw == null || raw.isEmpty()) return List.of();
+        LinkedHashSet<String> set = new LinkedHashSet<>();
+        for (String item : raw) {
+            if (item == null || item.isBlank()) continue;
+            String code = item.trim().toUpperCase(Locale.ROOT);
+            if (!ALLOWED_QUICK_PROVIDERS.contains(code)) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的快捷登录方式：" + code);
+            }
+            set.add(code);
+        }
+        return new ArrayList<>(set);
+    }
+
+    private String serializeQuickProviders(List<String> providers) {
+        if (providers == null || providers.isEmpty()) return null;
+        try {
+            return fxMapper.writeValueAsString(providers);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private List<String> parseQuickProviders(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            JsonNode node = fxMapper.readTree(json);
+            if (!node.isArray()) return List.of();
+            List<String> out = new ArrayList<>();
+            for (JsonNode item : node) {
+                if (item != null && item.isTextual()) {
+                    String c = item.asText().trim().toUpperCase(Locale.ROOT);
+                    if (ALLOWED_QUICK_PROVIDERS.contains(c) && !out.contains(c)) {
+                        out.add(c);
+                    }
+                }
+            }
+            return out;
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
     private String cycleLabel(String billingCycle) {
         return switch (billingCycle == null ? "" : billingCycle) {
             case "MONTHLY" -> "月";
@@ -464,7 +511,10 @@ public class MembershipService {
                 base.id(), base.name(), base.categoryId(), base.categoryName(), base.categoryColor(),
                 base.billingType(), base.billingCycle(), m.getCycleDays(),
                 base.status(), base.manualStatus(), base.renewalIntent(),
-                base.usePlatform(), m.getAccountHint(), base.seatLimit(),
+                base.usePlatform(), m.getAccountHint(),
+                m.getLoginAccount(), m.getLoginEmail(), m.getLoginPhone(),
+                parseQuickProviders(m.getQuickLoginProviders()), m.getQuickLoginOther(),
+                base.seatLimit(),
                 hasKey, MembershipCryptoHelper.formatMask(hasKey, m.getLicenseKeyLast4()),
                 base.icon(), base.iconUrl(), m.getWebsiteUrl(), m.getExternalNoteUrl(),
                 m.getDescription(), m.getNotes(),
@@ -538,6 +588,12 @@ public class MembershipService {
         entity.setRenewalIntent(intent);
         entity.setUsePlatform(trimOrNull(req.usePlatform()));
         entity.setAccountHint(trimOrNull(req.accountHint()));
+        entity.setLoginAccount(trimOrNull(req.loginAccount()));
+        entity.setLoginEmail(trimOrNull(req.loginEmail()));
+        entity.setLoginPhone(trimOrNull(req.loginPhone()));
+        List<String> qp = normalizeQuickProviders(req.quickLoginProviders());
+        entity.setQuickLoginProviders(serializeQuickProviders(qp));
+        entity.setQuickLoginOther(qp.contains("OTHER") ? trimOrNull(req.quickLoginOther()) : null);
         entity.setSeatLimit(trimOrNull(req.seatLimit()));
         entity.setIcon(dictIconHelper.normalizeForStorage(req.icon(), "membership"));
         if (req.licenseKey() != null && !req.licenseKey().isBlank()) {
@@ -612,6 +668,30 @@ public class MembershipService {
 
         if (body.has("usePlatform")) m.setUsePlatform(textOrNull(body.get("usePlatform")));
         if (body.has("accountHint")) m.setAccountHint(textOrNull(body.get("accountHint")));
+        if (body.has("loginAccount")) m.setLoginAccount(textOrNull(body.get("loginAccount")));
+        if (body.has("loginEmail")) m.setLoginEmail(textOrNull(body.get("loginEmail")));
+        if (body.has("loginPhone")) m.setLoginPhone(textOrNull(body.get("loginPhone")));
+        if (body.has("quickLoginProviders")) {
+            List<String> rawList = new ArrayList<>();
+            JsonNode arr = body.get("quickLoginProviders");
+            if (arr != null && !arr.isNull()) {
+                if (!arr.isArray()) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "quickLoginProviders 必须为数组");
+                }
+                for (JsonNode item : arr) {
+                    if (item != null && !item.isNull()) rawList.add(item.asText());
+                }
+            }
+            List<String> normalized = normalizeQuickProviders(rawList);
+            m.setQuickLoginProviders(serializeQuickProviders(normalized));
+            if (!normalized.contains("OTHER")) {
+                m.setQuickLoginOther(null);
+            }
+        }
+        if (body.has("quickLoginOther")) {
+            List<String> curProviders = parseQuickProviders(m.getQuickLoginProviders());
+            m.setQuickLoginOther(curProviders.contains("OTHER") ? textOrNull(body.get("quickLoginOther")) : null);
+        }
         if (body.has("seatLimit")) m.setSeatLimit(textOrNull(body.get("seatLimit")));
         if (body.has("icon")) {
             m.setIcon(dictIconHelper.normalizeForStorage(textOrNull(body.get("icon")), "membership"));
@@ -1091,7 +1171,8 @@ public class MembershipService {
         Long newId = create(new MembershipCreateRequest(
                 null, mReq.name(), mReq.categoryId(), mReq.billingType(), mReq.billingCycle(),
                 mReq.cycleDays(), mReq.renewalIntent(), mReq.manualStatus(), mReq.usePlatform(),
-                mReq.accountHint(), mReq.seatLimit(), mReq.icon(), mReq.licenseKey(),
+                mReq.accountHint(), mReq.loginAccount(), mReq.loginEmail(), mReq.loginPhone(),
+                mReq.quickLoginProviders(), mReq.quickLoginOther(), mReq.seatLimit(), mReq.icon(), mReq.licenseKey(),
                 mReq.websiteUrl(), mReq.externalNoteUrl(), mReq.description(), mReq.notes(),
                 mReq.legacyFirstPurchaseDate(), mReq.legacyExpireDate(), mReq.longTermUntil(),
                 mReq.remindEnabled(), mReq.remindDays(), null
