@@ -17,6 +17,15 @@ export interface MembershipCategory {
   totalSpendCny?: number
 }
 
+export interface MembershipUsePlatform {
+  id: number
+  code: string
+  name: string
+  icon?: string | null
+  iconUrl?: string | null
+  sort: number
+}
+
 export interface MembershipAttachment {
   id: number
   bizType: string
@@ -95,8 +104,18 @@ export interface MembershipListItem {
   updatedAt?: string | null
 }
 
-export type MembershipQuickProvider = 'WECHAT' | 'ALIPAY' | 'GOOGLE' | 'GITHUB' | 'OTHER'
+export type MembershipQuickProvider = string
 export type MembershipLoginPresetType = 'ACCOUNT' | 'EMAIL' | 'PHONE'
+
+export interface MembershipQuickLogin {
+  id: number
+  code: string
+  name: string
+  icon?: string | null
+  iconUrl?: string | null
+  color?: string | null
+  sort: number
+}
 
 export interface MembershipLoginPreset {
   id: number
@@ -106,19 +125,21 @@ export interface MembershipLoginPreset {
   sort: number
 }
 
-export const QUICK_PROVIDER_OPTIONS: ReadonlyArray<{ value: MembershipQuickProvider; label: string; color: string }> = [
-  { value: 'WECHAT', label: '微信', color: '#07C160' },
-  { value: 'ALIPAY', label: '支付宝', color: '#1677FF' },
-  { value: 'GOOGLE', label: 'Google', color: '#4285F4' },
-  { value: 'GITHUB', label: 'GitHub', color: '#171915' },
-  { value: 'OTHER', label: '其他', color: '#6B7280' },
+export const QUICK_PROVIDER_OPTIONS: ReadonlyArray<{ value: string; label: string; color: string; icon: string }> = [
+  { value: 'WECHAT', label: '微信', color: '#07C160', icon: 'preset:quick-login/wechat' },
+  { value: 'ALIPAY', label: '支付宝', color: '#1677FF', icon: 'preset:quick-login/alipay' },
+  { value: 'GOOGLE', label: 'Google', color: '#4285F4', icon: 'preset:quick-login/google' },
+  { value: 'GITHUB', label: 'GitHub', color: '#171915', icon: 'preset:quick-login/github' },
+  { value: 'TELEGRAM', label: 'Telegram', color: '#26A5E4', icon: 'preset:quick-login/telegram' },
+  { value: 'OTHER', label: '其他', color: '#6B7280', icon: 'preset:quick-login/other' },
 ]
 
-export const QUICK_PROVIDER_LABEL: Record<MembershipQuickProvider, string> = {
+export const QUICK_PROVIDER_LABEL: Record<string, string> = {
   WECHAT: '微信',
   ALIPAY: '支付宝',
   GOOGLE: 'Google',
   GITHUB: 'GitHub',
+  TELEGRAM: 'Telegram',
   OTHER: '其他',
 }
 

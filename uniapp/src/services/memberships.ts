@@ -62,7 +62,7 @@ export type MembershipRecordItem = {
   notes?: string | null;
 };
 
-export type MembershipQuickProvider = "WECHAT" | "ALIPAY" | "GOOGLE" | "GITHUB" | "OTHER";
+export type MembershipQuickProvider = string;
 export type MembershipLoginPresetType = "ACCOUNT" | "EMAIL" | "PHONE";
 
 export type MembershipLoginPreset = {
@@ -78,6 +78,7 @@ export const QUICK_PROVIDER_OPTIONS: Array<{ value: MembershipQuickProvider; lab
   { value: "ALIPAY", label: "支付宝" },
   { value: "GOOGLE", label: "Google" },
   { value: "GITHUB", label: "GitHub" },
+  { value: "TELEGRAM", label: "Telegram" },
   { value: "OTHER", label: "其他" },
 ];
 

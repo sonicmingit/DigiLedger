@@ -65,6 +65,37 @@
       <div v-else class="empty-presets">暂无常用登录信息，点击右上角添加。</div>
     </section>
 
+    <!-- 快捷登录渠道字典维护（微信 / 支付宝 / Google / GitHub / Telegram / 其他） -->
+    <section
+      v-if="section === 'all' || section === 'remind'"
+      class="card panel-card"
+      style="margin-top: 20px"
+    >
+      <div class="panel-head">
+        <div>
+          <h2>快捷登录渠道（{{ quickLogins.length }} 项）</h2>
+          <p>维护会员可选的快捷登录方式与图标，新增或编辑数字会员时直接勾选（系统保留项「其他」不可删除）。</p>
+        </div>
+        <PrimaryButton label="新增快捷登录" :icon="plusIcon" @click="openQuickLoginCreate" />
+      </div>
+
+      <div class="cat-grid">
+        <div v-for="ql in quickLogins" :key="ql.id" class="cat-item">
+          <div class="cat-main">
+            <DictIconBadge :icon="ql.icon" :name="ql.name" kind="quick-login" size="md" />
+            <div class="preset-copy">
+              <strong>{{ ql.name }}</strong>
+              <span class="mono">{{ ql.code }} · 排序 #{{ ql.sort }}</span>
+            </div>
+          </div>
+          <div class="cat-ops">
+            <button type="button" class="text-button" @click="openQuickLoginEdit(ql)">编辑</button>
+            <button type="button" class="text-button danger" :disabled="ql.code === 'OTHER'" @click="removeQuickLogin(ql)">删除</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section
       v-if="section === 'all' || section === 'categories'"
       class="card panel-card"
@@ -90,6 +121,36 @@
           <div class="cat-ops">
             <button type="button" class="text-button" @click="openEdit(c)">编辑</button>
             <button type="button" class="text-button danger" :disabled="c.code === 'other'" @click="remove(c)">删除</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section
+      v-if="section === 'all' || section === 'usePlatforms'"
+      class="card panel-card"
+      :style="section === 'all' ? 'margin-top: 20px' : ''"
+    >
+      <div class="panel-head">
+        <div>
+          <h2>使用平台字典（{{ usePlatforms.length }} 项）</h2>
+          <p>维护会员软件的运行平台与图标（如 全平台 / Windows / macOS / Linux / Android / iOS），编辑会员时支持多选。</p>
+        </div>
+        <PrimaryButton label="新增使用平台" :icon="plusIcon" @click="openUsePlatformCreate" />
+      </div>
+
+      <div class="cat-grid">
+        <div v-for="up in usePlatforms" :key="up.id" class="cat-item">
+          <div class="cat-main">
+            <DictIconBadge :icon="up.icon" :name="up.name" kind="use-platform" size="md" />
+            <div class="preset-copy">
+              <strong>{{ up.name }}</strong>
+              <span class="mono">{{ up.code }} · 排序 #{{ up.sort }}</span>
+            </div>
+          </div>
+          <div class="cat-ops">
+            <button type="button" class="text-button" @click="openUsePlatformEdit(up)">编辑</button>
+            <button type="button" class="text-button danger" @click="removeUsePlatform(up)">删除</button>
           </div>
         </div>
       </div>
@@ -156,6 +217,68 @@
         <button type="button" class="dl-btn-save" :disabled="savingPreset" @click="savePreset">保存</button>
       </template>
     </el-dialog>
+
+    <!-- 使用平台编辑弹窗 -->
+    <el-dialog v-model="upDialogOpen" :title="editingUp ? '编辑使用平台' : '新增使用平台'" width="520px" class="dl-dialog">
+      <el-form label-position="top" class="dialog-form">
+        <el-form-item label="编码" required>
+          <el-input v-model.trim="upForm.code" maxlength="64" placeholder="如 windows / macos / linux" />
+        </el-form-item>
+        <el-form-item label="名称" required>
+          <el-input v-model.trim="upForm.name" maxlength="100" placeholder="如 Windows / macOS / Linux" />
+        </el-form-item>
+        <el-form-item label="平台图标">
+          <DictIconPicker
+            v-model="upForm.icon"
+            kind="use-platform"
+            :name="upForm.name"
+            :session-key="`use-platform-${editingUp?.id || 'new'}-${upDialogOpen}`"
+            compact
+          />
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="upForm.sort" :min="0" :max="9999" controls-position="right" style="width: 160px" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <button type="button" class="dl-btn-cancel" @click="upDialogOpen = false">取消</button>
+        <button type="button" class="dl-btn-save" :disabled="savingUp" @click="saveUsePlatform">保存</button>
+      </template>
+    </el-dialog>
+
+    <!-- 快捷登录渠道编辑弹窗 -->
+    <el-dialog v-model="qlDialogOpen" :title="editingQl ? '编辑快捷登录渠道' : '新增快捷登录渠道'" width="520px" class="dl-dialog">
+      <el-form label-position="top" class="dialog-form">
+        <el-form-item label="编码" required>
+          <el-input v-model.trim="qlForm.code" :disabled="editingQl?.code === 'OTHER'" maxlength="64" placeholder="如 TELEGRAM / APPLE" />
+        </el-form-item>
+        <el-form-item label="名称" required>
+          <el-input v-model.trim="qlForm.name" maxlength="100" placeholder="如 Telegram / Apple ID" />
+        </el-form-item>
+        <el-form-item label="渠道图标">
+          <DictIconPicker
+            v-model="qlForm.icon"
+            kind="quick-login"
+            :name="qlForm.name"
+            :session-key="`quick-login-${editingQl?.id || 'new'}-${qlDialogOpen}`"
+            compact
+          />
+        </el-form-item>
+        <el-form-item label="标识色">
+          <div class="color-picker-row">
+            <el-color-picker v-model="qlForm.color" />
+            <el-input v-model.trim="qlForm.color" placeholder="#26A5E4" style="width: 120px" />
+          </div>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="qlForm.sort" :min="0" :max="9999" controls-position="right" style="width: 160px" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <button type="button" class="dl-btn-cancel" @click="qlDialogOpen = false">取消</button>
+        <button type="button" class="dl-btn-save" :disabled="savingQl" @click="saveQuickLogin">保存</button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -163,34 +286,47 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PrimaryButton from './PrimaryButton.vue'
+import DictIconBadge from './DictIconBadge.vue'
+import DictIconPicker from './DictIconPicker.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 import {
   createMembershipCategory,
   createMembershipLoginPreset,
+  createMembershipQuickLogin,
+  createMembershipUsePlatform,
   deleteMembershipCategory,
   deleteMembershipLoginPreset,
+  deleteMembershipQuickLogin,
+  deleteMembershipUsePlatform,
   fetchMembershipCategories,
   fetchMembershipLoginPresets,
+  fetchMembershipQuickLogins,
   fetchMembershipSettings,
+  fetchMembershipUsePlatforms,
   saveMembershipSettings,
   updateMembershipCategory,
   updateMembershipLoginPreset,
+  updateMembershipQuickLogin,
+  updateMembershipUsePlatform,
 } from '@/api/memberships'
 import {
   LOGIN_PRESET_TYPE_LABEL,
   type MembershipCategory,
   type MembershipLoginPreset,
   type MembershipLoginPresetType,
+  type MembershipQuickLogin,
+  type MembershipUsePlatform,
 } from '@/types/membership'
 
 withDefaults(defineProps<{
-  section?: 'all' | 'categories' | 'remind'
+  section?: 'all' | 'categories' | 'remind' | 'usePlatforms'
 }>(), {
   section: 'all',
 })
 
 const emit = defineEmits<{
   'categories-change': [count: number]
+  'use-platforms-change': [count: number]
   'open-categories': []
 }>()
 
@@ -205,8 +341,31 @@ const presetFilterTabs: ReadonlyArray<{ value: 'ALL' | MembershipLoginPresetType
 const defaultRemindDays = ref(30)
 const savingSetting = ref(false)
 const categories = ref<MembershipCategory[]>([])
+const usePlatforms = ref<MembershipUsePlatform[]>([])
+const quickLogins = ref<MembershipQuickLogin[]>([])
 const loginPresets = ref<MembershipLoginPreset[]>([])
 const presetFilter = ref<'ALL' | MembershipLoginPresetType>('ALL')
+
+const qlDialogOpen = ref(false)
+const editingQl = ref<MembershipQuickLogin | null>(null)
+const savingQl = ref(false)
+const qlForm = reactive<{ code: string; name: string; icon: string | null; color: string; sort: number }>({
+  code: '',
+  name: '',
+  icon: null,
+  color: '#26A5E4',
+  sort: 100,
+})
+
+const upDialogOpen = ref(false)
+const editingUp = ref<MembershipUsePlatform | null>(null)
+const savingUp = ref(false)
+const upForm = reactive<{ code: string; name: string; icon: string | null; sort: number }>({
+  code: '',
+  name: '',
+  icon: null,
+  sort: 100,
+})
 
 const dialogOpen = ref(false)
 const editing = ref<MembershipCategory | null>(null)
@@ -237,15 +396,20 @@ const presetValuePlaceholder = computed(() =>
 
 async function load() {
   try {
-    const [s, list, presets] = await Promise.all([
+    const [s, list, presets, platforms, qls] = await Promise.all([
       fetchMembershipSettings(),
       fetchMembershipCategories(),
       fetchMembershipLoginPresets().catch(() => []),
+      fetchMembershipUsePlatforms().catch(() => []),
+      fetchMembershipQuickLogins().catch(() => []),
     ])
     defaultRemindDays.value = s.defaultRemindDays || 30
     categories.value = list
     loginPresets.value = presets
+    usePlatforms.value = platforms
+    quickLogins.value = qls
     emit('categories-change', list.length)
+    emit('use-platforms-change', platforms.length)
   } catch (e) {
     ElMessage.error((e as Error).message)
   }
@@ -367,6 +531,109 @@ async function removePreset(p: MembershipLoginPreset) {
   try {
     await ElMessageBox.confirm(`确认删除常用${LOGIN_PRESET_TYPE_LABEL[p.presetType]}「${p.value}」？`, '删除确认', { type: 'warning' })
     await deleteMembershipLoginPreset(p.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error((e as Error).message)
+  }
+}
+
+function openUsePlatformCreate() {
+  editingUp.value = null
+  Object.assign(upForm, { code: '', name: '', icon: null, sort: (usePlatforms.value.length + 1) * 10 })
+  upDialogOpen.value = true
+}
+
+function openUsePlatformEdit(up: MembershipUsePlatform) {
+  editingUp.value = up
+  Object.assign(upForm, { code: up.code, name: up.name, icon: up.icon ?? null, sort: up.sort })
+  upDialogOpen.value = true
+}
+
+async function saveUsePlatform() {
+  if (!upForm.code.trim() || !upForm.name.trim()) {
+    ElMessage.warning('请填写平台编码与名称')
+    return
+  }
+  savingUp.value = true
+  try {
+    const payload = {
+      code: upForm.code.trim().toLowerCase(),
+      name: upForm.name.trim(),
+      icon: upForm.icon || null,
+      sort: upForm.sort,
+    }
+    if (editingUp.value) {
+      await updateMembershipUsePlatform(editingUp.value.id, payload)
+    } else {
+      await createMembershipUsePlatform(payload)
+    }
+    upDialogOpen.value = false
+    ElMessage.success('使用平台已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    savingUp.value = false
+  }
+}
+
+async function removeUsePlatform(up: MembershipUsePlatform) {
+  try {
+    await ElMessageBox.confirm(`确认删除使用平台「${up.name}」？`, '删除确认', { type: 'warning' })
+    await deleteMembershipUsePlatform(up.id)
+    ElMessage.success('已删除')
+    await load()
+  } catch (e) {
+    if (e !== 'cancel') ElMessage.error((e as Error).message)
+  }
+}
+
+function openQuickLoginCreate() {
+  editingQl.value = null
+  Object.assign(qlForm, { code: '', name: '', icon: null, color: '#26A5E4', sort: (quickLogins.value.length + 1) * 10 })
+  qlDialogOpen.value = true
+}
+
+function openQuickLoginEdit(ql: MembershipQuickLogin) {
+  editingQl.value = ql
+  Object.assign(qlForm, { code: ql.code, name: ql.name, icon: ql.icon ?? null, color: ql.color || '#6B7280', sort: ql.sort })
+  qlDialogOpen.value = true
+}
+
+async function saveQuickLogin() {
+  if (!qlForm.name.trim() || (!editingQl.value && !qlForm.code.trim())) {
+    ElMessage.warning('请填写渠道编码与名称')
+    return
+  }
+  savingQl.value = true
+  try {
+    const payload = {
+      code: (editingQl.value?.code === 'OTHER' ? 'OTHER' : qlForm.code.trim().toUpperCase()),
+      name: qlForm.name.trim(),
+      icon: qlForm.icon || null,
+      color: qlForm.color || null,
+      sort: qlForm.sort,
+    }
+    if (editingQl.value) {
+      await updateMembershipQuickLogin(editingQl.value.id, payload)
+    } else {
+      await createMembershipQuickLogin(payload)
+    }
+    qlDialogOpen.value = false
+    ElMessage.success('快捷登录渠道已保存')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    savingQl.value = false
+  }
+}
+
+async function removeQuickLogin(ql: MembershipQuickLogin) {
+  try {
+    await ElMessageBox.confirm(`确认删除快捷登录渠道「${ql.name}」？`, '删除确认', { type: 'warning' })
+    await deleteMembershipQuickLogin(ql.id)
     ElMessage.success('已删除')
     await load()
   } catch (e) {

@@ -9,10 +9,12 @@ import type {
   MembershipLoginPresetType,
   MembershipPage,
   MembershipPatchSnapshot,
+  MembershipQuickLogin,
   MembershipRecordPayload,
   MembershipRenewalIntent,
   MembershipSetting,
   MembershipSummary,
+  MembershipUsePlatform,
 } from '@/types/membership'
 
 export const fetchMembershipCategories = (includeStats = false) =>
@@ -32,6 +34,43 @@ export const updateMembershipCategory = (
 
 export const deleteMembershipCategory = (id: number) =>
   http.delete<void>(`/membership-categories/${id}`)
+
+export const fetchMembershipUsePlatforms = () =>
+  http.get<MembershipUsePlatform[]>('/membership-use-platforms')
+
+export const createMembershipUsePlatform = (payload: {
+  code: string
+  name: string
+  icon?: string | null
+  sort?: number
+}) => http.post<number>('/membership-use-platforms', payload)
+
+export const updateMembershipUsePlatform = (
+  id: number,
+  payload: { code: string; name: string; icon?: string | null; sort?: number },
+) => http.put<void>(`/membership-use-platforms/${id}`, payload)
+
+export const deleteMembershipUsePlatform = (id: number) =>
+  http.delete<void>(`/membership-use-platforms/${id}`)
+
+export const fetchMembershipQuickLogins = () =>
+  http.get<MembershipQuickLogin[]>('/membership-quick-logins')
+
+export const createMembershipQuickLogin = (payload: {
+  code: string
+  name: string
+  icon?: string | null
+  color?: string | null
+  sort?: number
+}) => http.post<number>('/membership-quick-logins', payload)
+
+export const updateMembershipQuickLogin = (
+  id: number,
+  payload: { code: string; name: string; icon?: string | null; color?: string | null; sort?: number },
+) => http.put<void>(`/membership-quick-logins/${id}`, payload)
+
+export const deleteMembershipQuickLogin = (id: number) =>
+  http.delete<void>(`/membership-quick-logins/${id}`)
 
 export const fetchMemberships = (params: MembershipListQuery = {}) =>
   http.get<MembershipPage>('/memberships', { params })

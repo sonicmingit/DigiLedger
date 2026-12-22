@@ -48,6 +48,7 @@
     <!-- 五个功能子页面 -->
     <UploadTester v-else-if="activeTab === 'upload'" />
     <MembershipSettingsPanel v-else-if="activeTab === 'membershipCategories'" section="categories" @categories-change="onMembershipCatsChange" />
+    <MembershipSettingsPanel v-else-if="activeTab === 'membershipUsePlatforms'" section="usePlatforms" @use-platforms-change="onMembershipUsePlatformsChange" />
     <MembershipSettingsPanel v-else-if="activeTab === 'membership'" section="remind" @open-categories="activeTab = 'membershipCategories'" />
     <ExternalApiSettings v-else-if="activeTab === 'externalApis'" />
     <ImageSearchSettings v-else-if="activeTab === 'imageSearch'" />
@@ -298,7 +299,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { fetchMembershipCategories } from '@/api/memberships'
+import { fetchMembershipCategories, fetchMembershipUsePlatforms } from '@/api/memberships'
 import {
   createBrand,
   createCategory,
@@ -330,7 +331,7 @@ import DictIconPicker from '@/components/DictIconPicker.vue'
 import plusIcon from '@/assets/icons/plus.svg'
 import searchIcon from '@/assets/icons/search.svg'
 
-type DictTabKey = 'categories' | 'brands' | 'tags' | 'platforms' | 'membershipCategories'
+type DictTabKey = 'categories' | 'brands' | 'tags' | 'platforms' | 'membershipCategories' | 'membershipUsePlatforms'
 type ServiceTabKey = 'membership' | 'externalApis' | 'imageSearch' | 'upload' | 'openApi'
 type TabKey = DictTabKey | ServiceTabKey
 type SimpleItem = BrandItem | TagNode | PlatformItem
@@ -340,7 +341,8 @@ const dictTabs: ReadonlyArray<{ key: DictTabKey; label: string }> = [
   { key: 'brands', label: '品牌管理' },
   { key: 'tags', label: '标签管理' },
   { key: 'platforms', label: '平台管理' },
-  { key: 'membershipCategories', label: '会员分类' }
+  { key: 'membershipCategories', label: '会员分类' },
+  { key: 'membershipUsePlatforms', label: '使用平台' }
 ]
 const serviceTabs: ReadonlyArray<{ key: ServiceTabKey; label: string }> = [
   { key: 'membership', label: '数字会员' },
@@ -364,6 +366,7 @@ const brands = ref<BrandItem[]>([])
 const tags = ref<TagNode[]>([])
 const platforms = ref<PlatformItem[]>([])
 const membershipCategoryCount = ref(0)
+const membershipUsePlatformCount = ref(0)
 const selectedId = ref<number>()
 const loading = ref(true)
 const error = ref('')
@@ -398,11 +401,16 @@ function tabCount(key: TabKey): number {
   if (key === 'tags') return countTree(tags.value)
   if (key === 'platforms') return platforms.value.length
   if (key === 'membershipCategories') return membershipCategoryCount.value
+  if (key === 'membershipUsePlatforms') return membershipUsePlatformCount.value
   return 0
 }
 
 function onMembershipCatsChange(count: number) {
   membershipCategoryCount.value = count
+}
+
+function onMembershipUsePlatformsChange(count: number) {
+  membershipUsePlatformCount.value = count
 }
 
 /** 搜索时保留命中节点及其祖先链；命中节点保留完整子树，便于查看其层级结构。 */
@@ -474,18 +482,20 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [c, b, t, p, mc] = await Promise.all([
+    const [c, b, t, p, mc, mup] = await Promise.all([
       fetchCategories(),
       fetchBrands(),
       fetchTags(),
       fetchPlatforms(),
-      fetchMembershipCategories().catch(() => [])
+      fetchMembershipCategories().catch(() => []),
+      fetchMembershipUsePlatforms().catch(() => [])
     ])
     categories.value = Array.isArray(c) ? c : []
     brands.value = Array.isArray(b) ? b : []
     tags.value = Array.isArray(t) ? t : []
     platforms.value = Array.isArray(p) ? p : []
     membershipCategoryCount.value = Array.isArray(mc) ? mc.length : 0
+    membershipUsePlatformCount.value = Array.isArray(mup) ? mup.length : 0
     if (!selectedId.value && activeTab.value === 'categories' && categories.value[0]) {
       selectCategory(categories.value[0])
     }

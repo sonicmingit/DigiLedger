@@ -102,8 +102,11 @@
         UPDATE digital_membership SET
             name = #{name},
             category_id = #{categoryId},
+            billing_type = #{billingType},
             billing_cycle = #{billingCycle},
             cycle_days = #{cycleDays},
+            manual_status = #{manualStatus},
+            renewal_intent = #{renewalIntent},
             use_platform = #{usePlatform},
             account_hint = #{accountHint},
             login_account = #{loginAccount},

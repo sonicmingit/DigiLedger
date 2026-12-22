@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.digiledger.backend.mapper.DictMembershipUsePlatformMapper">
+
+    <resultMap id="UsePlatformMap" type="com.digiledger.backend.model.entity.DictMembershipUsePlatform">
+        <id column="id" property="id"/>
+        <result column="code" property="code"/>
+        <result column="name" property="name"/>
+        <result column="icon" property="icon"/>
+        <result column="sort" property="sort"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <select id="findAll" resultMap="UsePlatformMap">
+        SELECT id, code, name, icon, sort, created_at, updated_at
+        FROM dict_membership_use_platform
+        ORDER BY sort ASC, id ASC
+    </select>
+
+    <select id="findById" resultMap="UsePlatformMap">
+        SELECT id, code, name, icon, sort, created_at, updated_at
+        FROM dict_membership_use_platform
+        WHERE id = #{id}
+    </select>
+
+    <select id="findByCode" resultMap="UsePlatformMap">
+        SELECT id, code, name, icon, sort, created_at, updated_at
+        FROM dict_membership_use_platform
+        WHERE code = #{code}
+    </select>
+
+    <select id="findByName" resultMap="UsePlatformMap">
+        SELECT id, code, name, icon, sort, created_at, updated_at
+        FROM dict_membership_use_platform
+        WHERE name = #{name}
+    </select>
+
+    <select id="findAllActiveIcons" resultType="string">
+        SELECT icon FROM dict_membership_use_platform
+        WHERE icon IS NOT NULL AND TRIM(icon) != ''
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO dict_membership_use_platform (code, name, icon, sort)
+        VALUES (#{code}, #{name}, #{icon}, #{sort})
+    </insert>
+
+    <update id="update">
+        UPDATE dict_membership_use_platform SET
+            code = #{code},
+            name = #{name},
+            icon = #{icon},
+            sort = #{sort},
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <delete id="delete">
+        DELETE FROM dict_membership_use_platform WHERE id = #{id}
+    </delete>
+</mapper>
