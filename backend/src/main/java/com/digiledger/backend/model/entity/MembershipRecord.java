@@ -20,6 +20,8 @@ public class MembershipRecord {
     private Integer periodDays;
     private String billingCycleSnapshot;
     private Boolean extendsPeriod;
+    private Boolean enabled;
+    private LocalDate activatedDate;
     private LocalDate exhaustedDate;
     private BigDecimal originalAmount;
     private String currency;

@@ -122,6 +122,8 @@
             icon = #{icon},
             description = #{description},
             notes = #{notes},
+            current_expire_date = #{currentExpireDate},
+            legacy_expire_date = #{legacyExpireDate},
             long_term_until = #{longTermUntil},
             remind_enabled = #{remindEnabled},
             remind_days = #{remindDays},

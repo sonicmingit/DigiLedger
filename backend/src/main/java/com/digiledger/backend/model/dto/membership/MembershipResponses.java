@@ -45,6 +45,8 @@ public final class MembershipResponses {
             Integer periodDays,
             String billingCycleSnapshot,
             boolean extendsPeriod,
+            boolean isEnabled,
+            LocalDate activatedDate,
             LocalDate exhaustedDate,
             Boolean isOngoing,
             Long durationDays,

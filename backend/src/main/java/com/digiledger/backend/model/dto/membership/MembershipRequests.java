@@ -36,7 +36,12 @@ public final class MembershipRequests {
             LocalDate purchaseDate,
             LocalDate periodStart,
             LocalDate periodEnd,
+            Integer periodDays,
+            String billingCycleSnapshot,
             Boolean extendsPeriod,
+            Boolean isEnabled,
+            LocalDate activatedDate,
+            Boolean applyToExpireDate,
             LocalDate exhaustedDate,
             BigDecimal originalAmount,
             @Size(max = 10) String currency,
@@ -81,6 +86,13 @@ public final class MembershipRequests {
             Boolean remindEnabled,
             @Min(1) @Max(365) Integer remindDays,
             RecordCreateRequest initialRecord
+    ) {}
+
+    public record ActivateRecordRequest(
+            LocalDate activatedDate,
+            Integer periodDays,
+            String billingCycleSnapshot,
+            LocalDate periodEnd
     ) {}
 
     public record IntentRequest(@NotBlank(message = "续费意向不能为空") String renewalIntent) {}

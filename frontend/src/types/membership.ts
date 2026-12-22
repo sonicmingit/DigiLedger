@@ -49,6 +49,8 @@ export interface MembershipRecordItem {
   periodDays?: number | null
   billingCycleSnapshot?: MembershipBillingCycle | null
   extendsPeriod?: boolean
+  isEnabled?: boolean
+  activatedDate?: string | null
   exhaustedDate?: string | null
   isOngoing?: boolean | null
   durationDays?: number | null
@@ -277,7 +279,12 @@ export interface MembershipRecordPayload {
   purchaseDate?: string | null
   periodStart?: string | null
   periodEnd?: string | null
+  periodDays?: number | null
+  billingCycleSnapshot?: MembershipBillingCycle | null
   extendsPeriod?: boolean
+  isEnabled?: boolean
+  activatedDate?: string | null
+  applyToExpireDate?: boolean
   exhaustedDate?: string | null
   originalAmount?: number | null
   currency?: string

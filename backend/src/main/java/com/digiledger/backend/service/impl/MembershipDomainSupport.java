@@ -79,6 +79,18 @@ public final class MembershipDomainSupport {
 
     public static boolean isPeriodAdvancingRecord(MembershipRecord r) {
         if (r == null || r.getPeriodEnd() == null) return false;
+        if (Boolean.FALSE.equals(r.getEnabled())) return false;
+        String t = r.getRecordType();
+        if (MembershipRecordType.INITIAL.name().equals(t)
+                || MembershipRecordType.RENEWAL.name().equals(t)
+                || MembershipRecordType.GIFT.name().equals(t)) {
+            return true;
+        }
+        return MembershipRecordType.UPGRADE.name().equals(t) && Boolean.TRUE.equals(r.getExtendsPeriod());
+    }
+
+    public static boolean isPeriodTypeRecord(MembershipRecord r) {
+        if (r == null) return false;
         String t = r.getRecordType();
         if (MembershipRecordType.INITIAL.name().equals(t)
                 || MembershipRecordType.RENEWAL.name().equals(t)
@@ -104,6 +116,10 @@ public final class MembershipDomainSupport {
         if (!MembershipBillingType.RECURRING.name().equals(m.getBillingType())) {
             return null;
         }
+        // 优先使用持久化的 current_expire_date（支持手动编辑与增量顺延/扣减）
+        if (m.getCurrentExpireDate() != null) {
+            return m.getCurrentExpireDate();
+        }
         LocalDate max = null;
         if (records != null) {
             for (MembershipRecord r : records) {
@@ -113,6 +129,65 @@ public final class MembershipDomainSupport {
             }
         }
         return max != null ? max : m.getLegacyExpireDate();
+    }
+
+    /** 默认周期天数兜底（用于未启用囤货流水保留时长快照）。 */
+    public static int defaultDaysForCycle(String cycle, Integer customDays) {
+        if ("YEARLY".equals(cycle)) return 365;
+        if ("QUARTERLY".equals(cycle)) return 90;
+        if ("CUSTOM".equals(cycle)) return Math.max(1, customDays == null ? 30 : customDays);
+        return 30;
+    }
+
+    /** 按周期快照或天数，在含端起算日基础上推算最后有效日（含当日）。 */
+    public static LocalDate addRecordDuration(LocalDate startInclusive, String cycleSnapshot, Integer periodDays) {
+        if (startInclusive == null) return null;
+        if (periodDays != null && periodDays > 0 && "CUSTOM".equals(cycleSnapshot)) {
+            return startInclusive.plusDays(periodDays - 1L);
+        }
+        if ("YEARLY".equals(cycleSnapshot)) {
+            return startInclusive.plusYears(1).minusDays(1);
+        }
+        if ("QUARTERLY".equals(cycleSnapshot)) {
+            return startInclusive.plusMonths(3).minusDays(1);
+        }
+        if ("MONTHLY".equals(cycleSnapshot)) {
+            return startInclusive.plusMonths(1).minusDays(1);
+        }
+        int days = Math.max(1, periodDays == null ? 30 : periodDays);
+        return startInclusive.plusDays(days - 1L);
+    }
+
+    /** 从当前最后有效期减去一笔已启用周期流水的时长（优先按周期单位精确逆推）。 */
+    public static LocalDate subtractRecordDuration(LocalDate currentExpire, MembershipRecord r) {
+        if (currentExpire == null || r == null) return currentExpire;
+        String snap = r.getBillingCycleSnapshot();
+        Integer days = r.getPeriodDays();
+        if ("YEARLY".equals(snap) && (days == null || (days >= 364 && days <= 367))) {
+            return currentExpire.minusYears(1);
+        }
+        if ("QUARTERLY".equals(snap) && (days == null || (days >= 88 && days <= 93))) {
+            return currentExpire.minusMonths(3);
+        }
+        if ("MONTHLY".equals(snap) && (days == null || (days >= 27 && days <= 32))) {
+            return currentExpire.minusMonths(1);
+        }
+        if (days != null && days > 0) {
+            return currentExpire.minusDays(days);
+        }
+        if (r.getPeriodStart() != null && r.getPeriodEnd() != null && !r.getPeriodEnd().isBefore(r.getPeriodStart())) {
+            long span = ChronoUnit.DAYS.between(r.getPeriodStart(), r.getPeriodEnd()) + 1;
+            return currentExpire.minusDays(Math.max(1, span));
+        }
+        return currentExpire;
+    }
+
+    /** 计算启用时的起算日：若当前有效（>=启用日），从当前到期日+1顺延；否则从启用日重新起算。 */
+    public static LocalDate computeActivationBaseStart(LocalDate currentExpire, LocalDate activatedDate) {
+        if (currentExpire != null && !currentExpire.isBefore(activatedDate)) {
+            return currentExpire.plusDays(1);
+        }
+        return activatedDate;
     }
 
     /** 计算提醒资格。 */
