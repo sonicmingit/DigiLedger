@@ -48,13 +48,39 @@
             <el-input-number v-model="form.cycleDays" :min="1" :max="3650" controls-position="right" style="width: 100%" />
           </el-form-item>
           <el-form-item v-else label="自动续费">
-            <el-switch v-model="autoRenew" active-text="到期自动续期并记账" inactive-text="关闭" />
+            <el-switch
+              v-model="autoRenew"
+              :disabled="hasUnactivatedRecords"
+              active-text="到期自动续期并记账"
+              inactive-text="关闭"
+            />
+            <p v-if="hasUnactivatedRecords" class="field-warn-hint">存在未启用流水，暂不可开启自动续费</p>
           </el-form-item>
         </div>
 
         <div v-if="form.billingType === 'RECURRING' && form.billingCycle === 'CUSTOM'" class="form-grid">
           <el-form-item label="自动续费">
-            <el-switch v-model="autoRenew" active-text="到期自动续期并记账" inactive-text="关闭" />
+            <el-switch
+              v-model="autoRenew"
+              :disabled="hasUnactivatedRecords"
+              active-text="到期自动续期并记账"
+              inactive-text="关闭"
+            />
+            <p v-if="hasUnactivatedRecords" class="field-warn-hint">存在未启用流水，暂不可开启自动续费</p>
+          </el-form-item>
+          <div />
+        </div>
+
+        <div v-if="isEdit && form.billingType === 'RECURRING'" class="form-grid">
+          <el-form-item label="最后有效期">
+            <el-date-picker
+              v-model="form.currentExpireDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              clearable
+              placeholder="手动指定或清空"
+              style="width: 100%"
+            />
           </el-form-item>
           <div />
         </div>
@@ -415,6 +441,9 @@ const calcExpireByDuration = (startIso: string | null, count: number, unit: Dura
 }
 
 const isEdit = computed(() => Boolean(props.detail?.id))
+const hasUnactivatedRecords = computed(() =>
+  Boolean(isEdit.value && props.detail?.records?.some(r => r.isEnabled === false)),
+)
 const sessionKey = computed(() => `membership-${props.detail?.id || 'new'}-${props.open}`)
 const saving = ref(false)
 const includeInitial = ref(true)
@@ -489,6 +518,7 @@ const form = reactive<{
   externalNoteUrl: string
   description: string
   notes: string
+  currentExpireDate: string | null
   longTermUntil: string | null
   remindEnabled: boolean
   remindDays?: number | null
@@ -513,6 +543,7 @@ const form = reactive<{
   externalNoteUrl: '',
   description: '',
   notes: '',
+  currentExpireDate: null,
   longTermUntil: null,
   remindEnabled: true,
   remindDays: null,
@@ -660,6 +691,7 @@ watch(
         externalNoteUrl: d.externalNoteUrl || '',
         description: d.description || '',
         notes: d.notes || '',
+        currentExpireDate: d.currentExpireDate ?? null,
         longTermUntil: d.longTermUntil ?? null,
         remindEnabled: d.remindEnabled,
         remindDays: d.remindDays ?? null,
@@ -692,6 +724,7 @@ watch(
         externalNoteUrl: '',
         description: '',
         notes: '',
+        currentExpireDate: null,
         longTermUntil: null,
         remindEnabled: true,
         remindDays: null,
@@ -745,9 +778,11 @@ async function submit() {
       if (form.billingType === 'RECURRING') {
         payload.billingCycle = form.billingCycle === 'NONE' ? 'MONTHLY' : form.billingCycle
         payload.cycleDays = form.billingCycle === 'CUSTOM' ? (form.cycleDays ?? null) : null
+        payload.currentExpireDate = form.currentExpireDate || null
       } else {
         payload.billingCycle = 'NONE'
         payload.cycleDays = null
+        payload.currentExpireDate = null
       }
       if (form.billingType === 'PERMANENT') {
         payload.longTermUntil = form.longTermUntil || null
@@ -826,6 +861,7 @@ async function submit() {
 .type-switch button.active { background: var(--dl-black); color: var(--dl-lime); }
 .type-switch button:disabled { cursor: not-allowed; opacity: .72; }
 .type-change-hint { margin: 8px 0 0; font-size: 11.5px; color: #9a6700; }
+.field-warn-hint { margin: 4px 0 0; font-size: 11px; color: #d97706; }
 .license-row { display: flex; align-items: center; gap: 10px; width: 100%; }
 .money-inline { display: flex; gap: 8px; width: 100%; }
 .duration-inline { display: flex; gap: 8px; width: 100%; }

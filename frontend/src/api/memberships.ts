@@ -114,6 +114,21 @@ export const updateMembershipRecord = (
   payload: Record<string, unknown>,
 ) => http.put<void>(`/memberships/${membershipId}/records/${recordId}`, payload)
 
+export const activateMembershipRecord = (
+  membershipId: number,
+  recordId: number,
+  payload: {
+    activatedDate: string
+    periodDays?: number | null
+    billingCycleSnapshot?: string | null
+    periodEnd?: string | null
+  },
+) =>
+  http.patch<MembershipPatchSnapshot>(
+    `/memberships/${membershipId}/records/${recordId}/activate`,
+    payload,
+  )
+
 export const exhaustMembershipRecord = (
   membershipId: number,
   recordId: number,

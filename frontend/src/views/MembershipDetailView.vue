@@ -59,13 +59,17 @@
               <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>续费意向</span><strong>{{ INTENT_LABEL[detail.renewalIntent] }}</strong></div>
               <div v-if="detail.billingType === 'RECURRING' && detail.manualStatus !== 'STOPPED'" class="kv">
                 <span>自动续费</span>
-                <el-switch
-                  :model-value="detail.renewalIntent === 'AUTO_RENEW'"
-                  inline-prompt
-                  active-text="开"
-                  inactive-text="关"
-                  @change="toggleAutoRenew"
-                />
+                <span class="kv-copy">
+                  <span v-if="unactivatedCount > 0 && detail.renewalIntent !== 'AUTO_RENEW'" class="mutex-hint">待启用流水互斥</span>
+                  <el-switch
+                    :model-value="detail.renewalIntent === 'AUTO_RENEW'"
+                    :disabled="unactivatedCount > 0 && detail.renewalIntent !== 'AUTO_RENEW'"
+                    inline-prompt
+                    active-text="开"
+                    inactive-text="关"
+                    @change="toggleAutoRenew"
+                  />
+                </span>
               </div>
               <div v-if="detail.seatLimit" class="kv"><span>设备 / 席位限制</span><strong>{{ detail.seatLimit }}</strong></div>
               <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>提醒阈值</span><strong>{{ detail.remindEnabled ? `${detail.effectiveRemindDays} 天` : '已静音' }}</strong></div>
@@ -155,28 +159,40 @@
 
           <div class="detail-right">
             <section class="card records-card">
-              <div class="card-head">
+              <div class="card-head record-card-head">
                 <h2>购买流水（累计 {{ money(detail.totalSpendCny) }} · {{ detail.recordCount }} 笔）</h2>
+                <span v-if="unactivatedCount > 0" class="pending-pill">
+                  {{ unactivatedCount }} 笔待启用，暂未顺延到期日
+                </span>
               </div>
 
               <div v-if="detail.records.length" class="record-list">
-                <article v-for="r in detail.records" :key="r.id" class="record-item">
+                <article v-for="r in detail.records" :key="r.id" class="record-item" :class="{ unactivated: r.isEnabled === false }">
                   <div class="rec-main">
                     <div class="rec-title">
                       <strong>{{ RECORD_TYPE_LABEL[r.recordType] }}</strong>
                       <span v-if="r.planName">· {{ r.planName }}</span>
+                      <span v-if="detail.billingType === 'RECURRING' && r.isEnabled === false" class="quota-tag pending">
+                        待启用
+                      </span>
                       <span v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP')" class="quota-tag" :class="{ done: Boolean(r.exhaustedDate) }">
                         {{ r.exhaustedDate ? '已用完' : '进行中' }}
                       </span>
                     </div>
                     <div class="rec-meta">
                       <span>购入 {{ r.purchaseDate || '无日期' }}</span>
+                      <span v-if="r.isEnabled !== false && r.activatedDate && r.activatedDate !== r.purchaseDate">
+                        启用 {{ r.activatedDate }}
+                      </span>
                       <span v-if="r.platformName" class="rec-platform">
                         <DictIconBadge :icon="platformIcon(r.platformId, r.platformName)" :name="r.platformName" kind="platform" size="xs" />
                         <span>{{ r.platformName }}</span>
                       </span>
                     </div>
-                    <div v-if="r.periodStart || r.periodEnd" class="rec-period">
+                    <div v-if="r.isEnabled === false" class="rec-period">
+                      待启用 · 预估时长 {{ r.periodDays || 30 }} 天（启用后按启用日顺延）
+                    </div>
+                    <div v-else-if="r.periodStart || r.periodEnd" class="rec-period">
                       周期 {{ r.periodStart || '—' }} ~ {{ r.periodEnd || '—' }}
                     </div>
                     <div v-if="r.exhaustedDate" class="rec-period">
@@ -211,6 +227,14 @@
                       >
                         撤销用完
                       </button>
+                      <button
+                        v-if="detail.billingType === 'RECURRING' && r.isEnabled === false"
+                        type="button"
+                        class="text-button activate-btn"
+                        @click="openActivate(r)"
+                      >
+                        启用
+                      </button>
                       <button type="button" class="text-button" @click="openEditRecord(r)">编辑</button>
                       <button type="button" class="text-button danger" @click="removeRecord(r.id)">删除</button>
                     </div>
@@ -242,6 +266,29 @@
           :fixed-record-id="exhaustRecordId"
           @saved="load"
         />
+
+        <!-- 启用待生效流水弹窗 -->
+        <el-dialog v-model="activateModalOpen" title="启用囤货流水" width="420px" class="dl-dialog">
+          <el-form label-position="top" class="dialog-form">
+            <el-form-item label="启用日期" required>
+              <el-date-picker
+                v-model="activateDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+              />
+            </el-form-item>
+            <p v-if="activatePreview" class="activate-preview">
+              将从 <strong>{{ activatePreview.start }}</strong> 起生效至 <strong>{{ activatePreview.end }}</strong>（含当日），启用后不可改回未启用。
+            </p>
+          </el-form>
+          <template #footer>
+            <button type="button" class="dl-btn-cancel" @click="activateModalOpen = false">取消</button>
+            <button type="button" class="dl-btn-save" :disabled="activating" @click="confirmActivate">
+              {{ activating ? '启用中…' : '确认启用' }}
+            </button>
+          </template>
+        </el-dialog>
       </template>
     </AsyncState>
   </div>
@@ -257,6 +304,7 @@ import MembershipEditorDrawer from '@/components/MembershipEditorDrawer.vue'
 import MembershipRecordModal from '@/components/MembershipRecordModal.vue'
 import MembershipExhaustModal from '@/components/MembershipExhaustModal.vue'
 import {
+  activateMembershipRecord,
   deleteMembership,
   deleteMembershipRecord,
   exhaustMembershipRecord,
@@ -313,6 +361,71 @@ function openEditRecord(r: MembershipRecordItem) {
   recordModalOpen.value = true
 }
 const exhaustRecordId = ref<number | null>(null)
+const activateModalOpen = ref(false)
+const activating = ref(false)
+const activatingRecord = ref<MembershipRecordItem | null>(null)
+const activateDate = ref(new Date().toISOString().slice(0, 10))
+
+const unactivatedCount = computed(() =>
+  (detail.value?.records || []).filter(r => r.isEnabled === false).length,
+)
+
+function addDaysIso(iso: string, days: number) {
+  const d = new Date(`${iso}T00:00:00`)
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function addDurationIso(startIso: string, cycle: string | null | undefined, days: number | null | undefined) {
+  const d = new Date(`${startIso}T00:00:00`)
+  if (cycle === 'YEARLY') {
+    d.setFullYear(d.getFullYear() + 1); d.setDate(d.getDate() - 1)
+  } else if (cycle === 'QUARTERLY') {
+    d.setMonth(d.getMonth() + 3); d.setDate(d.getDate() - 1)
+  } else if (cycle === 'MONTHLY') {
+    d.setMonth(d.getMonth() + 1); d.setDate(d.getDate() - 1)
+  } else {
+    d.setDate(d.getDate() + Math.max(1, days || 30) - 1)
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const activatePreview = computed(() => {
+  const r = activatingRecord.value
+  const d = detail.value
+  if (!r || !d || !activateDate.value) return null
+  const start = d.currentExpireDate && d.currentExpireDate >= activateDate.value
+    ? addDaysIso(d.currentExpireDate, 1)
+    : activateDate.value
+  const end = addDurationIso(start, r.billingCycleSnapshot || d.billingCycle, r.periodDays)
+  return { start, end }
+})
+
+function openActivate(r: MembershipRecordItem) {
+  activatingRecord.value = r
+  activateDate.value = new Date().toISOString().slice(0, 10)
+  activateModalOpen.value = true
+}
+
+async function confirmActivate() {
+  if (!detail.value || !activatingRecord.value || !activateDate.value) return
+  activating.value = true
+  try {
+    await activateMembershipRecord(detail.value.id, activatingRecord.value.id, {
+      activatedDate: activateDate.value,
+      periodDays: activatingRecord.value.periodDays ?? null,
+      billingCycleSnapshot: activatingRecord.value.billingCycleSnapshot ?? null,
+      periodEnd: activatePreview.value?.end ?? null,
+    })
+    activateModalOpen.value = false
+    ElMessage.success('已启用并顺延最后有效期')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    activating.value = false
+  }
+}
 
 const revealedKey = ref<string | null>(null)
 const revealing = ref(false)
@@ -588,6 +701,14 @@ onBeforeUnmount(() => {
 .rec-calc { color: var(--dl-text-secondary); }
 .quota-tag { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: #dcfaec; color: #177a49; }
 .quota-tag.done { background: var(--dl-bg-alt); color: var(--dl-muted); }
+.quota-tag.pending { background: #fff3d9; color: #a6670b; }
+.record-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pending-pill { padding: 3px 10px; border-radius: 999px; background: #fff3d9; color: #a6670b; font-size: 11.5px; font-weight: 600; }
+.record-item.unactivated { background: #fffdf5; border-style: dashed; border-color: #e8cf8a; }
+.mutex-hint { font-size: 11px; color: #a6670b; }
+.activate-btn { color: #16a34a; font-weight: 700; }
+.activate-preview { margin: 8px 0 0; font-size: 12.5px; color: var(--dl-text-secondary); line-height: 1.5; }
+.activate-preview strong { color: var(--dl-text); font-family: var(--dl-font-mono); }
 .rec-side { text-align: right; flex: none; }
 .rec-side strong { font-size: 16px; }
 .rec-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }

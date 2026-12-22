@@ -57,11 +57,12 @@ public class MembershipService {
             "name", "categoryId", "billingType", "billingCycle", "cycleDays", "usePlatform", "accountHint",
             "loginAccount", "loginEmail", "loginPhone", "quickLoginProviders", "quickLoginOther",
             "seatLimit", "icon", "licenseKey", "websiteUrl", "externalNoteUrl",
-            "description", "notes", "longTermUntil", "remindEnabled", "remindDays"
+            "description", "notes", "currentExpireDate", "longTermUntil", "remindEnabled", "remindDays"
     );
     private static final Set<String> ALLOWED_RECORD_UPDATE_FIELDS = Set.of(
             "recordType", "planName", "platformId", "purchaseDate", "periodStart", "periodEnd",
-            "extendsPeriod", "exhaustedDate", "originalAmount", "currency", "exchangeRate",
+            "periodDays", "billingCycleSnapshot", "extendsPeriod", "isEnabled", "activatedDate",
+            "exhaustedDate", "originalAmount", "currency", "exchangeRate",
             "amountCny", "orderNo", "purchaseUrl", "notes", "isCorrection"
     );
 
@@ -197,6 +198,7 @@ public class MembershipService {
             if (!"AUTO_RENEW".equals(m.getRenewalIntent())) continue;
             if (m.getManualStatus() != null && !m.getManualStatus().isBlank()) continue;
             List<MembershipRecord> recs = recordsMap.getOrDefault(m.getId(), List.of());
+            if (hasDisabledPeriodRecordInList(recs)) continue;
             LocalDate expire = effectiveExpireDate(m, recs);
             if (expire != null && expire.isBefore(today)) {
                 due.add(m.getId());
@@ -219,6 +221,7 @@ public class MembershipService {
         int created = 0;
         for (int step = 0; step < MAX_AUTO_RENEW_CATCHUP; step++) {
             List<MembershipRecord> recs = recordMapper.findByMembershipId(m.getId());
+            if (hasDisabledPeriodRecordInList(recs)) break;
             LocalDate expire = effectiveExpireDate(m, recs);
             if (expire == null || !expire.isBefore(today)) break;
 
@@ -267,7 +270,8 @@ public class MembershipService {
             RecordCreateRequest recReq = new RecordCreateRequest(
                     null, "RENEWAL", planName, platformId,
                     periodStart, periodStart, periodEnd,
-                    true, null,
+                    null, m.getBillingCycle(),
+                    true, true, periodStart, true, null,
                     originalAmount, currency, rate, amountCny,
                     null, null, note,
                     null, false, null, false, sourceKey
@@ -768,6 +772,17 @@ public class MembershipService {
         if (body.has("externalNoteUrl")) m.setExternalNoteUrl(SafeUrlValidator.normalizeHttpUrlOrNull(textOrNull(body.get("externalNoteUrl")), "外部笔记链接"));
         if (body.has("description")) m.setDescription(textOrNull(body.get("description")));
         if (body.has("notes")) m.setNotes(body.get("notes").isNull() ? null : body.get("notes").asText());
+        if (body.has("currentExpireDate")) {
+            if ("RECURRING".equals(m.getBillingType())) {
+                LocalDate manualExp = dateOrNull(body.get("currentExpireDate"));
+                m.setCurrentExpireDate(manualExp);
+                if (manualExp == null) {
+                    m.setLegacyExpireDate(null);
+                }
+            } else {
+                m.setCurrentExpireDate(null);
+            }
+        }
         if (body.has("longTermUntil")) {
             if (!"PERMANENT".equals(m.getBillingType())) {
                 m.setLongTermUntil(null);
@@ -793,6 +808,9 @@ public class MembershipService {
         if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
         String next = req.renewalIntent().trim().toUpperCase(Locale.ROOT);
         validateCombinations(m.getBillingType(), m.getBillingCycle(), m.getCycleDays(), next, m.getManualStatus());
+        if ("AUTO_RENEW".equals(next) && hasDisabledPeriodRecordInList(recordMapper.findByMembershipId(id))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "存在未启用的待生效流水，请先启用或删除后再开启自动续费");
+        }
         membershipMapper.updateIntent(id, next);
         m.setRenewalIntent(next);
         return snapshot(m);
@@ -892,12 +910,49 @@ public class MembershipService {
         r.setAmountCny(money.amountCny());
 
         if (body.has("recordType")) r.setRecordType(body.get("recordType").asText().trim().toUpperCase(Locale.ROOT));
+        boolean prevEnabled = !Boolean.FALSE.equals(r.getEnabled());
+        LocalDate oldStart = r.getPeriodStart();
+        LocalDate oldEnd = r.getPeriodEnd();
+        int oldDays = r.getPeriodDays() != null ? r.getPeriodDays()
+                : (oldStart != null && oldEnd != null ? Math.max(0, computePeriodDays(oldStart, oldEnd)) : 0);
+        boolean wasAdvancing = "RECURRING".equals(m.getBillingType()) && isPeriodAdvancingRecord(r);
+
+        if (body.has("isEnabled")) {
+            boolean nextEnabled = !body.get("isEnabled").isNull() && body.get("isEnabled").asBoolean();
+            if (prevEnabled && !nextEnabled) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "已启用的流水不支持改回未启用");
+            }
+            if (!prevEnabled && nextEnabled) {
+                LocalDate actDate = body.has("activatedDate") && !body.get("activatedDate").isNull()
+                        ? dateOrNull(body.get("activatedDate"))
+                        : todayShanghai();
+                applyActivation(m, r, actDate,
+                        body.has("periodDays") && !body.get("periodDays").isNull() ? body.get("periodDays").asInt() : r.getPeriodDays(),
+                        body.has("billingCycleSnapshot") ? textOrNull(body.get("billingCycleSnapshot")) : r.getBillingCycleSnapshot(),
+                        body.has("periodEnd") ? dateOrNull(body.get("periodEnd")) : null);
+                if (body.has("planName")) r.setPlanName(textOrNull(body.get("planName")));
+                if (body.has("platformId")) {
+                    Long pid = body.get("platformId").isNull() ? null : body.get("platformId").asLong();
+                    applyPlatform(r, pid);
+                }
+                if (body.has("purchaseDate")) r.setPurchaseDate(dateOrNull(body.get("purchaseDate")));
+                if (body.has("orderNo")) r.setOrderNo(textOrNull(body.get("orderNo")));
+                if (body.has("purchaseUrl")) r.setPurchaseUrl(SafeUrlValidator.normalizeHttpUrlOrNull(textOrNull(body.get("purchaseUrl")), "购买链接"));
+                if (body.has("notes")) r.setNotes(body.get("notes").isNull() ? null : body.get("notes").asText());
+                recordMapper.update(r);
+                recomputeFirstPurchaseDateOnly(m);
+                return;
+            }
+        }
+
         if (body.has("planName")) r.setPlanName(textOrNull(body.get("planName")));
         if (body.has("platformId")) {
             Long pid = body.get("platformId").isNull() ? null : body.get("platformId").asLong();
             applyPlatform(r, pid);
         }
         if (body.has("purchaseDate")) r.setPurchaseDate(dateOrNull(body.get("purchaseDate")));
+        if (body.has("activatedDate")) r.setActivatedDate(dateOrNull(body.get("activatedDate")));
+        if (body.has("billingCycleSnapshot")) r.setBillingCycleSnapshot(textOrNull(body.get("billingCycleSnapshot")));
         if (body.has("periodStart")) r.setPeriodStart(dateOrNull(body.get("periodStart")));
         if (body.has("periodEnd")) r.setPeriodEnd(dateOrNull(body.get("periodEnd")));
         if (body.has("extendsPeriod")) r.setExtendsPeriod(!body.get("extendsPeriod").isNull() && body.get("extendsPeriod").asBoolean());
@@ -906,17 +961,80 @@ public class MembershipService {
         if (body.has("purchaseUrl")) r.setPurchaseUrl(SafeUrlValidator.normalizeHttpUrlOrNull(textOrNull(body.get("purchaseUrl")), "购买链接"));
         if (body.has("notes")) r.setNotes(body.get("notes").isNull() ? null : body.get("notes").asText());
 
-        boolean isCorrection = body.has("isCorrection") && body.get("isCorrection").asBoolean();
         if (r.getPeriodStart() != null && r.getPeriodEnd() != null && r.getPeriodEnd().isBefore(r.getPeriodStart())) {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "结束日期不能早于开始日期");
         }
-        // 允许提前续费/重叠周期区间，主档到期日由所有有效推进流水取 MAX(period_end) 自动派生。
-        r.setPeriodDays(computePeriodDays(r.getPeriodStart(), r.getPeriodEnd()));
+        // 允许提前续费/重叠周期区间
+        if (prevEnabled) {
+            r.setPeriodDays(computePeriodDays(r.getPeriodStart(), r.getPeriodEnd()));
+        } else if (body.has("periodDays") && !body.get("periodDays").isNull()) {
+            r.setPeriodDays(Math.max(1, body.get("periodDays").asInt()));
+        }
         if (r.getExhaustedDate() != null) {
             validateExhaustDate(r.getPurchaseDate(), r.getExhaustedDate());
         }
         recordMapper.update(r);
-        recomputeDates(m);
+
+        // 已启用周期流水若修改了时长，按新旧天数差值增量调整持久化 current_expire_date（保留手动补偿天数）
+        if (wasAdvancing && isPeriodAdvancingRecord(r) && r.getPeriodDays() != null && oldDays > 0) {
+            int delta = r.getPeriodDays() - oldDays;
+            if (delta != 0 && m.getCurrentExpireDate() != null) {
+                m.setCurrentExpireDate(m.getCurrentExpireDate().plusDays(delta));
+            }
+        }
+        recomputeFirstPurchaseDateOnly(m);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PatchSnapshotDTO activateRecord(Long membershipId, Long recordId, ActivateRecordRequest req) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(membershipId);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        if (!"RECURRING".equals(m.getBillingType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅周期会员流水支持手动启用");
+        }
+        MembershipRecord r = recordMapper.findByIdAndMembership(recordId, membershipId);
+        if (r == null) throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND);
+        if (!Boolean.FALSE.equals(r.getEnabled())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "该流水已启用");
+        }
+        LocalDate actDate = req.activatedDate() != null ? req.activatedDate() : todayShanghai();
+        applyActivation(m, r, actDate, req.periodDays(), req.billingCycleSnapshot(), req.periodEnd());
+        recordMapper.update(r);
+        recomputeFirstPurchaseDateOnly(m);
+        return snapshot(m);
+    }
+
+    private void applyActivation(DigitalMembership m, MembershipRecord r, LocalDate actDate,
+                                 Integer requestedDays, String requestedCycle, LocalDate requestedEnd) {
+        List<MembershipRecord> existing = recordMapper.findByMembershipId(m.getId());
+        LocalDate curExp = effectiveExpireDate(m, existing);
+        String cycleSnap = (requestedCycle != null && !requestedCycle.isBlank())
+                ? requestedCycle.trim().toUpperCase(Locale.ROOT)
+                : (r.getBillingCycleSnapshot() != null ? r.getBillingCycleSnapshot() : m.getBillingCycle());
+        Integer durationDays = requestedDays != null && requestedDays > 0 ? requestedDays
+                : (r.getPeriodDays() != null && r.getPeriodDays() > 0 ? r.getPeriodDays() : defaultDaysForCycle(cycleSnap, m.getCycleDays()));
+        LocalDate baseStart = computeActivationBaseStart(curExp, actDate);
+        LocalDate periodEnd = requestedEnd != null ? requestedEnd : addRecordDuration(baseStart, cycleSnap, durationDays);
+        if (periodEnd.isBefore(baseStart)) {
+            throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "结束日期不能早于开始日期");
+        }
+        r.setEnabled(true);
+        r.setActivatedDate(actDate);
+        r.setBillingCycleSnapshot(cycleSnap);
+        r.setPeriodStart(baseStart);
+        r.setPeriodEnd(periodEnd);
+        r.setPeriodDays(computePeriodDays(baseStart, periodEnd));
+        m.setCurrentExpireDate(periodEnd);
+    }
+
+    private boolean hasDisabledPeriodRecordInList(List<MembershipRecord> recs) {
+        if (recs == null) return false;
+        for (MembershipRecord r : recs) {
+            if (Boolean.FALSE.equals(r.getEnabled()) && isPeriodTypeRecord(r)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -948,9 +1066,23 @@ public class MembershipService {
         if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
         MembershipRecord r = recordMapper.findByIdAndMembership(recordId, membershipId);
         if (r == null) throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND);
+        boolean wasAdvancing = "RECURRING".equals(m.getBillingType()) && isPeriodAdvancingRecord(r);
+        List<MembershipRecord> beforeList = recordMapper.findByMembershipId(membershipId);
+        LocalDate curExp = effectiveExpireDate(m, beforeList);
         attachmentMapper.softDeleteByBiz("MEMBERSHIP_RECORD", recordId);
         recordMapper.softDelete(recordId);
-        recomputeDates(m);
+        if (wasAdvancing) {
+            List<MembershipRecord> afterList = recordMapper.findByMembershipId(membershipId);
+            boolean hasAnyRemainingAdvancing = afterList.stream().anyMatch(MembershipDomainSupport::isPeriodAdvancingRecord);
+            if (!hasAnyRemainingAdvancing) {
+                m.setCurrentExpireDate(null);
+                m.setLegacyExpireDate(null);
+                membershipMapper.update(m);
+            } else if (curExp != null) {
+                m.setCurrentExpireDate(subtractRecordDuration(curExp, r));
+            }
+        }
+        recomputeFirstPurchaseDateOnly(m);
     }
 
     // ───────────────────────── 独立汇总统计 ─────────────────────────
@@ -1324,20 +1456,31 @@ public class MembershipService {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "当前到期日已变更，请刷新后重试");
         }
 
-        if (req.periodStart() != null && req.periodEnd() != null && req.periodEnd().isBefore(req.periodStart())) {
+        boolean isRecurring = "RECURRING".equals(m.getBillingType());
+        boolean enabled = !isRecurring || !Boolean.FALSE.equals(req.isEnabled());
+        boolean isPeriodType = isRecurring && ("INITIAL".equals(rt) || "RENEWAL".equals(rt) || "GIFT".equals(rt)
+                || ("UPGRADE".equals(rt) && Boolean.TRUE.equals(req.extendsPeriod())));
+
+        if (isPeriodType && !enabled && "AUTO_RENEW".equals(m.getRenewalIntent())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "当前已开启自动续费，请先关闭自动续费后再登记未启用流水");
+        }
+
+        if (enabled && req.periodStart() != null && req.periodEnd() != null && req.periodEnd().isBefore(req.periodStart())) {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "结束日期不能早于开始日期");
         }
-        if ("RENEWAL".equals(rt) && !allowMissingPeriodDates && (req.periodStart() == null || req.periodEnd() == null)) {
+        if ("RENEWAL".equals(rt) && enabled && !allowMissingPeriodDates && (req.periodStart() == null || req.periodEnd() == null)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "续费记录必须填写开始日期和最后有效日");
         }
         boolean isCorrection = Boolean.TRUE.equals(req.isCorrection());
         if (isCorrection && (req.notes() == null || req.notes().isBlank())) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "纠错覆盖重叠区间必须填写备注原因");
         }
-        // 允许提前续费/重叠周期区间，主档到期日由所有有效推进流水取 MAX(period_end) 自动派生。
         if (req.exhaustedDate() != null) {
             validateExhaustDate(req.purchaseDate(), req.exhaustedDate());
         }
+
+        List<MembershipRecord> existingBefore = recordMapper.findByMembershipId(m.getId());
+        LocalDate curExpBefore = effectiveExpireDate(m, existingBefore);
 
         NormalizedMoney money = normalizeMoney(req.currency(), req.originalAmount(), req.exchangeRate(), req.amountCny());
         MembershipRecord r = new MembershipRecord();
@@ -1346,10 +1489,29 @@ public class MembershipService {
         r.setPlanName(trimOrNull(req.planName()));
         applyPlatform(r, req.platformId());
         r.setPurchaseDate(req.purchaseDate());
-        r.setPeriodStart(req.periodStart());
-        r.setPeriodEnd(req.periodEnd());
-        r.setPeriodDays(computePeriodDays(req.periodStart(), req.periodEnd()));
-        r.setBillingCycleSnapshot("RECURRING".equals(m.getBillingType()) ? m.getBillingCycle() : null);
+        String cycleSnap = isRecurring
+                ? (req.billingCycleSnapshot() != null && !req.billingCycleSnapshot().isBlank()
+                    ? req.billingCycleSnapshot().trim().toUpperCase(Locale.ROOT)
+                    : m.getBillingCycle())
+                : null;
+        r.setBillingCycleSnapshot(cycleSnap);
+        r.setEnabled(enabled);
+        if (enabled) {
+            r.setActivatedDate(req.activatedDate() != null ? req.activatedDate() : req.purchaseDate());
+            r.setPeriodStart(req.periodStart());
+            r.setPeriodEnd(req.periodEnd());
+            r.setPeriodDays(computePeriodDays(req.periodStart(), req.periodEnd()));
+        } else {
+            r.setActivatedDate(null);
+            r.setPeriodStart(null);
+            r.setPeriodEnd(null);
+            int days = (req.periodDays() != null && req.periodDays() > 0)
+                    ? req.periodDays()
+                    : (req.periodStart() != null && req.periodEnd() != null && !req.periodEnd().isBefore(req.periodStart())
+                        ? computePeriodDays(req.periodStart(), req.periodEnd())
+                        : defaultDaysForCycle(cycleSnap, m.getCycleDays()));
+            r.setPeriodDays(days);
+        }
         r.setExtendsPeriod(Boolean.TRUE.equals(req.extendsPeriod()));
         r.setExhaustedDate(req.exhaustedDate());
         r.setOriginalAmount(money.originalAmount());
@@ -1364,7 +1526,17 @@ public class MembershipService {
         r.setClientRequestHash(req.clientRequestId() == null ? null : sha256(m.getId() + "|" + rt + "|" + req.purchaseDate() + "|" + req.originalAmount()));
 
         recordMapper.insert(r);
-        recomputeDates(m);
+
+        boolean applyToExpire = !Boolean.FALSE.equals(req.applyToExpireDate());
+        if (isPeriodType && enabled && applyToExpire && r.getPeriodEnd() != null) {
+            // 若当前已有持久化的最新有效期且未明确传 periodEnd < curExp（补录历史），则按最新值持久化顺延
+            if (curExpBefore == null || !r.getPeriodEnd().isBefore(curExpBefore)) {
+                m.setCurrentExpireDate(r.getPeriodEnd());
+            } else {
+                m.setCurrentExpireDate(curExpBefore);
+            }
+        }
+        recomputeFirstPurchaseDateOnly(m);
         return r.getId();
     }
 
@@ -1378,6 +1550,13 @@ public class MembershipService {
         if (exhaustedDate.isAfter(todayShanghai())) {
             throw new BizException(ErrorCode.MEMBERSHIP_INVALID_EXHAUST_DATE, "用完日期不能晚于今天");
         }
+    }
+
+    private void recomputeFirstPurchaseDateOnly(DigitalMembership m) {
+        List<MembershipRecord> recs = recordMapper.findByMembershipId(m.getId());
+        LocalDate first = effectiveFirstPurchaseDate(m, recs);
+        m.setFirstPurchaseDate(first);
+        membershipMapper.updateDerivedDates(m);
     }
 
     private void recomputeDates(DigitalMembership m) {
@@ -1456,6 +1635,7 @@ public class MembershipService {
                 r.getId(), r.getMembershipId(), r.getRecordType(), r.getPlanName(),
                 r.getPlatformId(), r.getPlatformName(), r.getPurchaseDate(), r.getPeriodStart(), r.getPeriodEnd(),
                 r.getPeriodDays(), r.getBillingCycleSnapshot(), Boolean.TRUE.equals(r.getExtendsPeriod()),
+                !Boolean.FALSE.equals(r.getEnabled()), r.getActivatedDate(),
                 r.getExhaustedDate(), isOngoing, durationDays, avgDaily, avgMonthly,
                 r.getOriginalAmount(), r.getCurrency(), r.getExchangeRate(), r.getAmountCny(),
                 r.getOrderNo(), r.getPurchaseUrl(), r.getNotes(), atts

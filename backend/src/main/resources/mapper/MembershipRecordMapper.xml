@@ -15,6 +15,8 @@
         <result column="period_days" property="periodDays"/>
         <result column="billing_cycle_snapshot" property="billingCycleSnapshot"/>
         <result column="extends_period" property="extendsPeriod"/>
+        <result column="is_enabled" property="enabled"/>
+        <result column="activated_date" property="activatedDate"/>
         <result column="exhausted_date" property="exhaustedDate"/>
         <result column="original_amount" property="originalAmount"/>
         <result column="currency" property="currency"/>
@@ -34,7 +36,7 @@
     <sql id="Cols">
         id, membership_id, record_type, plan_name, platform_id, platform_name,
         purchase_date, period_start, period_end, period_days, billing_cycle_snapshot,
-        extends_period, exhausted_date, original_amount, currency, exchange_rate, amount_cny,
+        extends_period, is_enabled, activated_date, exhausted_date, original_amount, currency, exchange_rate, amount_cny,
         order_no, purchase_url, notes, source_record_key, client_request_id, client_request_hash,
         is_deleted, created_at, updated_at
     </sql>
@@ -83,12 +85,12 @@
         INSERT INTO membership_record (
             membership_id, record_type, plan_name, platform_id, platform_name,
             purchase_date, period_start, period_end, period_days, billing_cycle_snapshot,
-            extends_period, exhausted_date, original_amount, currency, exchange_rate, amount_cny,
+            extends_period, is_enabled, activated_date, exhausted_date, original_amount, currency, exchange_rate, amount_cny,
             order_no, purchase_url, notes, source_record_key, client_request_id, client_request_hash, is_deleted
         ) VALUES (
             #{membershipId}, #{recordType}, #{planName}, #{platformId}, #{platformName},
             #{purchaseDate}, #{periodStart}, #{periodEnd}, #{periodDays}, #{billingCycleSnapshot},
-            #{extendsPeriod}, #{exhaustedDate}, #{originalAmount}, #{currency}, #{exchangeRate}, #{amountCny},
+            #{extendsPeriod}, #{enabled}, #{activatedDate}, #{exhaustedDate}, #{originalAmount}, #{currency}, #{exchangeRate}, #{amountCny},
             #{orderNo}, #{purchaseUrl}, #{notes}, #{sourceRecordKey}, #{clientRequestId}, #{clientRequestHash}, 0
         )
     </insert>
@@ -104,6 +106,8 @@
             period_end = #{periodEnd},
             period_days = #{periodDays},
             extends_period = #{extendsPeriod},
+            is_enabled = #{enabled},
+            activated_date = #{activatedDate},
             exhausted_date = #{exhaustedDate},
             original_amount = #{originalAmount},
             currency = #{currency},

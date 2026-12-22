@@ -148,6 +148,13 @@ public class MembershipController {
         return ApiResponse.success();
     }
 
+    @PatchMapping("/{id}/records/{recordId}/activate")
+    public ApiResponse<PatchSnapshotDTO> activateRecord(@PathVariable("id") @Min(1) Long id,
+                                                        @PathVariable("recordId") @Min(1) Long recordId,
+                                                        @RequestBody @Valid ActivateRecordRequest request) {
+        return ApiResponse.success(service.activateRecord(id, recordId, request));
+    }
+
     @PatchMapping("/{id}/records/{recordId}/exhaust")
     public ApiResponse<PatchSnapshotDTO> exhaustRecord(@PathVariable("id") @Min(1) Long id,
                                                        @PathVariable("recordId") @Min(1) Long recordId,

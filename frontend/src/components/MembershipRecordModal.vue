@@ -37,6 +37,21 @@
         <el-input v-model.trim="form.planName" maxlength="200" placeholder="如 续费 1 个月 / 50元 API 额度" />
       </el-form-item>
 
+      <div v-if="isRecurringPeriodType" class="enable-row">
+        <div class="enable-copy">
+          <strong>启用状态</strong>
+          <span v-if="isEditRecord && !wasUnactivated">已启用流水不可改回未启用</span>
+          <span v-else-if="isAutoRenewOn">已开启自动续费，不可登记未启用流水</span>
+          <span v-else>未启用时仅记录购买日期与时长，不顺延到期日</span>
+        </div>
+        <el-switch
+          v-model="form.isEnabled"
+          :disabled="(isEditRecord && !wasUnactivated) || (isAutoRenewOn && form.isEnabled)"
+          active-text="已启用"
+          inactive-text="未启用"
+        />
+      </div>
+
       <div class="dialog-grid">
         <el-form-item label="购买日期">
           <el-date-picker v-model="form.purchaseDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
@@ -66,10 +81,22 @@
         </el-form-item>
       </div>
 
-      <div v-if="showPeriodFields" class="dialog-grid">
+      <div v-if="isRecurringPeriodType && form.isEnabled" class="dialog-grid">
+        <el-form-item label="启用日期" required>
+          <el-date-picker
+            v-model="form.activatedDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+            @change="activatedDateTouched = true"
+          />
+        </el-form-item>
         <el-form-item label="开始日期" required>
           <el-date-picker v-model="form.periodStart" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
+      </div>
+
+      <div v-if="isRecurringPeriodType" class="dialog-grid">
         <el-form-item label="有效时间" required>
           <div class="duration-inline">
             <el-input-number v-model="durationCount" :min="1" :max="3650" controls-position="right" style="flex: 1" />
@@ -79,8 +106,14 @@
               <el-option label="年" value="YEAR" />
             </el-select>
           </div>
-          <p v-if="form.periodEnd" class="calc-expire-hint">自动计算到期：<strong>{{ form.periodEnd }}</strong></p>
+          <p v-if="form.isEnabled && form.periodEnd" class="calc-expire-hint">自动计算到期：<strong>{{ form.periodEnd }}</strong></p>
+          <p v-else-if="!form.isEnabled" class="calc-expire-hint">待启用后按启用日顺延 <strong>{{ estimatedDurationDays }} 天</strong></p>
         </el-form-item>
+        <div v-if="!isEditRecord && form.isEnabled" class="apply-expire-cell">
+          <el-checkbox v-model="form.applyToExpireDate">顺延主档最后有效期</el-checkbox>
+          <p v-if="isOlderBackfill" class="calc-expire-hint">该周期早于当前到期日，补录历史建议取消勾选</p>
+        </div>
+        <div v-else />
       </div>
 
       <div v-if="!isEditRecord && membership.billingType === 'RECURRING' && (membership.manualStatus === 'STOPPED' || membership.renewalIntent === 'DO_NOT_RENEW' || membership.renewalIntent === 'STOPPED')" class="resume-box">
@@ -137,7 +170,10 @@ const fxHint = ref('')
 const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
 const hydrating = ref(false)
+const activatedDateTouched = ref(false)
 const isEditRecord = computed(() => Boolean(props.record?.id))
+const wasUnactivated = computed(() => Boolean(isEditRecord.value && props.record?.isEnabled === false))
+const isAutoRenewOn = computed(() => props.membership.renewalIntent === 'AUTO_RENEW')
 
 const todayIso = () => new Date().toISOString().slice(0, 10)
 const addDays = (iso: string, days: number) => {
@@ -172,6 +208,9 @@ const form = reactive<{
   planName: string
   platformId?: number | null
   purchaseDate: string | null
+  activatedDate: string | null
+  isEnabled: boolean
+  applyToExpireDate: boolean
   periodStart: string | null
   periodEnd: string | null
   originalAmount?: number | null
@@ -186,6 +225,9 @@ const form = reactive<{
   planName: '',
   platformId: null,
   purchaseDate: todayIso(),
+  activatedDate: todayIso(),
+  isEnabled: true,
+  applyToExpireDate: true,
   periodStart: null,
   periodEnd: null,
   originalAmount: null,
@@ -231,12 +273,28 @@ const modalTitle = computed(() => {
   return `追加记录 · ${props.membership.name}`
 })
 
-const showPeriodFields = computed(
+const isRecurringPeriodType = computed(
   () => props.membership.billingType === 'RECURRING' && form.recordType !== 'UPGRADE',
 )
+const showPeriodFields = computed(() => isRecurringPeriodType.value && form.isEnabled)
+const estimatedDurationDays = computed(() => {
+  if (durationUnit.value === 'YEAR') return durationCount.value * 365
+  if (durationUnit.value === 'MONTH') return durationCount.value * 30
+  return Math.max(1, durationCount.value)
+})
+const currentCycleSnapshot = computed(() => {
+  if (durationUnit.value === 'YEAR' && durationCount.value === 1) return 'YEARLY'
+  if (durationUnit.value === 'MONTH' && durationCount.value === 3) return 'QUARTERLY'
+  if (durationUnit.value === 'MONTH' && durationCount.value === 1) return 'MONTHLY'
+  return 'CUSTOM'
+})
+const isOlderBackfill = computed(() => {
+  const cur = props.membership.currentExpireDate
+  return Boolean(cur && form.periodEnd && form.periodEnd < cur)
+})
 
 const isRenewPrefill = computed(
-  () => !isEditRecord.value && props.membership.billingType === 'RECURRING' && Boolean(props.membership.currentExpireDate) && props.membership.currentExpireDate! >= todayIso(),
+  () => !isEditRecord.value && form.isEnabled && props.membership.billingType === 'RECURRING' && Boolean(props.membership.currentExpireDate) && props.membership.currentExpireDate! >= todayIso(),
 )
 
 function inferDuration(startIso: string | null | undefined, endIso: string | null | undefined): { count: number; unit: DurationUnit } {
@@ -287,6 +345,27 @@ async function loadFxRate(cur: string) {
   }
 }
 
+watch(() => form.purchaseDate, (pd) => {
+  if (hydrating.value) return
+  if (!isEditRecord.value && form.isEnabled && !activatedDateTouched.value) {
+    form.activatedDate = pd
+  }
+})
+watch(() => form.isEnabled, (enabled) => {
+  if (hydrating.value) return
+  if (enabled) {
+    if (!form.activatedDate) form.activatedDate = form.purchaseDate || todayIso()
+    const baseStart = props.membership.currentExpireDate && props.membership.currentExpireDate >= form.activatedDate
+      ? addDays(props.membership.currentExpireDate, 1)
+      : form.activatedDate
+    form.periodStart = baseStart
+    syncPeriodEnd()
+  } else {
+    form.activatedDate = null
+    form.periodStart = null
+    form.periodEnd = null
+  }
+})
 watch(() => [form.periodStart, durationCount.value, durationUnit.value, showPeriodFields.value], () => {
   if (!hydrating.value) syncPeriodEnd()
 })
@@ -309,18 +388,35 @@ watch(
   async (val) => {
     if (!val) return
     hydrating.value = true
+    activatedDateTouched.value = false
     fxHint.value = ''
     if (props.record) {
       const r = props.record
+      const rEnabled = r.isEnabled !== false
       const inferred = inferDuration(r.periodStart, r.periodEnd)
-      durationCount.value = inferred.count
-      durationUnit.value = inferred.unit
+      if (!rEnabled && r.periodDays && r.periodDays > 0) {
+        if (r.billingCycleSnapshot === 'YEARLY') {
+          durationCount.value = 1; durationUnit.value = 'YEAR'
+        } else if (r.billingCycleSnapshot === 'QUARTERLY') {
+          durationCount.value = 3; durationUnit.value = 'MONTH'
+        } else if (r.billingCycleSnapshot === 'MONTHLY') {
+          durationCount.value = 1; durationUnit.value = 'MONTH'
+        } else {
+          durationCount.value = r.periodDays; durationUnit.value = 'DAY'
+        }
+      } else {
+        durationCount.value = inferred.count
+        durationUnit.value = inferred.unit
+      }
       const cur = r.currency || 'CNY'
       Object.assign(form, {
         recordType: r.recordType,
         planName: r.planName || '',
         platformId: r.platformId ?? null,
         purchaseDate: r.purchaseDate ?? null,
+        activatedDate: r.activatedDate ?? (rEnabled ? (r.purchaseDate ?? null) : null),
+        isEnabled: rEnabled,
+        applyToExpireDate: false,
         periodStart: r.periodStart ?? null,
         periodEnd: r.periodEnd ?? null,
         originalAmount: r.originalAmount ?? null,
@@ -331,6 +427,7 @@ watch(
         notes: r.notes || '',
         resumeFromStopped: false,
       })
+      activatedDateTouched.value = true
       await nextTick()
       hydrating.value = false
       return
@@ -364,6 +461,9 @@ watch(
       planName: last?.planName || '',
       platformId: last?.platformId ?? null,
       purchaseDate: today,
+      activatedDate: today,
+      isEnabled: true,
+      applyToExpireDate: true,
       periodStart: props.membership.billingType === 'RECURRING' ? baseStart : null,
       periodEnd:
         props.membership.billingType === 'RECURRING'
@@ -395,6 +495,10 @@ async function submit() {
         planName: form.planName || null,
         platformId: form.platformId ?? null,
         purchaseDate: form.purchaseDate || null,
+        isEnabled: isRecurringPeriodType.value ? form.isEnabled : true,
+        activatedDate: showPeriodFields.value ? (form.activatedDate || form.purchaseDate || null) : null,
+        billingCycleSnapshot: isRecurringPeriodType.value ? currentCycleSnapshot.value : null,
+        periodDays: isRecurringPeriodType.value && !form.isEnabled ? estimatedDurationDays.value : undefined,
         periodStart: showPeriodFields.value ? (form.periodStart || null) : null,
         periodEnd: showPeriodFields.value ? (form.periodEnd || null) : null,
         originalAmount: form.originalAmount ?? null,
@@ -412,6 +516,11 @@ async function submit() {
         planName: form.planName || null,
         platformId: form.platformId ?? null,
         purchaseDate: form.purchaseDate || null,
+        isEnabled: isRecurringPeriodType.value ? form.isEnabled : true,
+        activatedDate: showPeriodFields.value ? (form.activatedDate || form.purchaseDate || null) : null,
+        billingCycleSnapshot: isRecurringPeriodType.value ? currentCycleSnapshot.value : null,
+        periodDays: isRecurringPeriodType.value && !form.isEnabled ? estimatedDurationDays.value : null,
+        applyToExpireDate: isRecurringPeriodType.value && form.isEnabled ? form.applyToExpireDate : true,
         periodStart: showPeriodFields.value ? (form.periodStart || null) : null,
         periodEnd: showPeriodFields.value ? (form.periodEnd || null) : null,
         originalAmount: form.originalAmount ?? null,
@@ -421,7 +530,7 @@ async function submit() {
         orderNo: form.orderNo || null,
         notes: form.notes || null,
         expectedCurrentExpireDate:
-          form.recordType === 'RENEWAL' ? (props.membership.currentExpireDate ?? null) : undefined,
+          form.recordType === 'RENEWAL' && form.isEnabled ? (props.membership.currentExpireDate ?? null) : undefined,
         resumeFromStopped: form.resumeFromStopped || undefined,
         updateRenewalIntent: form.resumeFromStopped ? 'PLANNED' : undefined,
       })
@@ -449,4 +558,9 @@ async function submit() {
 .fx-refresh-btn:disabled { opacity: .6; cursor: not-allowed; }
 .fx-hint { margin: 5px 0 0; font-size: 11px; color: var(--dl-muted); }
 .dl-icon-option { display: inline-flex; align-items: center; gap: 8px; }
+.enable-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--dl-bg); border: 1px solid #e4e8de; margin-bottom: 12px; }
+.enable-copy { min-width: 0; }
+.enable-copy strong { display: block; font-size: 13px; }
+.enable-copy span { display: block; font-size: 11px; color: var(--dl-muted); margin-top: 2px; }
+.apply-expire-cell { display: flex; flex-direction: column; justify-content: center; padding-top: 18px; }
 </style>
