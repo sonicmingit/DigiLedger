@@ -27,6 +27,10 @@
         <view class="kv"><text class="k">分类 / 类型</text><text class="v">{{ detail.categoryName || "未分类" }} · {{ TYPE_TEXT[detail.billingType] }}</text></view>
         <view class="kv"><text class="k">当前状态</text><text class="v">{{ STATUS_TEXT[detail.status] }}</text></view>
         <view v-if="detail.billingType === 'RECURRING'" class="kv"><text class="k">提醒阈值</text><text class="v">{{ detail.remindEnabled ? `${detail.effectiveRemindDays} 天` : "已静音" }}</text></view>
+        <view v-if="detail.billingType === 'RECURRING' && detail.manualStatus !== 'STOPPED'" class="kv">
+          <text class="k">自动续费</text>
+          <switch :checked="detail.renewalIntent === 'AUTO_RENEW'" color="#0f100e" @change="toggleAutoRenew" />
+        </view>
         <view v-if="detail.seatLimit" class="kv"><text class="k">设备/席位</text><text class="v">{{ detail.seatLimit }}</text></view>
         <view v-if="detail.accountHint" class="kv"><text class="k">账号提示</text><text class="v">{{ detail.accountHint }}</text></view>
       </view>
@@ -192,6 +196,14 @@ async function handleReveal() {
   } catch (e) {
     uni.showToast({ title: (e as Error).message, icon: "none" });
   }
+}
+
+async function toggleAutoRenew(e: any) {
+  if (!detail.value) return;
+  const enabled = Boolean(e?.detail?.value);
+  await membershipApi.updateIntent(detail.value.id, enabled ? "AUTO_RENEW" : "PLANNED");
+  uni.showToast({ title: enabled ? "已开启自动续费" : "已关闭自动续费", icon: "none" });
+  await load();
 }
 
 async function toggleIntent() {

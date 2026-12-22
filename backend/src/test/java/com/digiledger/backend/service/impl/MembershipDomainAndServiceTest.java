@@ -4,6 +4,7 @@ import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.common.ErrorCode;
 import com.digiledger.backend.mapper.*;
 import com.digiledger.backend.model.dto.export.DataExportDTO;
+import com.digiledger.backend.model.dto.membership.MembershipResponses.ExchangeRateDTO;
 import com.digiledger.backend.model.dto.membership.MembershipResponses.SummaryDTO;
 import com.digiledger.backend.model.entity.DictMembershipCategory;
 import com.digiledger.backend.model.entity.DigitalMembership;
@@ -207,6 +208,84 @@ class MembershipDomainAndServiceTest {
         DataExportDTO exp = service.export("csv", "memberships", null, null, null);
         assertTrue(String.valueOf(exp.content()).startsWith("\uFEFF"));
         assertFalse(String.valueOf(exp.content()).contains("licenseKey"));
+    }
+
+    @Test
+    void testAutoRenewPeriodCalculation() {
+        assertEquals(LocalDate.of(2026, 2, 27),
+                MembershipDomainSupport.computeAutoRenewPeriodEnd(LocalDate.of(2026, 1, 31), "MONTHLY", null));
+        assertEquals(LocalDate.of(2027, 3, 21),
+                MembershipDomainSupport.computeAutoRenewPeriodEnd(LocalDate.of(2026, 12, 22), "QUARTERLY", null));
+        assertEquals(LocalDate.of(2027, 12, 21),
+                MembershipDomainSupport.computeAutoRenewPeriodEnd(LocalDate.of(2026, 12, 22), "YEARLY", null));
+        assertEquals(LocalDate.of(2026, 12, 31),
+                MembershipDomainSupport.computeAutoRenewPeriodEnd(LocalDate.of(2026, 12, 22), "CUSTOM", 10));
+    }
+
+    @Test
+    void testAutoRenewUsdLiveAndFallbackAndIdempotent() {
+        MembershipService service = spy(new MembershipService(
+                membershipMapper, recordMapper, categoryMapper, platformMapper,
+                importSourceMapper, attachmentMapper, settingsService,
+                new DictIconHelper(storagePathHelper), storagePathHelper,
+                new MembershipCryptoHelper("", Map.of()), false
+        ));
+
+        // 1. 实时汇率成功：按 2 位小数计算并写入来源说明
+        DigitalMembership gpt = mem(1L, "GPT Plus", 1L, "RECURRING", "MONTHLY", "AUTO_RENEW", null, true);
+        MembershipRecord prev = rec(10L, 1L, "INITIAL", LocalDate.of(2026, 11, 21),
+                LocalDate.of(2026, 11, 21), LocalDate.of(2026, 12, 20), "MONTHLY", null,
+                "20.00", "USD", "7.100000", "142.00");
+        prev.setPlanName("Plus 月付");
+        List<MembershipRecord> store = new ArrayList<>(List.of(prev));
+        when(membershipMapper.findByIdForUpdate(1L)).thenReturn(gpt);
+        when(recordMapper.findByMembershipId(1L)).thenAnswer(inv -> new ArrayList<>(store));
+        when(recordMapper.findBySourceRecordKey("auto-renew:1:2026-12-21")).thenReturn(null);
+        doAnswer(inv -> {
+            MembershipRecord inserted = inv.getArgument(0);
+            inserted.setId(99L);
+            store.add(inserted);
+            return 1;
+        }).when(recordMapper).insert(any(MembershipRecord.class));
+        doReturn(new ExchangeRateDTO("USD", new BigDecimal("6.75"), "open.er-api.com", "now"))
+                .when(service).fetchExchangeRate("USD");
+
+        int createdLive = service.autoRenewMembership(1L, LocalDate.of(2026, 12, 22));
+        assertEquals(1, createdLive);
+        MembershipRecord liveRec = store.get(1);
+        assertEquals("RENEWAL", liveRec.getRecordType());
+        assertEquals(LocalDate.of(2026, 12, 21), liveRec.getPeriodStart());
+        assertEquals(LocalDate.of(2027, 1, 20), liveRec.getPeriodEnd());
+        assertEquals(new BigDecimal("135.00"), liveRec.getAmountCny());
+        assertTrue(liveRec.getNotes().contains("实时汇率"));
+
+        // 2. 实时汇率失败：回退沿用上期汇率
+        DigitalMembership claude = mem(2L, "Claude Pro", 1L, "RECURRING", "MONTHLY", "AUTO_RENEW", null, true);
+        MembershipRecord cPrev = rec(20L, 2L, "INITIAL", LocalDate.of(2026, 11, 22),
+                LocalDate.of(2026, 11, 22), LocalDate.of(2026, 12, 21), "MONTHLY", null,
+                "20.00", "EUR", "7.800000", "156.00");
+        List<MembershipRecord> cStore = new ArrayList<>(List.of(cPrev));
+        when(membershipMapper.findByIdForUpdate(2L)).thenReturn(claude);
+        when(recordMapper.findByMembershipId(2L)).thenAnswer(inv -> new ArrayList<>(cStore));
+        when(recordMapper.findBySourceRecordKey("auto-renew:2:2026-12-22")).thenReturn(null);
+        doThrow(new BizException(ErrorCode.VALIDATION_ERROR, "offline"))
+                .when(service).fetchExchangeRate("EUR");
+        doAnswer(inv -> {
+            MembershipRecord inserted = inv.getArgument(0);
+            inserted.setId(100L);
+            cStore.add(inserted);
+            return 1;
+        }).when(recordMapper).insert(any(MembershipRecord.class));
+
+        int createdFallback = service.autoRenewMembership(2L, LocalDate.of(2026, 12, 22));
+        assertEquals(1, createdFallback);
+        assertEquals(new BigDecimal("156.00"), cStore.get(1).getAmountCny());
+        assertTrue(cStore.get(1).getNotes().contains("沿用上期汇率"));
+
+        // 3. 停用或墓碑防重复
+        DigitalMembership stopped = mem(3L, "Paused", 1L, "RECURRING", "MONTHLY", "AUTO_RENEW", "STOPPED", false);
+        when(membershipMapper.findByIdForUpdate(3L)).thenReturn(stopped);
+        assertEquals(0, service.autoRenewMembership(3L, LocalDate.of(2026, 12, 22)));
     }
 
     private DictMembershipCategory cat(Long id, String code, String name, String color) {

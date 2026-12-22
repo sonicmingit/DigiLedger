@@ -45,13 +45,16 @@
           <el-form-item v-if="form.billingCycle === 'CUSTOM'" label="自定义周期天数" required>
             <el-input-number v-model="form.cycleDays" :min="1" :max="3650" controls-position="right" style="width: 100%" />
           </el-form-item>
-          <el-form-item v-else-if="!isEdit" label="续费意向">
-            <el-select v-model="form.renewalIntent">
-              <el-option label="计划续费" value="PLANNED" />
-              <el-option label="自动续费" value="AUTO_RENEW" />
-              <el-option label="到期不续" value="DO_NOT_RENEW" />
-            </el-select>
+          <el-form-item v-else label="自动续费">
+            <el-switch v-model="autoRenew" active-text="到期自动续期并记账" inactive-text="关闭" />
           </el-form-item>
+        </div>
+
+        <div v-if="form.billingType === 'RECURRING' && form.billingCycle === 'CUSTOM'" class="form-grid">
+          <el-form-item label="自动续费">
+            <el-switch v-model="autoRenew" active-text="到期自动续期并记账" inactive-text="关闭" />
+          </el-form-item>
+          <div />
         </div>
 
         <div class="form-grid">
@@ -224,7 +227,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import DictIconPicker from './DictIconPicker.vue'
 import DictIconBadge from './DictIconBadge.vue'
-import { createMembership, fetchExchangeRate, updateMembership } from '@/api/memberships'
+import { createMembership, fetchExchangeRate, updateMembership, updateMembershipIntent } from '@/api/memberships'
 import {
   newClientRequestId,
   type MembershipBillingCycle,
@@ -286,6 +289,7 @@ const includeInitial = ref(true)
 const clearLicense = ref(false)
 const fxLoading = ref(false)
 const fxHint = ref('')
+const autoRenew = ref(false)
 const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
 
@@ -411,6 +415,7 @@ watch(
     fxHint.value = ''
     if (props.detail) {
       const d = props.detail
+      autoRenew.value = d.renewalIntent === 'AUTO_RENEW'
       Object.assign(form, {
         name: d.name,
         categoryId: d.categoryId ?? null,
@@ -432,6 +437,7 @@ watch(
         remindDays: d.remindDays ?? null,
       })
     } else {
+      autoRenew.value = false
       Object.assign(form, {
         name: '',
         categoryId: props.categories[0]?.id ?? null,
@@ -505,6 +511,12 @@ async function submit() {
         payload.licenseKey = form.licenseKey.trim()
       }
       await updateMembership(props.detail.id, payload)
+      if (form.billingType === 'RECURRING' && props.detail.manualStatus !== 'STOPPED') {
+        const wasAuto = props.detail.renewalIntent === 'AUTO_RENEW'
+        if (autoRenew.value !== wasAuto) {
+          await updateMembershipIntent(props.detail.id, autoRenew.value ? 'AUTO_RENEW' : 'PLANNED')
+        }
+      }
       ElMessage.success('会员档案已更新')
       emit('saved', props.detail.id)
       emit('update:open', false)
@@ -532,7 +544,7 @@ async function submit() {
         billingType: form.billingType,
         billingCycle: form.billingType === 'RECURRING' ? form.billingCycle : 'NONE',
         cycleDays: form.billingType === 'RECURRING' && form.billingCycle === 'CUSTOM' ? (form.cycleDays ?? null) : null,
-        renewalIntent: form.billingType === 'RECURRING' ? form.renewalIntent : 'NONE',
+        renewalIntent: form.billingType === 'RECURRING' ? (autoRenew.value ? 'AUTO_RENEW' : 'PLANNED') : 'NONE',
         usePlatform: form.usePlatform || null,
         seatLimit: form.seatLimit || null,
         icon: form.icon ?? null,
