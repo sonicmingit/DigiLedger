@@ -232,6 +232,7 @@ export const testNode = (node: NodeName) =>
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 export async function mobileLogout() {
+  uni.setStorageSync('__dl_manual_logout__', '1');
   await apiRequest('/auth/logout', { method: 'POST' });
   csrfTokens.clear();
   nativeCookies.clear();

@@ -2,7 +2,10 @@
   <view class="page-flush wishlist-page">
     <view class="hero">
       <view class="hero-top">
-        <text class="hero-title">心愿单</text>
+        <view class="hero-title-group">
+          <PageBackButton fallback="/pages/settings/index" />
+          <text class="hero-title">心愿单</text>
+        </view>
         <view class="top-actions">
           <view
             class="icon-circle touch"
@@ -129,14 +132,12 @@
         <text class="wish-price">{{ money(item.currentPrice || item.expectedPrice) }}</text>
       </view>
     </view>
-
-    <BottomNav active="wishlist" />
   </view>
 </template>
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { onLoad, onPullDownRefresh, onShow } from "@dcloudio/uni-app";
-import BottomNav from "@/components/BottomNav.vue";
+import PageBackButton from "@/components/PageBackButton.vue";
 import MediaImage from "@/components/MediaImage.vue";
 import { api, type PricePoint, type Wishlist } from "@/services/api";
 import { resolveMediaUrl } from "@/services/media";
@@ -268,6 +269,7 @@ onPullDownRefresh(load);
 <style scoped>
 .wishlist-page {
   background: var(--dl-accent-soft);
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
 }
 .hero {
   background: var(--dl-accent-soft);
@@ -277,6 +279,11 @@ onPullDownRefresh(load);
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.hero-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .hero-title {
   color: var(--dl-ink);

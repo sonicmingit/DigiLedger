@@ -32,7 +32,7 @@
 </template>
 <script setup lang="ts">
 defineProps<{
-  active: "assets" | "wishlist" | "routes" | "statistics";
+  active: "assets" | "memberships" | "routes" | "statistics";
 }>();
 
 const items = [
@@ -44,11 +44,11 @@ const items = [
     activeIcon: "/static/icons/nav-assets-active.svg",
   },
   {
-    key: "wishlist",
-    label: "心愿单",
-    path: "/pages/wishlist/index",
-    icon: "/static/icons/nav-wishlist.svg",
-    activeIcon: "/static/icons/nav-wishlist-active.svg",
+    key: "memberships",
+    label: "数字会员",
+    path: "/pages/memberships/index",
+    icon: "/static/icons/nav-memberships.svg",
+    activeIcon: "/static/icons/nav-memberships-active.svg",
   },
   {
     key: "add",

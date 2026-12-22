@@ -5,7 +5,7 @@
       <view class="hero-row">
         <view class="brand-copy">
           <text class="brand-name">DigiLedger</text>
-          <text class="brand-sub">数码账本</text>
+          <text class="brand-sub">数字账本</text>
         </view>
         <view class="hero-mark">
           <image src="/static/icons/nav-assets-active.svg" mode="aspectFit" aria-hidden="true" />
@@ -25,6 +25,13 @@
         :disabled="busy"
         @confirm="submit"
       />
+
+      <view class="remember-row touch" role="switch" :aria-checked="rememberPassword" @click="toggleRemember">
+        <view class="remember-check" :class="{ checked: rememberPassword }">
+          <text v-if="rememberPassword" class="remember-tick">✓</text>
+        </view>
+        <text class="remember-label">记住密码并自动登录</text>
+      </view>
 
       <text v-if="message" class="login-error">{{ message }}</text>
 
@@ -59,9 +66,37 @@ import { onLoad } from "@dcloudio/uni-app";
 import { apiRequest, type LoginStatus } from "@/services/http";
 import { getServerProfile, nodeUrl, saveServerProfile } from "@/services/server-profile";
 
+const SAVED_LOGIN_KEY = "__dl_saved_login__";
+const MANUAL_LOGOUT_KEY = "__dl_manual_logout__";
+
+function loadSavedLogin(): { remember: boolean; password: string } {
+  try {
+    const raw = uni.getStorageSync(SAVED_LOGIN_KEY);
+    if (raw && typeof raw === "object") {
+      return {
+        remember: raw.remember !== false,
+        password: typeof raw.password === "string" ? raw.password : "",
+      };
+    }
+  } catch (_) {}
+  return { remember: true, password: "" };
+}
+
+function persistSavedLogin(remember: boolean, pwd: string) {
+  try {
+    if (remember && pwd) {
+      uni.setStorageSync(SAVED_LOGIN_KEY, { remember: true, password: pwd });
+    } else {
+      uni.removeStorageSync(SAVED_LOGIN_KEY);
+    }
+  } catch (_) {}
+}
+
+const savedLogin = loadSavedLogin();
 const profile = getServerProfile();
 const server = ref(nodeUrl(profile, profile.preferred)),
-  password = ref(""),
+  password = ref(savedLogin.remember ? savedLogin.password : ""),
+  rememberPassword = ref(savedLogin.remember),
   message = ref(""),
   busy = ref(false),
   showServer = ref(Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())),
@@ -71,14 +106,35 @@ const serverStatusLabel = computed(() =>
   connected.value ? "已连接" : server.value ? "点击配置" : "未设置",
 );
 
+function toggleRemember() {
+  if (busy.value) return;
+  rememberPassword.value = !rememberPassword.value;
+  if (!rememberPassword.value) {
+    persistSavedLogin(false, "");
+  }
+}
+
 onLoad(async () => {
   if (Capacitor.isNativePlatform() && !/^https?:\/\//i.test(server.value.trim())) return;
   busy.value = true;
+  const manualLogout = Boolean(uni.getStorageSync(MANUAL_LOGOUT_KEY));
   try {
     const status = await apiRequest<LoginStatus>("/auth/status", { allowFailover: false });
     connected.value = true;
-    if (status.authenticated) uni.reLaunch({ url: "/pages/assets/home" });
-    else if (!status.configured) message.value = "请先在服务器配置 DL_AUTH_PASSWORD 后重启服务";
+    if (status.authenticated) {
+      uni.removeStorageSync(MANUAL_LOGOUT_KEY);
+      uni.reLaunch({ url: "/pages/assets/home" });
+      return;
+    }
+    if (!status.configured) {
+      message.value = "请先在服务器配置 DL_AUTH_PASSWORD 后重启服务";
+      return;
+    }
+    if (!manualLogout && rememberPassword.value && password.value) {
+      await apiRequest("/auth/login", { method: "POST", data: { password: password.value } });
+      persistSavedLogin(true, password.value);
+      uni.reLaunch({ url: "/pages/assets/home" });
+    }
   } catch (error) {
     message.value = (error as Error).message;
   } finally {
@@ -109,7 +165,9 @@ async function submit() {
     connected.value = true;
     if (!status.configured) throw new Error("请先在服务器配置 DL_AUTH_PASSWORD 后重启服务");
     await apiRequest("/auth/login", { method: "POST", data: { password: password.value } });
-    password.value = "";
+    uni.removeStorageSync(MANUAL_LOGOUT_KEY);
+    persistSavedLogin(rememberPassword.value, password.value);
+    if (!rememberPassword.value) password.value = "";
     uni.reLaunch({ url: "/pages/assets/home" });
   } catch (error) {
     message.value = (error as Error).message;
@@ -191,6 +249,38 @@ async function submit() {
   background: var(--dl-bg);
   color: var(--dl-ink);
   font-size: 16px;
+}
+.remember-row {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.remember-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid #c5cabf;
+  background: var(--dl-white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 20px;
+}
+.remember-check.checked {
+  background: var(--dl-ink);
+  border-color: var(--dl-ink);
+}
+.remember-tick {
+  color: var(--dl-lime);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.remember-label {
+  color: var(--dl-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
 }
 .login-error {
   display: block;
