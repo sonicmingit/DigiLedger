@@ -20,7 +20,7 @@
         >
           标记用完
         </button>
-        <button type="button" class="pill-button primary-button" @click="recordModalOpen = true">
+        <button type="button" class="pill-button primary-button" @click="openNewRecord">
           {{ detail.billingType === 'RECURRING' ? '+ 续费' : (detail.billingType === 'ONE_TIME' ? '+ 充值额度' : '+ 升级/赠送') }}
         </button>
       </div>
@@ -156,7 +156,7 @@
           <div class="detail-right">
             <section class="card records-card">
               <div class="card-head">
-                <h2>消费与权益流水（累计 {{ money(detail.totalSpendCny) }} · {{ detail.recordCount }} 笔）</h2>
+                <h2>购买流水（累计 {{ money(detail.totalSpendCny) }} · {{ detail.recordCount }} 笔）</h2>
               </div>
 
               <div v-if="detail.records.length" class="record-list">
@@ -211,6 +211,7 @@
                       >
                         撤销用完
                       </button>
+                      <button type="button" class="text-button" @click="openEditRecord(r)">编辑</button>
                       <button type="button" class="text-button danger" @click="removeRecord(r.id)">删除</button>
                     </div>
                   </div>
@@ -232,6 +233,7 @@
           v-model:open="recordModalOpen"
           :membership="detail"
           :platforms="platforms"
+          :record="editingRecord"
           @saved="load"
         />
         <MembershipExhaustModal
@@ -279,6 +281,7 @@ import {
   type MembershipDetail,
   type MembershipQuickLogin,
   type MembershipQuickProvider,
+  type MembershipRecordItem,
   type MembershipUsePlatform,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
@@ -297,7 +300,18 @@ const quickLoginDict = ref<MembershipQuickLogin[]>([])
 
 const drawerOpen = ref(false)
 const recordModalOpen = ref(false)
+const editingRecord = ref<MembershipRecordItem | null>(null)
 const exhaustModalOpen = ref(false)
+
+function openNewRecord() {
+  editingRecord.value = null
+  recordModalOpen.value = true
+}
+
+function openEditRecord(r: MembershipRecordItem) {
+  editingRecord.value = r
+  recordModalOpen.value = true
+}
 const exhaustRecordId = ref<number | null>(null)
 
 const revealedKey = ref<string | null>(null)
