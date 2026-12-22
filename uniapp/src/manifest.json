@@ -1,5 +1,5 @@
 {
-  "name": "DigiLedger",
+  "name": "数字账本",
   "appid": "__UNI__DIGILEDGER_FIGMA",
   "description": "个人物品账本",
   "versionName": "2.0.0",
@@ -36,6 +36,6 @@
       "sdkConfigs": {}
     }
   },
-  "h5": { "title": "DigiLedger", "router": { "mode": "hash" } },
+  "h5": { "title": "数字账本", "router": { "mode": "hash" } },
   "uniStatistics": { "enable": false }
 }

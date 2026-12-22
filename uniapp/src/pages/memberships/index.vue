@@ -1,11 +1,22 @@
 <template>
-  <view class="page m-list-page">
+  <view class="page m-list-page" :class="{ 'has-dock': intent !== 'record' }">
     <view class="top-bar">
-      <PageBackButton fallback="/pages/statistics/index" />
-      <text class="top-title">{{ intent === "record" ? "选择会员记一笔" : "数字会员" }}</text>
-      <view class="top-right-btn touch" role="button" @click="goStats">
-        <text>统计</text>
-      </view>
+      <template v-if="intent === 'record'">
+        <PageBackButton fallback="/pages/quick-add/index" />
+        <text class="top-title">选择会员记一笔</text>
+        <view class="top-spacer" />
+      </template>
+      <template v-else>
+        <text class="hero-title">数字会员</text>
+        <view class="top-actions">
+          <view class="top-right-btn touch" role="button" @click="goStats">
+            <text>统计</text>
+          </view>
+          <view class="icon-circle touch" role="button" tabindex="0" aria-label="偏好与连接" @click="openSettings">
+            <image src="/static/icons/user.svg" mode="aspectFit" aria-hidden="true" />
+          </view>
+        </view>
+      </template>
     </view>
 
     <!-- 简洁轻量提醒条 -->
@@ -72,15 +83,18 @@
       </view>
     </view>
 
-    <view class="fab touch" role="button" aria-label="新增数字会员" @click="goNew">
+    <view class="fab touch" :class="{ 'above-dock': intent !== 'record' }" role="button" aria-label="新增数字会员" @click="goNew">
       <text>+</text>
     </view>
+
+    <BottomNav v-if="intent !== 'record'" active="memberships" />
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { onLoad, onPullDownRefresh, onShow } from "@dcloudio/uni-app";
+import BottomNav from "@/components/BottomNav.vue";
 import PageBackButton from "@/components/PageBackButton.vue";
 import MembershipIconBadge from "@/components/MembershipIconBadge.vue";
 import {
@@ -219,6 +233,7 @@ function onTapItem(item: MembershipListItem) {
 const goDetail = (id: number) => uni.navigateTo({ url: `/pages/memberships/detail?id=${id}` });
 const goStats = () => uni.navigateTo({ url: "/pages/memberships/stats" });
 const goNew = () => uni.navigateTo({ url: "/pages/memberships/editor" });
+const openSettings = () => uni.navigateTo({ url: "/pages/settings/index" });
 
 onLoad((q) => {
   if (q?.intent) intent.value = String(q.intent);
@@ -228,10 +243,14 @@ onPullDownRefresh(() => { load(); });
 </script>
 
 <style scoped>
-.m-list-page { padding: calc(max(var(--status-bar-height, 0px), 12px) + 10px) 16px 96px; background: #f5f6f3; min-height: 100vh; }
+.m-list-page { padding: calc(max(var(--status-bar-height, 0px), 12px) + 14px) 16px calc(96px + env(safe-area-inset-bottom)); background: #f5f6f3; min-height: 100vh; }
+.m-list-page.has-dock { padding-bottom: calc(168px + env(safe-area-inset-bottom)); }
 .top-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .top-title { font-size: 18px; font-weight: 700; color: #171915; }
-.top-right-btn { padding: 7px 14px; border-radius: 999px; background: #eef0eb; font-size: 12px; font-weight: 600; color: #171915; }
+.hero-title { font-size: 26px; font-weight: 700; color: #171915; }
+.top-spacer { width: 44px; }
+.top-actions { display: flex; align-items: center; gap: 10px; }
+.top-right-btn { height: 38px; padding: 0 14px; display: flex; align-items: center; border-radius: 999px; background: #e8ebe4; font-size: 13px; font-weight: 600; color: #171915; }
 .calm-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 14px; background: #fff; border: 1px solid #e5e8e0; }
 .notice-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .notice-dot { width: 8px; height: 8px; border-radius: 999px; background: #f5a623; flex: 0 0 8px; }
@@ -258,5 +277,6 @@ onPullDownRefresh(() => { load(); });
 .m-badge.info { background: #e2eeff; color: #1d4ed8; }
 .m-badge.ok { background: #dcfaec; color: #177a49; }
 .m-badge.muted { background: #eef0eb; color: #7a8075; }
-.fab { position: fixed; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom)); width: 52px; height: 52px; border-radius: 18px; background: #b7ff3c; color: #0f100e; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; box-shadow: 0 8px 20px rgba(15,16,14,0.16); }
+.fab { position: fixed; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom)); width: 52px; height: 52px; border-radius: 18px; background: #b7ff3c; color: #0f100e; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; box-shadow: 0 8px 20px rgba(15,16,14,0.16); z-index: 20; }
+.fab.above-dock { bottom: calc(92px + env(safe-area-inset-bottom)); }
 </style>

@@ -36,7 +36,7 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarTitleText": "DigiLedger",
+    "navigationBarTitleText": "数字账本",
     "navigationBarBackgroundColor": "#f5f6f3",
     "backgroundColor": "#f5f6f3"
   }

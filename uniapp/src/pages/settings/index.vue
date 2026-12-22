@@ -119,6 +119,14 @@
       </view>
     </view>
 
+    <view class="kv-row touch" role="button" tabindex="0" @click="openWishlist">
+      <text class="kv-label">心愿单</text>
+      <view class="row-right">
+        <text class="kv-value">{{ counts.wishlist || 0 }} 个计划中</text>
+        <view class="chevron-right" />
+      </view>
+    </view>
+
     <view
       v-for="item in management"
       :key="item.key"
@@ -170,6 +178,7 @@ const form = reactive<ServerProfile>(getServerProfile()),
     categories: 0,
     brands: 0,
     tags: 0,
+    wishlist: 0,
   });
 
 const management = [
@@ -245,14 +254,20 @@ function syncTimeout() {
 }
 
 async function loadCounts() {
-  const [c, b, t] = await Promise.all([
+  const [c, b, t, w] = await Promise.all([
     api.categories(),
     api.brands(),
     api.tags(),
+    api.wishlist().catch(() => []),
   ]);
   counts.categories = flattenTree(c).length;
   counts.brands = b.length;
   counts.tags = flattenTree(t).length;
+  counts.wishlist = w.filter((item) => item.status !== "已购买").length;
+}
+
+function openWishlist() {
+  uni.navigateTo({ url: "/pages/wishlist/index" });
 }
 
 function openDictionary(key: string) {
