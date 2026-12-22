@@ -135,8 +135,8 @@ const activeQuotas = computed(() =>
 const heroChip = computed(() => {
   const d = detail.value;
   if (!d) return "";
-  if (d.billingType === "PERMANENT") return "永久买断";
-  if (d.billingType === "ONE_TIME") return `一次性 · ${d.oneTimeStats?.activeQuotaCount || 0} 笔进行中`;
+  if (d.billingType === "PERMANENT") return "买断";
+  if (d.billingType === "ONE_TIME") return `单购 · ${d.oneTimeStats?.activeQuotaCount || 0} 笔进行中`;
   return d.renewalIntent === "AUTO_RENEW" ? "自动续费将扣款" : STATUS_TEXT[d.status];
 });
 

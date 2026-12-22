@@ -259,7 +259,7 @@ export interface MembershipCreatePayload {
 export const BILLING_TYPE_LABEL: Record<MembershipBillingType, string> = {
   PERMANENT: '买断',
   RECURRING: '周期',
-  ONE_TIME: '一次性购入',
+  ONE_TIME: '单购',
 }
 
 export const BILLING_CYCLE_LABEL: Record<MembershipBillingCycle, string> = {

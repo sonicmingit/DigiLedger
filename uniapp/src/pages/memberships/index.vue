@@ -108,7 +108,7 @@ const typeOptions = [
   { key: "", label: "全部类型" },
   { key: "PERMANENT", label: "买断" },
   { key: "RECURRING", label: "周期" },
-  { key: "ONE_TIME", label: "一次性购入" },
+  { key: "ONE_TIME", label: "单购" },
 ];
 const typeLabels = typeOptions.map((o) => o.label);
 
@@ -185,7 +185,7 @@ function subLine(item: MembershipListItem) {
       ? `长效至 ${item.longTermUntil}`
       : `永久 · ${item.useMonths != null ? `已用${item.useMonths}个月` : (item.firstPurchaseDate || "已买断")}`;
   }
-  return `一次性 · ${item.recordCount} 笔 · ${STATUS_TEXT[item.status]}`;
+  return `单购 · ${item.recordCount} 笔 · ${STATUS_TEXT[item.status]}`;
 }
 
 function spendText(item: MembershipListItem) {
