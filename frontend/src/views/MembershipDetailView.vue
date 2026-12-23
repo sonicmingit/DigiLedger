@@ -66,15 +66,21 @@
                 </div>
                 <p class="hero-sub-line">{{ heroSubLine }}</p>
               </template>
-              <template v-else>
+              <template v-else-if="detail.billingType === 'PERMANENT'">
                 <div class="hero-spend-inline">
                   <span class="hero-inline-label">累计支出</span>
                   <span class="hero-inline-val">{{ money(detail.totalSpendCny) }}</span>
                 </div>
                 <div class="hero-sep" />
                 <div class="hero-kv-line">
-                  <span>{{ detail.billingType === 'PERMANENT' ? '首次购入' : '统计口径' }}</span>
-                  <strong>{{ detail.billingType === 'PERMANENT' ? (detail.firstPurchaseDate || '未记录') : (detail.oneTimeStats?.avgExhaustDays != null ? `已用完平均 ${detail.oneTimeStats.avgExhaustDays} 天` : '按额度回溯') }}</strong>
+                  <span>首次购入</span>
+                  <strong>{{ detail.firstPurchaseDate || '未记录' }}</strong>
+                </div>
+              </template>
+              <template v-else>
+                <div class="hero-kv-line">
+                  <span>统计口径</span>
+                  <strong>{{ detail.oneTimeStats?.avgExhaustDays != null ? `已用完平均 ${detail.oneTimeStats.avgExhaustDays} 天` : '按额度回溯' }}</strong>
                 </div>
               </template>
               <p v-if="heroHint" class="hero-hint">{{ heroHint }}</p>
