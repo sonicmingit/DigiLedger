@@ -47,8 +47,20 @@
             <!-- 暗色核心状态卡片 -->
             <section class="dark-card hero-status">
               <span class="status-chip">{{ heroChipText }}</span>
-              <strong>{{ heroMainValue }}</strong>
-              <p>{{ heroSubLine }}</p>
+              <strong class="hero-main">{{ heroMainValue }}</strong>
+              <div class="hero-metrics-grid" :class="{ single: detail.billingType !== 'RECURRING' }">
+                <div>
+                  <span class="hero-metric-label">累计支出</span>
+                  <span class="hero-metric-spend">{{ money(detail.totalSpendCny) }}</span>
+                </div>
+                <div v-if="detail.billingType === 'RECURRING'" class="hero-metric-divider">
+                  <span class="hero-metric-label">累计订阅</span>
+                  <span class="hero-metric-months">
+                    {{ subscribedMonths != null ? subscribedMonths : '—' }}<small v-if="subscribedMonths != null">个月</small>
+                  </span>
+                </div>
+              </div>
+              <p class="hero-sub-line">{{ heroSubLine }}</p>
               <p v-if="heroHint" class="hero-hint">{{ heroHint }}</p>
             </section>
 
@@ -160,7 +172,7 @@
           <div class="detail-right">
             <section class="card records-card">
               <div class="card-head record-card-head">
-                <h2>购买流水（累计 {{ money(detail.totalSpendCny) }} · {{ detail.recordCount }} 笔）</h2>
+                <h2>购买流水（{{ detail.recordCount }} 笔）</h2>
                 <span v-if="unactivatedCount > 0" class="pending-pill">
                   {{ unactivatedCount }} 笔待启用，暂未顺延到期日
                 </span>
@@ -494,15 +506,41 @@ const heroMainValue = computed(() => {
   return d.daysRemaining < 0 ? `逾期 ${Math.abs(d.daysRemaining)} 天` : `剩余 ${d.daysRemaining} 天`
 })
 
+const subscribedMonths = computed(() => {
+  const d = detail.value
+  if (!d || d.billingType !== 'RECURRING') return null
+  let totalDays = 0
+  for (const r of d.records || []) {
+    if (r.isEnabled === false) continue
+    const countsForPeriod =
+      r.recordType === 'INITIAL' ||
+      r.recordType === 'RENEWAL' ||
+      r.recordType === 'GIFT' ||
+      (r.recordType === 'UPGRADE' && r.extendsPeriod)
+    if (!countsForPeriod) continue
+    if (r.periodDays && r.periodDays > 0) {
+      totalDays += r.periodDays
+    } else if (r.periodStart && r.periodEnd) {
+      const s = new Date(`${r.periodStart}T00:00:00`)
+      const e = new Date(`${r.periodEnd}T00:00:00`)
+      if (!Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime()) && e >= s) {
+        totalDays += Math.round((e.getTime() - s.getTime()) / 86_400_000) + 1
+      }
+    }
+  }
+  if (totalDays <= 0) return null
+  return Math.max(1, Math.round(totalDays / 30))
+})
+
 const heroSubLine = computed(() => {
   const d = detail.value
   if (!d) return ''
-  if (d.billingType === 'PERMANENT') return `首次购入：${d.firstPurchaseDate || '未记录'} · 累计 ${money(d.totalSpendCny)}`
+  if (d.billingType === 'PERMANENT') return `首次购入：${d.firstPurchaseDate || '未记录'}`
   if (d.billingType === 'ONE_TIME') {
     const avg = d.oneTimeStats?.avgExhaustDays
-    return avg != null ? `已用完平均 ${avg} 天 · 累计 ${money(d.totalSpendCny)}` : `累计充值 ${money(d.totalSpendCny)}`
+    return avg != null ? `已用完平均 ${avg} 天` : '按额度回溯统计'
   }
-  return `最后有效日：${d.currentExpireDate || '未填写'}（含当日）`
+  return `最后有效日：${d.currentExpireDate || '未填写'}`
 })
 
 const heroHint = computed(() => {
@@ -668,11 +706,18 @@ onBeforeUnmount(() => {
 .use-platform-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 999px; background: #fff; border: 1px solid #e2e6dd; color: var(--dl-text); font-size: 11.5px; font-weight: 600; }
 .detail-grid { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
 .detail-left { display: flex; flex-direction: column; gap: 16px; }
-.hero-status { padding: 24px; }
+.hero-status { padding: 22px 24px; }
 .status-chip { display: inline-flex; padding: 4px 12px; border-radius: 999px; background: var(--dl-lime); color: var(--dl-black); font-size: 11px; font-weight: 700; }
-.hero-status strong { display: block; margin-top: 12px; font-size: 30px; color: var(--dl-lime); }
-.hero-status p { margin: 6px 0 0; font-size: 13px; color: rgba(255,255,255,.85); }
-.hero-status p.hero-hint { font-size: 11px; color: rgba(255,255,255,.55); }
+.hero-status .hero-main { display: block; margin-top: 12px; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--dl-lime); font-variant-numeric: tabular-nums; }
+.hero-metrics-grid { margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(183,255,60,.22); display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .9fr); gap: 12px; align-items: center; }
+.hero-metrics-grid.single { grid-template-columns: 1fr; }
+.hero-metric-label { display: block; font-size: 11px; color: rgba(255,255,255,.62); margin-bottom: 3px; }
+.hero-metric-spend { display: block; font-size: 20px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.hero-metric-divider { border-left: 1px solid rgba(255,255,255,.14); padding-left: 12px; }
+.hero-metric-months { display: block; font-size: 18px; font-weight: 800; color: #e4ff9f; font-variant-numeric: tabular-nums; }
+.hero-metric-months small { font-size: 12px; font-weight: 600; color: rgba(255,255,255,.7); margin-left: 2px; }
+.hero-status .hero-sub-line { margin: 12px 0 0; font-size: 12.5px; color: rgba(255,255,255,.84); font-variant-numeric: tabular-nums; }
+.hero-status p.hero-hint { margin: 6px 0 0; font-size: 11px; color: rgba(255,255,255,.55); }
 .info-card, .license-card, .records-card { padding: 22px 24px; }
 .info-card h2, .license-card h2, .card-head h2 { margin: 0 0 14px; font-size: 15.5px; }
 .kv { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid #f2f4ef; }
