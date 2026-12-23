@@ -71,6 +71,29 @@
           <div />
         </div>
 
+        <div v-if="isEdit" class="form-grid">
+          <el-form-item label="使用状态">
+            <el-select v-model="statusChoice" style="width: 100%">
+              <el-option :label="activeStatusOptionLabel" value="ACTIVE" />
+              <el-option label="已停用" value="STOPPED" />
+              <el-option v-if="form.billingType === 'PERMANENT'" label="丢失" value="LOST" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="form.billingType === 'RECURRING'" label="续费意向">
+            <el-select v-model="form.renewalIntent" style="width: 100%">
+              <el-option label="计划续费" value="PLANNED" />
+              <el-option
+                label="自动续费"
+                value="AUTO_RENEW"
+                :disabled="hasUnactivatedRecords && form.renewalIntent !== 'AUTO_RENEW'"
+              />
+              <el-option label="到期不续" value="DO_NOT_RENEW" />
+              <el-option label="已停订" value="STOPPED" />
+            </el-select>
+          </el-form-item>
+          <div v-else />
+        </div>
+
         <div v-if="isEdit && form.billingType === 'RECURRING'" class="form-grid">
           <el-form-item label="最后有效期">
             <el-date-picker
@@ -380,6 +403,7 @@ import {
   fetchMembershipUsePlatforms,
   updateMembership,
   updateMembershipIntent,
+  updateMembershipStatus,
 } from '@/api/memberships'
 import {
   QUICK_PROVIDER_OPTIONS,
@@ -451,6 +475,12 @@ const clearLicense = ref(false)
 const fxLoading = ref(false)
 const fxHint = ref('')
 const autoRenew = ref(false)
+const statusChoice = ref<'ACTIVE' | 'STOPPED' | 'LOST'>('ACTIVE')
+const activeStatusOptionLabel = computed(() => {
+  if (props.detail && !props.detail.manualStatus && props.detail.status === 'EXPIRED') return '使用中 / 自动（当前已过期）'
+  if (props.detail && !props.detail.manualStatus && props.detail.status === 'EXHAUSTED') return '使用中 / 自动（当前已用完）'
+  return '使用中'
+})
 const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
 const loginPresets = ref<MembershipLoginPreset[]>([])
@@ -489,8 +519,12 @@ function serializeUsePlatforms(list: string[]): string | null {
 
 function switchBillingType(next: MembershipBillingType) {
   form.billingType = next
-  if (next === 'RECURRING' && form.billingCycle === 'NONE') {
-    form.billingCycle = 'MONTHLY'
+  if (next === 'RECURRING') {
+    if (form.billingCycle === 'NONE') form.billingCycle = 'MONTHLY'
+    if (form.renewalIntent === 'NONE') form.renewalIntent = 'PLANNED'
+    if (statusChoice.value === 'LOST') statusChoice.value = 'ACTIVE'
+  } else {
+    if (next === 'ONE_TIME' && statusChoice.value === 'LOST') statusChoice.value = 'ACTIVE'
   }
   if (next !== 'PERMANENT') {
     form.longTermUntil = null
@@ -650,6 +684,17 @@ watch(() => rec.currency, (cur) => {
     void loadFxRate(cur)
   }
 })
+watch(() => autoRenew.value, (val) => {
+  if (form.billingType !== 'RECURRING') return
+  if (val) {
+    form.renewalIntent = 'AUTO_RENEW'
+  } else if (form.renewalIntent === 'AUTO_RENEW') {
+    form.renewalIntent = 'PLANNED'
+  }
+})
+watch(() => form.renewalIntent, (val) => {
+  autoRenew.value = val === 'AUTO_RENEW'
+})
 watch(() => [rec.originalAmount, rec.exchangeRate], recalcCny)
 
 watch(
@@ -664,6 +709,7 @@ watch(
     if (props.detail) {
       const d = props.detail
       autoRenew.value = d.renewalIntent === 'AUTO_RENEW'
+      statusChoice.value = d.manualStatus === 'STOPPED' ? 'STOPPED' : d.manualStatus === 'LOST' ? 'LOST' : 'ACTIVE'
       selectedUsePlatforms.value = parseUsePlatforms(d.usePlatform)
       const qp = [...(d.quickLoginProviders || [])]
       useAccount.value = Boolean(d.loginAccount)
@@ -698,6 +744,7 @@ watch(
       })
     } else {
       autoRenew.value = false
+      statusChoice.value = 'ACTIVE'
       selectedUsePlatforms.value = ['全平台']
       useAccount.value = false
       useEmail.value = false
@@ -795,11 +842,13 @@ async function submit() {
         payload.licenseKey = form.licenseKey.trim()
       }
       await updateMembership(props.detail.id, payload)
-      if (form.billingType === 'RECURRING' && props.detail.manualStatus !== 'STOPPED') {
-        const wasAuto = props.detail.renewalIntent === 'AUTO_RENEW'
-        if (autoRenew.value !== wasAuto) {
-          await updateMembershipIntent(props.detail.id, autoRenew.value ? 'AUTO_RENEW' : 'PLANNED')
-        }
+      const prevStatus: 'ACTIVE' | 'STOPPED' | 'LOST' =
+        props.detail.manualStatus === 'STOPPED' ? 'STOPPED' : props.detail.manualStatus === 'LOST' ? 'LOST' : 'ACTIVE'
+      if (statusChoice.value !== prevStatus) {
+        await updateMembershipStatus(props.detail.id, statusChoice.value)
+      }
+      if (form.billingType === 'RECURRING' && form.renewalIntent !== 'NONE' && form.renewalIntent !== props.detail.renewalIntent) {
+        await updateMembershipIntent(props.detail.id, form.renewalIntent)
       }
       ElMessage.success('会员档案已更新')
       emit('saved', props.detail.id)

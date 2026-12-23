@@ -67,8 +67,40 @@
             <!-- 档案信息卡片 -->
             <section class="card info-card">
               <h2>档案信息</h2>
-              <div class="kv"><span>当前状态</span><strong>{{ STATUS_LABEL[detail.status] }}</strong></div>
-              <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>续费意向</span><strong>{{ INTENT_LABEL[detail.renewalIntent] }}</strong></div>
+              <div class="kv">
+                <span>当前状态</span>
+                <span class="kv-copy">
+                  <span v-if="!detail.manualStatus && detail.status !== 'ACTIVE'" class="derived-pill">{{ STATUS_LABEL[detail.status] }}</span>
+                  <el-select
+                    :model-value="detail.manualStatus || 'ACTIVE'"
+                    size="small"
+                    class="inline-kv-select"
+                    @change="changeStatus"
+                  >
+                    <el-option :label="!detail.manualStatus && detail.status !== 'ACTIVE' ? STATUS_LABEL[detail.status] : '使用中'" value="ACTIVE" />
+                    <el-option label="已停用" value="STOPPED" />
+                    <el-option v-if="detail.billingType === 'PERMANENT'" label="丢失" value="LOST" />
+                  </el-select>
+                </span>
+              </div>
+              <div v-if="detail.billingType === 'RECURRING'" class="kv">
+                <span>续费意向</span>
+                <el-select
+                  :model-value="detail.renewalIntent"
+                  size="small"
+                  class="inline-kv-select"
+                  @change="changeIntent"
+                >
+                  <el-option label="计划续费" value="PLANNED" />
+                  <el-option
+                    label="自动续费"
+                    value="AUTO_RENEW"
+                    :disabled="unactivatedCount > 0 && detail.renewalIntent !== 'AUTO_RENEW'"
+                  />
+                  <el-option label="到期不续" value="DO_NOT_RENEW" />
+                  <el-option label="已停订" value="STOPPED" />
+                </el-select>
+              </div>
               <div v-if="detail.billingType === 'RECURRING' && detail.manualStatus !== 'STOPPED'" class="kv">
                 <span>自动续费</span>
                 <span class="kv-copy">
@@ -139,32 +171,9 @@
               <p class="license-note">AES-256-GCM 密文存储；离开页面或切到后台自动清理明文。</p>
             </section>
 
-            <!-- 状态操作 -->
+            <!-- 危险操作 -->
             <section class="card ops-card">
-              <button
-                v-if="detail.manualStatus"
-                type="button"
-                class="secondary-button"
-                @click="changeStatus('ACTIVE')"
-              >
-                恢复使用
-              </button>
-              <button
-                v-else
-                type="button"
-                class="secondary-button"
-                @click="changeStatus('STOPPED')"
-              >
-                标记停用
-              </button>
-              <button
-                v-if="detail.billingType === 'PERMANENT' && detail.manualStatus !== 'LOST'"
-                type="button"
-                class="text-button danger"
-                @click="changeStatus('LOST')"
-              >
-                标记丢失
-              </button>
+              <span class="ops-tip">状态与续费意向可直接在上方「档案信息」切换</span>
               <button type="button" class="text-button danger" @click="removeMembership">删除档案</button>
             </section>
           </div>
@@ -634,6 +643,17 @@ async function toggleIntent() {
   }
 }
 
+async function changeIntent(next: 'AUTO_RENEW' | 'PLANNED' | 'DO_NOT_RENEW' | 'STOPPED') {
+  if (!detail.value || next === detail.value.renewalIntent) return
+  try {
+    await updateMembershipIntent(detail.value.id, next)
+    ElMessage.success('续费意向已更新')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  }
+}
+
 async function changeStatus(status: 'ACTIVE' | 'STOPPED' | 'LOST') {
   if (!detail.value) return
   try {
@@ -736,7 +756,10 @@ onBeforeUnmount(() => {
 .key-text { font-size: 15px; font-weight: 700; word-break: break-all; }
 .mini-dark-btn { border: 0; border-radius: 999px; padding: 6px 12px; background: var(--dl-black); color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .license-note { margin: 10px 0 0; font-size: 11px; color: var(--dl-muted); }
-.ops-card { padding: 14px 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ops-card { padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ops-tip { font-size: 11.5px; color: var(--dl-muted); }
+.inline-kv-select { width: 124px; }
+.derived-pill { padding: 2px 7px; border-radius: 999px; background: #fff3d9; color: #a6670b; font-size: 11px; font-weight: 600; }
 .record-list { display: flex; flex-direction: column; gap: 12px; }
 .record-item { display: flex; justify-content: space-between; gap: 16px; padding: 16px; border-radius: 16px; background: #fafbf8; border: 1px solid #ecefe8; }
 .rec-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
