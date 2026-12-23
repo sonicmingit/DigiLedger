@@ -1,6 +1,8 @@
 package com.digiledger.backend.openapi;
 
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
+import com.digiledger.backend.model.dto.asset.AssetBatchUpdateRequest;
+import com.digiledger.backend.model.dto.membership.MembershipRequests.*;
 import com.digiledger.backend.service.AssetService;
 import com.digiledger.backend.service.DashboardService;
 import com.digiledger.backend.service.DictService;
@@ -8,6 +10,8 @@ import com.digiledger.backend.service.EquipUpgradeService;
 import com.digiledger.backend.service.WishlistService;
 import com.digiledger.backend.service.impl.CoverSuggestionService;
 import com.digiledger.backend.service.impl.DashboardSpendingService;
+import com.digiledger.backend.service.impl.MembershipCategoryService;
+import com.digiledger.backend.service.impl.MembershipService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -33,6 +37,7 @@ public class McpToolService {
                           OpenRecordService records, DashboardService dashboard, DashboardSpendingService spending,
                           WishlistService wishlist, EquipUpgradeService routes, OpenImageService images,
                           IntakeReviewService reviews, CoverSuggestionService suggestions, CoverPreviewService covers,
+                          MembershipService memberships, MembershipCategoryService membershipCategories,
                           ObjectMapper json, AgentInput input, Validator validator) {
         this.json = json;
         this.input = input;
@@ -51,7 +56,7 @@ public class McpToolService {
         var id = input.parameters("/assets/{id}", "get");
         read("get_asset", "查询物品详情，包含购买、出售、标签和成本。", id,
                 args -> assets.getAssetDetail(number(args, "id")));
-        read("get_asset_image", "读取已关联的账本封面或交易原图。购买、出售须给 record_id，附件 index 从 0 开始。",
+        read("get_asset_image", "读取封面、主图或交易原图。gallery 按物品 imageUrls 的零基索引读取；购买、出售须给 record_id。",
                 input.parameters("/assets/{id}/image", "get"),
                 args -> images.assetImage(assets.getAssetDetail(number(args, "id")), args.path("kind").asText("cover"),
                         optionalId(args, "record_id"), args.path("index").asInt(0)));
@@ -61,9 +66,13 @@ public class McpToolService {
             if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
             return Map.of("id", assets.createAsset(request));
         });
-        write("update_asset", "局部编辑主档。null 清空可空字段，[] 清空集合。配置规格推荐传 specItems 参数列表，notes 支持 Markdown。已丢弃状态会清理出售记录。",
+        write("update_asset", "局部编辑主档。null 清空可空字段，[] 清空集合。imageUrls 替换主图组，coverImageUrl 可指定组内封面。配置规格推荐传 specItems。已丢弃状态会清理出售记录。",
                 withBody("/assets/{id}", "patch", "patch", "AssetPatch"),
                 args -> done(() -> edits.patch(number(args, "id"), body(args, "patch"))));
+        write("batch_update_assets", "确认物品 ID、目标状态、分类及增删标签后批量修改。仅修改主档，成交请登记出售。",
+                input.schema("AssetBatchUpdate"),
+                args -> done(() -> assets.batchUpdateAssets(json.convertValue(args, AssetBatchUpdateRequest.class))));
+        addMembershipTools(memberships, membershipCategories);
         write("delete_asset", "仅在用户明确要求删除时调用。沿用关联记录限制。", id,
                 args -> done(() -> assets.deleteAsset(number(args, "id"))));
         read("list_categories", "查询分类树。", input.objectSchema(), args -> dictionaries.getCategoryTree());
@@ -194,6 +203,62 @@ public class McpToolService {
         arguments.withObject("/properties").set(key, input.schema(schema));
         arguments.withArray("required").add(key);
         return arguments;
+    }
+
+    private void addMembershipTools(MembershipService memberships, MembershipCategoryService categories) {
+        String base = "/memberships";
+        String item = base + "/{id}";
+        String ledger = item + "/records";
+        String entry = ledger + "/{record_id}";
+        read("list_memberships", "按名称、计费类型、状态或分类查询数字会员，按 total 翻页。",
+                input.parameters(base, "get"),
+                args -> memberships.list(string(args, "keyword"), optionalId(args, "category_id"),
+                        string(args, "billing_type"), string(args, "status"), null, string(args, "renewal_intent"),
+                        null, null, null, false, false, null, null, page(args), pageSize(args)));
+        read("get_membership", "查询数字会员详情、续费意向、到期日及流水 ID。授权码仅显示掩码。",
+                input.parameters(item, "get"), args -> memberships.detail(number(args, "id")));
+        read("list_membership_categories", "查询数字会员分类，供筛选与建档使用。",
+                input.objectSchema(), args -> categories.list(false));
+        read("list_expiring_memberships", "查询到期提醒，默认含已逾期，可选择纳入已静音的会员。",
+                input.parameters(base + "/expiring", "get"),
+                args -> memberships.expiring(args.has("within_days") ? args.get("within_days").intValue() : null,
+                        args.path("include_overdue").asBoolean(true), args.path("include_muted").asBoolean(false),
+                        args.path("limit").asInt(20)));
+        read("get_membership_summary", "按日期、分类或计费类型统计会员支出及趋势，金额以人民币汇总。",
+                input.parameters(base + "/summary", "get"),
+                args -> memberships.summary(date(args, "date_from"), date(args, "date_to"), optionalId(args, "category_id"),
+                        string(args, "billing_type"), args.path("granularity").asText("month")));
+        write("create_membership", "核对同名会员、计费类型和真实交易，可同时提交 initialRecord。重试沿用 clientRequestId。",
+                input.schema("MembershipCreate"),
+                args -> Map.of("id", memberships.create(json.convertValue(args, MembershipCreateRequest.class))));
+        write("update_membership", "局部修改数字会员资料，可单独修正 currentExpireDate。续费意向与手动状态使用专用工具。",
+                withBody(item, "put", "patch", "MembershipPatch"),
+                args -> done(() -> memberships.update(number(args, "id"), body(args, "patch"))));
+        write("set_membership_renewal_intent", "修改续费意向。开启自动续费会自动记账，待启用的周期流水与自动续费互斥。",
+                withBody(item + "/intent", "patch", "intent", "MembershipIntent"),
+                args -> memberships.updateIntent(number(args, "id"), json.convertValue(body(args, "intent"), IntentRequest.class)));
+        write("set_membership_status", "标记停止或丢失，ACTIVE 恢复由系统推导状态。",
+                withBody(item + "/status", "patch", "status", "MembershipStatusChange"),
+                args -> memberships.updateStatus(number(args, "id"), json.convertValue(body(args, "status"), StatusRequest.class)));
+        write("delete_membership", "仅在用户明确要求时删除数字会员及其流水。调用前查详情。",
+                input.parameters(item, "delete"), args -> done(() -> memberships.delete(number(args, "id"))));
+        write("create_membership_record", "新增会员购买、续费、升级、充值或赠送流水。先核对到期日；重试沿用 clientRequestId。",
+                withBody(ledger, "post", "record", "MembershipRecordCreate"),
+                args -> Map.of("id", memberships.createRecord(number(args, "id"),
+                        json.convertValue(body(args, "record"), RecordCreateRequest.class))));
+        write("update_membership_record", "局部修正流水。核实会员 ID 和流水 ID；待启用流水使用专用启用工具。",
+                withBody(entry, "put", "patch", "MembershipRecordPatch"),
+                args -> done(() -> memberships.updateRecord(number(args, "id"), number(args, "record_id"), body(args, "patch"))));
+        write("activate_membership_record", "单向启用待生效的周期流水并更新到期日。先确认启用日期、周期与当前到期日。",
+                withBody(entry + "/activate", "patch", "activation", "MembershipActivation"),
+                args -> memberships.activateRecord(number(args, "id"), number(args, "record_id"),
+                        json.convertValue(body(args, "activation"), ActivateRecordRequest.class)));
+        write("exhaust_membership_record", "标记单购首购或充值额度已用完，exhaustedDate 显式为 null 时撤销标记。",
+                withBody(entry + "/exhaust", "patch", "patch", "MembershipExhaust"),
+                args -> memberships.exhaustRecord(number(args, "id"), number(args, "record_id"), body(args, "patch")));
+        write("delete_membership_record", "仅在用户明确要求时删除指定会员流水。删除后回读到期日。",
+                input.parameters(entry, "delete"),
+                args -> done(() -> memberships.deleteRecord(number(args, "id"), number(args, "record_id"))));
     }
 
     private void read(String name, String description, ObjectNode schema, Function<ObjectNode, Object> execute) {

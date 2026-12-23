@@ -1,5 +1,6 @@
 package com.digiledger.backend.service;
 
+import com.digiledger.backend.mapper.AssetMapper;
 import com.digiledger.backend.mapper.WishlistMapper;
 import com.digiledger.backend.mapper.WishlistPriceHistoryMapper;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
@@ -21,6 +22,7 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class WishlistAgentTest {
+    @Mock AssetMapper assets;
     @Mock WishlistMapper wishes;
     @Mock WishlistPriceHistoryMapper history;
     @InjectMocks WishlistServiceImpl service;

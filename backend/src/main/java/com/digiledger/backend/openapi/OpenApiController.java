@@ -50,7 +50,7 @@ public class OpenApiController {
     }
     @GetMapping("/assets/{id}/image")
     public ResponseEntity<byte[]> image(@PathVariable("id") @Min(1) long id,
-            @RequestParam(name = "kind", defaultValue = "cover") @Pattern(regexp = "cover|purchase|sale") String kind,
+            @RequestParam(name = "kind", defaultValue = "cover") @Pattern(regexp = "cover|gallery|purchase|sale") String kind,
             @RequestParam(name = "record_id", required = false) @Min(1) Long recordId,
             @RequestParam(name = "index", defaultValue = "0") @Min(0) int index) {
         var image = images.assetImage(assets.getAssetDetail(id), kind, recordId, index);
@@ -60,6 +60,10 @@ public class OpenApiController {
 
     @PostMapping("/assets") public ApiResponse<Long> create(@RequestBody @Valid AssetCreateRequest request) {
         return ApiResponse.success(assets.createAsset(request));
+    }
+    @PatchMapping("/assets/batch") public ApiResponse<Void> batch(@RequestBody @Valid AssetBatchUpdateRequest request) {
+        assets.batchUpdateAssets(request);
+        return ApiResponse.success();
     }
     @PatchMapping("/assets/{id}") public ApiResponse<Void> patch(@PathVariable("id") @Min(1) Long id, @RequestBody ObjectNode patch) {
         edits.patch(id, patch); return ApiResponse.success();

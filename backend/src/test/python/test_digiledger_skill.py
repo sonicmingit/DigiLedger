@@ -137,6 +137,18 @@ class SkillClientTest(unittest.TestCase):
             self.assertEqual(Fixture.calls[-1][1], '/api/open/v1/assets/42/image?kind=sale&record_id=8&index=0')
             self.assertEqual(path.read_bytes(), PNG)
 
+    def test_gallery_and_membership_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'side.png'
+            self.call('asset-image', '42', '--kind', 'gallery', '--index', '1', '--output', str(path))
+            self.assertEqual(Fixture.calls[-1][1], '/api/open/v1/assets/42/image?kind=gallery&index=1')
+            self.assertEqual(path.read_bytes(), PNG)
+            payload = Path(directory) / 'intent.json'
+            payload.write_text('{"renewalIntent":"PLANNED"}', encoding='utf-8')
+            self.call('membership-intent', '4', '--json-file', str(payload))
+            self.assertEqual(Fixture.calls[-1][:2], ('PATCH', '/api/open/v1/memberships/4/intent'))
+            self.assertEqual(Fixture.calls[-1][3], {'renewalIntent': 'PLANNED'})
+
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow 为可选依赖")
     def test_offline_cover_preserves_source_and_centers_subject(self):
         from PIL import Image

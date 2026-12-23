@@ -5,6 +5,9 @@ import com.digiledger.backend.common.ErrorCode;
 import com.digiledger.backend.mapper.AssetMapper;
 import com.digiledger.backend.model.dto.asset.AssetCreateRequest;
 import com.digiledger.backend.service.AssetService;
+import com.digiledger.backend.util.StoragePathHelper;
+
+import java.util.stream.StreamSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.validation.ConstraintViolationException;
@@ -16,14 +19,15 @@ import java.util.Set;
 @Service
 public class OpenAssetService {
     static final Set<String> FIELDS = Set.of("name", "categoryId", "brandId", "brand", "model", "serialNo",
-            "specifications", "specItems", "predecessorAssetId", "status", "purchaseDate", "retiredDate", "coverImageUrl", "relatedLinks",
+            "specifications", "specItems", "predecessorAssetId", "status", "purchaseDate", "retiredDate", "coverImageUrl", "imageUrls", "relatedLinks",
             "manualUseMonths", "notes", "tagIds");
     private final AssetService assets;
     private final AssetMapper mapper;
     private final ObjectMapper json;
     private final Validator validator;
-    public OpenAssetService(AssetService assets, AssetMapper mapper, ObjectMapper json, Validator validator) {
-        this.assets = assets; this.mapper = mapper; this.json = json; this.validator = validator;
+    private final StoragePathHelper storage;
+    public OpenAssetService(AssetService assets, AssetMapper mapper, ObjectMapper json, Validator validator, StoragePathHelper storage) {
+        this.assets = assets; this.mapper = mapper; this.json = json; this.validator = validator; this.storage = storage;
     }
 
     @Transactional
@@ -44,6 +48,14 @@ public class OpenAssetService {
         merged.set("relatedLinks", json.valueToTree(detail.relatedLinks()));
         merged.set("tagIds", json.valueToTree(detail.tags().stream().map(tag -> tag.id()).toList()));
         patch.fields().forEachRemaining(entry -> merged.set(entry.getKey(), entry.getValue()));
+        if (patch.hasNonNull("imageUrls") && !patch.has("coverImageUrl")) {
+            // 更换整组图片时沿用仍在组内的封面，否则交给物品服务选首图。
+            String currentCover = entity.getCoverImageUrl();
+            boolean keepsCover = patch.get("imageUrls").isArray() && currentCover != null
+                    && StreamSupport.stream(patch.get("imageUrls").spliterator(), false)
+                            .anyMatch(image -> image.isTextual() && currentCover.equals(storage.toStoredReference(image.asText())));
+            if (!keepsCover) merged.putNull("coverImageUrl");
+        }
         if (patch.has("specItems") && !patch.has("specifications")) {
             merged.remove("specifications");
         }

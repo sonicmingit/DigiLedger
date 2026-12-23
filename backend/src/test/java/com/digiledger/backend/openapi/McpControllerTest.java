@@ -12,6 +12,8 @@ import com.digiledger.backend.service.DashboardService;
 import com.digiledger.backend.service.EquipUpgradeService;
 import com.digiledger.backend.service.WishlistService;
 import com.digiledger.backend.service.impl.DashboardSpendingService;
+import com.digiledger.backend.service.impl.MembershipCategoryService;
+import com.digiledger.backend.service.impl.MembershipService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,6 +52,8 @@ class McpControllerTest {
     @MockBean DashboardSpendingService spending;
     @MockBean WishlistService wishlist;
     @MockBean EquipUpgradeService routes;
+    @MockBean MembershipService memberships;
+    @MockBean MembershipCategoryService membershipCategories;
     private OpenApiAccess settings;
 
     @BeforeEach void configure() {
@@ -88,6 +92,31 @@ class McpControllerTest {
         verifyNoInteractions(assets, dictionaries, edits);
     }
 
+    @Test void protectsBatchEditsAndValidatesMembershipWrites() throws Exception {
+        String batch = """
+                {"assetIds":[1,2],"addTagIds":[3]}
+                """;
+        call("batch_update_assets", batch).andExpect(jsonPath("$.result.isError").value(true));
+        call("create_membership_record", "{}").andExpect(jsonPath("$.result.isError").value(true));
+        verifyNoInteractions(assets, memberships);
+
+        settings.setAllowWrite(true);
+        call("batch_update_assets", batch).andExpect(jsonPath("$.result.isError").value(false));
+        verify(assets).batchUpdateAssets(argThat(r -> r.getAssetIds().equals(List.of(1L, 2L))
+                && r.getAddTagIds().equals(List.of(3L))));
+        call("create_membership", """
+                {"name":"测试会员","billingType":"RECURRING","licenseKey":"placeholder"}
+                """).andExpect(jsonPath("$.result.isError").value(true));
+        verifyNoInteractions(memberships);
+
+        when(memberships.createRecord(eq(4L), any())).thenReturn(11L);
+        call("create_membership_record", """
+                {"id":4,"record":{"recordType":"RENEWAL","isEnabled":false,"purchaseDate":"2026-12-23","clientRequestId":"test"}}
+                """).andExpect(jsonPath("$.result.isError").value(false));
+        verify(memberships).createRecord(eq(4L), argThat(record ->
+                Boolean.FALSE.equals(record.isEnabled()) && "test".equals(record.clientRequestId())));
+    }
+
     @Test void reviewAndCoverToolsSeparatePreviewsFromWrites() throws Exception {
         when(reviews.inspect("camera", 0L, 50)).thenReturn(new IntakeReviewService.Page(List.of(), null));
         call("inspect_assets", "{\"keyword\":\"camera\"}").andExpect(jsonPath("$.result.isError").value(false));
@@ -109,7 +138,7 @@ class McpControllerTest {
 
     @Test void readOnlyCanDiscoverAndQueryButCannotExecuteHiddenWrites() throws Exception {
         rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
-                .andExpect(jsonPath("$.result.tools.length()").value(20))
+                .andExpect(jsonPath("$.result.tools.length()").value(25))
                 .andExpect(jsonPath("$.result.tools[0].annotations.readOnlyHint").value(true));
         when(assets.pageAssets(null, "camera", 3L, null, null, List.of(2L), 2, 10, "purchaseDate", "desc"))
                 .thenReturn(new AssetPageDTO(List.of(), 15, 2, 10));
@@ -132,7 +161,7 @@ class McpControllerTest {
 
     @Test void writeToolsReuseServicesAndPatchPreservesSubmittedFields() throws Exception {
         settings.setAllowWrite(true);
-        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(46));
+        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(62));
         when(assets.createAsset(any())).thenReturn(42L);
         call("create_asset", "{\"name\":\"camera\",\"categoryId\":3,\"status\":\"使用中\",\"purchases\":[{\"type\":\"PRIMARY\",\"price\":100,\"purchaseDate\":\"2026-10-09\"}]}")
                 .andExpect(jsonPath("$.result.isError").value(false));

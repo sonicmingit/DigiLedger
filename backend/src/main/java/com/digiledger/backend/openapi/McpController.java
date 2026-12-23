@@ -67,9 +67,9 @@ public class McpController {
                     }
                     String wanted = params.path("protocolVersion").asText();
                     yield reply(200, result(id, Map.of("protocolVersion", VERSIONS.contains(wanted) ? wanted : VERSION,
-                            "serverInfo", Map.of("name", "digiledger", "version", "1.4.0"),
+                            "serverInfo", Map.of("name", "digiledger", "version", "1.5.0"),
                             "capabilities", Map.of("tools", Map.of()),
-                            "instructions", "管理 DigiLedger 共享账本。用 inspect_assets 查重并核实字典 ID。每件商品核对主购日期与实付。缺封面可找图并预览，照片归相应交易附件，官网归相关链接。汇总待填信息、缺项和每张图片的去向，收到确认后再上传和写入。心愿购买先查已关联物品，确认后一次转入。升级路线可新建并挂接首节点，或增删节点与连线；改线前查图并确认影响范围，仅顺序关系计算换机支出。删除须用户明确要求。写入超时后先查询核验，避免重复操作。")));
+                            "instructions", "管理 DigiLedger 共享账本。用 inspect_assets 查重并核实字典 ID。每件商品核对主购日期与实付。缺封面可找图并预览，照片归相应交易附件，官网归相关链接。汇总待填信息、缺项和每张图片的去向，收到确认后再上传和写入。心愿购买先查已关联物品，确认后一次转入。升级路线可新建并挂接首节点，或增删节点与连线；改线前查图并确认影响范围，仅顺序关系计算换机支出。批量修改前确认物品 ID 及改动；主图与交易凭证分开。数字会员先查详情和流水，再确认金额、日期、自动续费及启用影响。删除须用户明确要求。写入超时后先查询核验，避免重复操作。")));
                 }
                 case "ping" -> reply(200, result(id, Map.of()));
                 case "tools/list" -> {

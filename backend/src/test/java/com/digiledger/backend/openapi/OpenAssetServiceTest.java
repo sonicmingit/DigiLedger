@@ -1,6 +1,8 @@
 package com.digiledger.backend.openapi;
 
 import com.digiledger.backend.common.BizException;
+import com.digiledger.backend.config.StorageProperties;
+import com.digiledger.backend.util.StoragePathHelper;
 import com.digiledger.backend.mapper.AssetMapper;
 import com.digiledger.backend.model.dto.asset.*;
 import com.digiledger.backend.model.entity.DeviceAsset;
@@ -21,7 +23,8 @@ class OpenAssetServiceTest {
 
     private ObjectNode patch(String value) throws Exception { return (ObjectNode) json.readTree(value); }
     private OpenAssetService service() {
-        return new OpenAssetService(assets, mapper, json, Validation.buildDefaultValidatorFactory().getValidator());
+        return new OpenAssetService(assets, mapper, json, Validation.buildDefaultValidatorFactory().getValidator(),
+                new StoragePathHelper(new StorageProperties()));
     }
     private void existing() throws Exception {
         DeviceAsset entity = new DeviceAsset();
@@ -54,6 +57,22 @@ class OpenAssetServiceTest {
         assertNull(request.getValue().getNotes()); assertTrue(request.getValue().getTagIds().isEmpty());
         assertTrue(request.getValue().getRelatedLinks().isEmpty()); assertEquals("相机", request.getValue().getName());
     }
+    @Test void replacingGalleryKeepsExistingCoverOnlyIfItIsStillIncluded() throws Exception {
+        existing();
+        service().patch(42L, patch("""
+                {"imageUrls":["/oss/digiledger/uploads/camera.png","uploads/side.png"]}
+                """));
+        service().patch(42L, patch("""
+                {"imageUrls":[]}
+                """));
+        var request = ArgumentCaptor.forClass(AssetCreateRequest.class);
+        verify(assets, times(2)).updateAsset(eq(42L), request.capture());
+        assertEquals("uploads/camera.png", request.getAllValues().get(0).getCoverImageUrl());
+        assertEquals(2, request.getAllValues().get(0).getImageUrls().size());
+        assertNull(request.getValue().getCoverImageUrl());
+        assertTrue(request.getValue().getImageUrls().isEmpty());
+    }
+
     @Test void rejectsFinancialFieldsAndUnknownFieldsBeforeReading() throws Exception {
         assertThrows(BizException.class, () -> service().patch(42L, patch("{\"purchases\":[]}")));
         assertThrows(BizException.class, () -> service().patch(42L, patch("{\"totalInvest\":0}")));

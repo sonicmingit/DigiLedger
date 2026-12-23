@@ -56,11 +56,13 @@ public class OpenImageService {
     }
 
     public MtPhotosThumbnail assetImage(AssetDetailDTO asset, String kind, Long recordId, int index) {
-        if (index < 0 || ("cover".equals(kind) && (recordId != null || index != 0))) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "封面只需物品 ID，附件索引从 0 开始");
+        if (index < 0 || ("cover".equals(kind) && index != 0)
+                || (recordId != null && ("cover".equals(kind) || "gallery".equals(kind)))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "封面和主图无需交易 ID，主图及附件索引从 0 开始");
         }
         String reference = switch (kind) {
             case "cover" -> asset.coverImageUrl();
+            case "gallery" -> asset.imageUrls().stream().skip(index).findFirst().orElse(null);
             case "purchase" -> asset.purchases().stream().filter(p -> p.id().equals(recordId))
                     .flatMap(p -> p.attachments().stream()).skip(index).findFirst().orElse(null);
             case "sale" -> asset.sales().stream().filter(s -> s.id().equals(recordId))

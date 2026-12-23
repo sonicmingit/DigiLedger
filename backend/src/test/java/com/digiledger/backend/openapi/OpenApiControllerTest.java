@@ -15,6 +15,8 @@ import com.digiledger.backend.service.EquipUpgradeService;
 import com.digiledger.backend.service.FileService;
 import com.digiledger.backend.service.WishlistService;
 import com.digiledger.backend.service.impl.DashboardSpendingService;
+import com.digiledger.backend.service.impl.MembershipCategoryService;
+import com.digiledger.backend.service.impl.MembershipService;
 import com.digiledger.backend.util.StoragePathHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,8 +33,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(value = {OpenApiController.class, AgentResourcesController.class, OpenApiSettingsController.class,
-        OpenImageController.class, OpenLedgerController.class, OpenIntakeController.class}, properties = "app.auth.password=test-password-12345")
-@Import({OpenImageService.class, UploadProperties.class})
+        OpenImageController.class, OpenLedgerController.class, OpenIntakeController.class, OpenMembershipController.class}, properties = "app.auth.password=test-password-12345")
+@Import({OpenImageService.class, UploadProperties.class, AgentInput.class})
 class OpenApiControllerTest {
     @MockBean IntakeReviewService reviews;
     @MockBean CoverSuggestionService suggestions;
@@ -50,6 +52,8 @@ class OpenApiControllerTest {
     @MockBean private DashboardSpendingService spending;
     @MockBean private WishlistService wishlist;
     @MockBean private EquipUpgradeService routes;
+    @MockBean private MembershipService memberships;
+    @MockBean private MembershipCategoryService membershipCategories;
     private static final byte[] PNG = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aId0AAAAASUVORK5CYII=");
     @BeforeEach void configured() {
@@ -80,6 +84,28 @@ class OpenApiControllerTest {
                 .andExpect(status().isForbidden());
         mvc.perform(delete("/api/open/v1/assets/42").header("Authorization", "Bearer valid")).andExpect(status().isForbidden());
         verifyNoInteractions(assets, edits);
+    }
+    @Test void membershipEndpointsShareOpenApiAccessAndValidateWriteBodies() throws Exception {
+        var url = "/api/open/v1/memberships";
+        mvc.perform(get(url).header("Authorization", "Bearer valid").param("keyword", "office"))
+                .andExpect(jsonPath("$.code").value(200));
+        verify(memberships).list("office", null, null, null, null, null,
+                null, null, null, false, false, null, null, 1, 20);
+        var body = """
+                {"name":"office","billingType":"PERMANENT"}
+                """;
+        mvc.perform(post(url).header("Authorization", "Bearer valid").contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        when(access.authorize("Bearer valid", true)).thenReturn(0);
+        when(memberships.create(any())).thenReturn(4L);
+        mvc.perform(post(url).header("Authorization", "Bearer valid").contentType("application/json").content(body))
+                .andExpect(jsonPath("$.data").value(4));
+        mvc.perform(put(url + "/4").header("Authorization", "Bearer valid").contentType("application/json")
+                        .content("""
+                                {"licenseKey":"placeholder"}
+                                """))
+                .andExpect(jsonPath("$.code").value(400));
+        verify(memberships, never()).update(anyLong(), any());
     }
     @Test void listBindsFiltersAndPaginates() throws Exception {
         when(assets.pageAssets("使用中", "相机", 3L, null, null, List.of(1L, 2L), 2, 10, "purchaseDate", "desc"))
