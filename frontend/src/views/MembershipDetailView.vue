@@ -23,6 +23,9 @@
         <button type="button" class="pill-button primary-button" @click="openNewRecord">
           {{ detail.billingType === 'RECURRING' ? '+ 续费' : (detail.billingType === 'ONE_TIME' ? '+ 充值额度' : '+ 升级/赠送') }}
         </button>
+        <button type="button" class="pill-button danger-solid-btn" @click="removeMembership">
+          删除
+        </button>
       </div>
     </div>
 
@@ -48,59 +51,40 @@
             <section class="dark-card hero-status">
               <span class="status-chip">{{ heroChipText }}</span>
               <strong class="hero-main">{{ heroMainValue }}</strong>
-              <div class="hero-metrics-grid" :class="{ single: detail.billingType !== 'RECURRING' }">
-                <div>
-                  <span class="hero-metric-label">累计支出</span>
-                  <span class="hero-metric-spend">{{ money(detail.totalSpendCny) }}</span>
+              <template v-if="detail.billingType === 'RECURRING'">
+                <div class="hero-metrics-grid">
+                  <div>
+                    <span class="hero-metric-label">累计支出</span>
+                    <span class="hero-metric-spend">{{ money(detail.totalSpendCny) }}</span>
+                  </div>
+                  <div class="hero-metric-divider">
+                    <span class="hero-metric-label">累计订阅</span>
+                    <span class="hero-metric-months">
+                      {{ subscribedMonths != null ? subscribedMonths : '—' }}<small v-if="subscribedMonths != null">个月</small>
+                    </span>
+                  </div>
                 </div>
-                <div v-if="detail.billingType === 'RECURRING'" class="hero-metric-divider">
-                  <span class="hero-metric-label">累计订阅</span>
-                  <span class="hero-metric-months">
-                    {{ subscribedMonths != null ? subscribedMonths : '—' }}<small v-if="subscribedMonths != null">个月</small>
-                  </span>
+                <p class="hero-sub-line">{{ heroSubLine }}</p>
+              </template>
+              <template v-else>
+                <div class="hero-spend-inline">
+                  <span class="hero-inline-label">累计支出</span>
+                  <span class="hero-inline-val">{{ money(detail.totalSpendCny) }}</span>
                 </div>
-              </div>
-              <p class="hero-sub-line">{{ heroSubLine }}</p>
+                <div class="hero-sep" />
+                <div class="hero-kv-line">
+                  <span>{{ detail.billingType === 'PERMANENT' ? '首次购入' : '统计口径' }}</span>
+                  <strong>{{ detail.billingType === 'PERMANENT' ? (detail.firstPurchaseDate || '未记录') : (detail.oneTimeStats?.avgExhaustDays != null ? `已用完平均 ${detail.oneTimeStats.avgExhaustDays} 天` : '按额度回溯') }}</strong>
+                </div>
+              </template>
               <p v-if="heroHint" class="hero-hint">{{ heroHint }}</p>
             </section>
 
             <!-- 档案信息卡片 -->
             <section class="card info-card">
               <h2>档案信息</h2>
-              <div class="kv">
-                <span>当前状态</span>
-                <span class="kv-copy">
-                  <span v-if="!detail.manualStatus && detail.status !== 'ACTIVE'" class="derived-pill">{{ STATUS_LABEL[detail.status] }}</span>
-                  <el-select
-                    :model-value="detail.manualStatus || 'ACTIVE'"
-                    size="small"
-                    class="inline-kv-select"
-                    @change="changeStatus"
-                  >
-                    <el-option :label="!detail.manualStatus && detail.status !== 'ACTIVE' ? STATUS_LABEL[detail.status] : '使用中'" value="ACTIVE" />
-                    <el-option label="已停用" value="STOPPED" />
-                    <el-option v-if="detail.billingType === 'PERMANENT'" label="丢失" value="LOST" />
-                  </el-select>
-                </span>
-              </div>
-              <div v-if="detail.billingType === 'RECURRING'" class="kv">
-                <span>续费意向</span>
-                <el-select
-                  :model-value="detail.renewalIntent"
-                  size="small"
-                  class="inline-kv-select"
-                  @change="changeIntent"
-                >
-                  <el-option label="计划续费" value="PLANNED" />
-                  <el-option
-                    label="自动续费"
-                    value="AUTO_RENEW"
-                    :disabled="unactivatedCount > 0 && detail.renewalIntent !== 'AUTO_RENEW'"
-                  />
-                  <el-option label="到期不续" value="DO_NOT_RENEW" />
-                  <el-option label="已停订" value="STOPPED" />
-                </el-select>
-              </div>
+              <div class="kv"><span>当前状态</span><strong>{{ STATUS_LABEL[detail.status] }}</strong></div>
+              <div v-if="detail.billingType === 'RECURRING'" class="kv"><span>续费意向</span><strong>{{ INTENT_LABEL[detail.renewalIntent] }}</strong></div>
               <div v-if="detail.billingType === 'RECURRING' && detail.manualStatus !== 'STOPPED'" class="kv">
                 <span>自动续费</span>
                 <span class="kv-copy">
@@ -169,12 +153,6 @@
                 </button>
               </div>
               <p class="license-note">AES-256-GCM 密文存储；离开页面或切到后台自动清理明文。</p>
-            </section>
-
-            <!-- 危险操作 -->
-            <section class="card ops-card">
-              <span class="ops-tip">状态与续费意向可直接在上方「档案信息」切换</span>
-              <button type="button" class="text-button danger" @click="removeMembership">删除档案</button>
             </section>
           </div>
 
@@ -335,7 +313,6 @@ import {
   fetchMembershipUsePlatforms,
   revealMembershipLicenseKey,
   updateMembershipIntent,
-  updateMembershipStatus,
 } from '@/api/memberships'
 import { fetchPlatforms } from '@/api/settings'
 import {
@@ -643,28 +620,6 @@ async function toggleIntent() {
   }
 }
 
-async function changeIntent(next: 'AUTO_RENEW' | 'PLANNED' | 'DO_NOT_RENEW' | 'STOPPED') {
-  if (!detail.value || next === detail.value.renewalIntent) return
-  try {
-    await updateMembershipIntent(detail.value.id, next)
-    ElMessage.success('续费意向已更新')
-    await load()
-  } catch (e) {
-    ElMessage.error((e as Error).message)
-  }
-}
-
-async function changeStatus(status: 'ACTIVE' | 'STOPPED' | 'LOST') {
-  if (!detail.value) return
-  try {
-    await updateMembershipStatus(detail.value.id, status)
-    ElMessage.success('状态已更新')
-    await load()
-  } catch (e) {
-    ElMessage.error((e as Error).message)
-  }
-}
-
 function openExhaust(recordId: number | null) {
   exhaustRecordId.value = recordId
   exhaustModalOpen.value = true
@@ -718,7 +673,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .detail-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
 .back-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--dl-text); }
-.top-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.top-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.danger-solid-btn { background: #dc2626; color: #fff; border: 0; }
+.danger-solid-btn:hover { background: #b91c1c; }
 .detail-hero-head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
 .detail-hero-head h1 { margin: 0; font-size: 28px; }
 .detail-hero-head p { margin: 4px 0 0; font-size: 13px; }
@@ -737,6 +694,12 @@ onBeforeUnmount(() => {
 .hero-metric-months { display: block; font-size: 18px; font-weight: 800; color: #e4ff9f; font-variant-numeric: tabular-nums; }
 .hero-metric-months small { font-size: 12px; font-weight: 600; color: rgba(255,255,255,.7); margin-left: 2px; }
 .hero-status .hero-sub-line { margin: 12px 0 0; font-size: 12.5px; color: rgba(255,255,255,.84); font-variant-numeric: tabular-nums; }
+.hero-spend-inline { margin-top: 10px; display: flex; align-items: baseline; gap: 8px; }
+.hero-inline-label { font-size: 12px; color: rgba(255,255,255,.65); }
+.hero-inline-val { font-size: 21px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.hero-sep { height: 1px; background: rgba(255,255,255,.12); margin: 12px 0 10px; }
+.hero-kv-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; color: rgba(255,255,255,.84); }
+.hero-kv-line strong { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
 .hero-status p.hero-hint { margin: 6px 0 0; font-size: 11px; color: rgba(255,255,255,.55); }
 .info-card, .license-card, .records-card { padding: 22px 24px; }
 .info-card h2, .license-card h2, .card-head h2 { margin: 0 0 14px; font-size: 15.5px; }
