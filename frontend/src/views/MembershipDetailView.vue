@@ -50,6 +50,7 @@
             <!-- 暗色核心状态卡片 -->
             <section class="dark-card hero-status">
               <span class="status-chip">{{ heroChipText }}</span>
+              <span v-if="detail.billingType === 'ONE_TIME'" class="hero-inline-label hero-main-label">累计支出</span>
               <strong class="hero-main">{{ heroMainValue }}</strong>
               <template v-if="detail.billingType === 'RECURRING'">
                 <div class="hero-metrics-grid">
@@ -78,6 +79,11 @@
                 </div>
               </template>
               <template v-else>
+                <div class="hero-spend-inline">
+                  <span class="hero-inline-label">当前月均</span>
+                  <span class="hero-inline-val">{{ oneTimeMonthlyText }}</span>
+                </div>
+                <div class="hero-sep" />
                 <div class="hero-kv-line">
                   <span>统计口径</span>
                   <strong>{{ detail.oneTimeStats?.avgExhaustDays != null ? `已用完平均 ${detail.oneTimeStats.avgExhaustDays} 天` : '按额度回溯' }}</strong>
@@ -490,12 +496,14 @@ const heroMainValue = computed(() => {
   const d = detail.value
   if (!d) return ''
   if (d.billingType === 'PERMANENT') return d.useMonths != null ? `已用 ${d.useMonths} 个月` : '永久有效'
-  if (d.billingType === 'ONE_TIME') {
-    const w = d.oneTimeStats?.weightedMonthlySpendCny
-    return w != null ? `¥ ${w.toFixed(2)} / 月` : money(d.totalSpendCny)
-  }
+  if (d.billingType === 'ONE_TIME') return money(d.totalSpendCny)
   if (!d.currentExpireDate || d.daysRemaining == null) return '未设到期日'
   return d.daysRemaining < 0 ? `逾期 ${Math.abs(d.daysRemaining)} 天` : `剩余 ${d.daysRemaining} 天`
+})
+
+const oneTimeMonthlyText = computed(() => {
+  const w = detail.value?.oneTimeStats?.weightedMonthlySpendCny
+  return w != null ? `¥ ${w.toFixed(2)} / 月` : '—'
 })
 
 const subscribedMonths = computed(() => {
@@ -702,6 +710,8 @@ onBeforeUnmount(() => {
 .hero-status .hero-sub-line { margin: 12px 0 0; font-size: 12.5px; color: rgba(255,255,255,.84); font-variant-numeric: tabular-nums; }
 .hero-spend-inline { margin-top: 10px; display: flex; align-items: baseline; gap: 8px; }
 .hero-inline-label { font-size: 12px; color: rgba(255,255,255,.65); }
+.hero-status .hero-main-label { display: block; margin-top: 12px; }
+.hero-status .hero-main-label + .hero-main { margin-top: 2px; }
 .hero-inline-val { font-size: 21px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
 .hero-sep { height: 1px; background: rgba(255,255,255,.12); margin: 12px 0 10px; }
 .hero-kv-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; color: rgba(255,255,255,.84); }

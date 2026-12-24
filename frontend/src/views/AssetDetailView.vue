@@ -260,7 +260,20 @@
           </div>
 
           <div v-if="activeLedgerTab === 'purchase'">
-            <div v-if="purchaseRecords.length" class="table-scroll">
+            <div v-if="purchaseRecords.length" class="purchase-type-tabs" role="tablist" aria-label="购买记录类型">
+              <button
+                v-for="tab in purchaseTypeTabs"
+                :key="tab.value"
+                type="button"
+                role="tab"
+                :aria-selected="purchaseTypeFilter === tab.value"
+                :class="{ active: purchaseTypeFilter === tab.value }"
+                @click="purchaseTypeFilter = tab.value"
+              >
+                {{ tab.label }} <span class="tab-count">{{ tab.count }}</span>
+              </button>
+            </div>
+            <div v-if="displayPurchaseRecords.length" class="table-scroll">
               <table>
                 <thead>
                   <tr>
@@ -278,7 +291,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="record in purchaseRecords" :key="record.id || `${record.type}-${record.purchaseDate}`">
+                  <tr v-for="record in displayPurchaseRecords" :key="record.id || `${record.type}-${record.purchaseDate}`">
                     <td><span class="record-tag" :class="{ primary: record.type === 'PRIMARY', accessory: record.type === 'ACCESSORY' }">{{ typeLabel(record.type) }}</span></td>
                     <td><strong>{{ record.type === 'PRIMARY' ? asset.name : record.name || '未命名记录' }}</strong></td>
                     <td>{{ record.platformName || record.seller || '—' }}</td>
@@ -755,6 +768,7 @@ const predecessorManageOpen = ref(false)
 const priceHistoryPanel = ref<{ openCreate: () => void; reload: () => Promise<void> }>()
 const priceHistoryRefreshKey = ref(0)
 const activeLedgerTab = ref<'purchase' | 'sale'>('purchase')
+const purchaseTypeFilter = ref<'ALL' | 'PRIMARY' | 'ACCESSORY' | 'SERVICE'>('ALL')
 let loadId = 0
 
 function previewPredecessor(id: number) { predecessorPreviewId.value = id; predecessorPreviewOpen.value = true }
@@ -890,6 +904,19 @@ const money = (value: unknown = 0) => `¥ ${safeNumber(value).toLocaleString('zh
 const initials = (name: string) => name.slice(0, 2)
 const typeLabel = (type: string) => ({ PRIMARY: '主商品', ACCESSORY: '配件', SERVICE: '服务' }[type] || type)
 const dateValue = (date?: string) => date ? new Date(date).getTime() : 0
+const purchaseTypeOrder: Record<string, number> = { PRIMARY: 0, ACCESSORY: 1, SERVICE: 2 }
+// 默认按 主商品 → 配件 → 服务 分组，组内按购买日期倒序
+const sortedPurchaseRecords = computed(() => [...purchaseRecords.value].sort((a, b) =>
+  (purchaseTypeOrder[a.type] ?? 9) - (purchaseTypeOrder[b.type] ?? 9) || dateValue(b.purchaseDate) - dateValue(a.purchaseDate)))
+const displayPurchaseRecords = computed(() => purchaseTypeFilter.value === 'ALL'
+  ? sortedPurchaseRecords.value
+  : sortedPurchaseRecords.value.filter(record => record.type === purchaseTypeFilter.value))
+const purchaseTypeTabs = computed(() => [
+  { value: 'ALL' as const, label: '全部', count: purchaseRecords.value.length },
+  { value: 'PRIMARY' as const, label: '主商品', count: purchaseRecords.value.filter(r => r.type === 'PRIMARY').length },
+  { value: 'ACCESSORY' as const, label: '配件', count: purchaseRecords.value.filter(r => r.type === 'ACCESSORY').length },
+  { value: 'SERVICE' as const, label: '服务', count: purchaseRecords.value.filter(r => r.type === 'SERVICE').length }
+])
 const recordName = (record: PurchaseRecord) => record.type === 'PRIMARY' ? asset.value?.name || '主商品' : record.name || '未命名记录'
 const saleRecordName = (record: SaleRecord) => {
   if (record.saleScope === 'ASSET') return asset.value?.name || '主商品'
@@ -1820,6 +1847,35 @@ onMounted(load)
   font-weight: 700;
 }
 .ledger-tabs button.active .tab-count {
+  background: var(--dl-lime);
+  color: var(--dl-black);
+}
+.purchase-type-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+.purchase-type-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--dl-border, #e3e6df);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dl-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.purchase-type-tabs button.active {
+  background: var(--dl-black);
+  border-color: var(--dl-black);
+  color: #fff;
+}
+.purchase-type-tabs button.active .tab-count {
   background: var(--dl-lime);
   color: var(--dl-black);
 }
