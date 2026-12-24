@@ -387,7 +387,8 @@ public class AssetServiceImpl implements AssetService {
                 .orElseThrow(() -> new BizException(ErrorCode.ASSET_NOT_FOUND));
         SaleScope saleScope = Optional.ofNullable(request.getSaleScope()).orElse(SaleScope.ASSET);
         LocalDate purchaseDate = Optional.ofNullable(asset.getPurchaseDate()).orElse(request.getSaleDate());
-        if (request.getSaleDate().isBefore(purchaseDate)) {
+        // 配件可能早于主物品购买，配件出售的日期下限在 applySaleRequest 中按配件自身购买日期校验。
+        if (saleScope == SaleScope.ASSET && request.getSaleDate().isBefore(purchaseDate)) {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "售出日期不能早于购买日期");
         }
         if (saleScope == SaleScope.ASSET) {
@@ -518,7 +519,7 @@ public class AssetServiceImpl implements AssetService {
             throw new BizException(ErrorCode.SALE_STATUS_CONFLICT, "当前状态不可编辑为整机售出");
         }
         LocalDate purchaseDate = Optional.ofNullable(asset.getPurchaseDate()).orElse(request.getSaleDate());
-        if (request.getSaleDate().isBefore(purchaseDate)) {
+        if (saleScope == SaleScope.ASSET && request.getSaleDate().isBefore(purchaseDate)) {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "售出日期不能早于购买日期");
         }
         Map<Long, DictPlatform> platformCache = new HashMap<>();
@@ -552,14 +553,7 @@ public class AssetServiceImpl implements AssetService {
                 && request.getRetiredDate().isBefore(purchaseDate)) {
             throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "报废日期不能早于购买日期");
         }
-        if (purchaseDate != null && request.getPurchases() != null) {
-            for (PurchaseRequest purchase : request.getPurchases()) {
-                LocalDate purchaseRecordDate = purchase.getPurchaseDate();
-                if (purchaseRecordDate != null && purchaseRecordDate.isBefore(purchaseDate)) {
-                    throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "采购记录日期不能早于购买日期");
-                }
-            }
-        }
+        // 配件可能早于主物品购买，因此不再限制采购记录日期必须晚于主物品购买日期。
     }
 
 private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory category, String categoryPath, DictBrand brand) {
@@ -932,6 +926,10 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
             }
             if (!"ACCESSORY".equalsIgnoreCase(purchase.getType())) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "仅支持出售配件类型的购买记录");
+            }
+            if (purchase.getPurchaseDate() != null && request.getSaleDate() != null
+                    && request.getSaleDate().isBefore(purchase.getPurchaseDate())) {
+                throw new BizException(ErrorCode.DATE_RANGE_CONFLICT, "售出日期不能早于配件购买日期");
             }
             validateAccessorySaleUniqueness(purchase.getId(), sale.getId());
             sale.setPurchaseId(purchase.getId());
