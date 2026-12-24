@@ -2,9 +2,12 @@
 FROM maven:3.9.6-eclipse-temurin-17 AS builder
 WORKDIR /app
 COPY pom.xml ./
-RUN mvn -B dependency:go-offline
+# 缓存挂载保留 ~/.m2：pom 变化时只下载新增依赖，源码变化不会重新下载。
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B dependency:go-offline
 COPY src ./src
-RUN mvn -B package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B package -DskipTests
 
 # Runtime stage
 FROM eclipse-temurin:17-jre
