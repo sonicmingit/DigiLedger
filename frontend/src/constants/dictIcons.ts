@@ -200,6 +200,20 @@ const MEMBERSHIP_SEEDS: PresetSeed[] = [
   { slug: 'pptv', label: 'PPTV / PP视频', brandColor: '#0EA5E9', keywords: ['pptv', 'pp视频'] },
   { slug: 'fandeng', label: '樊登 / 帆书', brandColor: '#F59E0B', keywords: ['樊登', '帆书'] },
   { slug: 'tencent-docs', label: '腾讯文档', brandColor: '#2563EB', keywords: ['腾讯文档'] },
+  { slug: 'bilibili', label: 'B站大会员', brandColor: '#FB7299', keywords: ['bilibili', 'b站', '哔哩', '大会员', '超级大会员'] },
+  { slug: 'xterminal', label: 'Xterminal', brandColor: '#1E1E2E', keywords: ['xterminal', 'terminal', 'ssh', '终端'] },
+  { slug: 'mi-fitness', label: '小米运动', brandColor: '#FF6900', keywords: ['小米运动', 'mi fitness', 'zepp life', 'zepp'] },
+  { slug: 'core-watch-face', label: 'Core Watch Face', brandColor: '#6366F1', keywords: ['core watch face', '表盘', 'watch face'] },
+  { slug: 'hitman-sniper', label: 'Hitman Sniper', brandColor: '#E53935', keywords: ['hitman sniper', '杀手', '狙击', '极致狙击'] },
+  { slug: 'flow-desktop', label: 'Flow Desktop Premium', brandColor: '#3B82F6', keywords: ['flow desktop', 'flow'] },
+  { slug: 'fluid-pro', label: 'Fluid Pro', brandColor: '#06B6D4', keywords: ['fluid pro', 'fluid', '流体'] },
+  { slug: 'lifetime-pro', label: 'Lifetime Pro', brandColor: '#10A37F', keywords: ['lifetime pro', '终身专业版'] },
+  { slug: 'dler', label: 'Dler', brandColor: '#7C3AED', keywords: ['dler', 'oixcloud', '机场'] },
+  { slug: 'shenyi-assistant', label: '神医助手', brandColor: '#EF4444', keywords: ['神医助手', '神医'] },
+  { slug: 'storage-organizer', label: '存储空间整理', brandColor: '#F59E0B', keywords: ['存储空间整理', '存储', '空间整理'] },
+  { slug: 'gilisoft-ramdisk', label: 'Gilisoft RAMDisk', brandColor: '#0284C7', keywords: ['gilisoft', 'ramdisk', '内存虚拟磁盘', 'ram disk'] },
+  { slug: 'opstools', label: 'OPSTools', brandColor: '#1D4ED8', keywords: ['opstools', 'ops'] },
+  { slug: 'unknown-game', label: 'Google Play 游戏', brandColor: '#22C55E', keywords: ['google play 游戏', 'google play game'] },
 ]
 
 export const BRAND_ICON_PRESETS: DictIconPreset[] = BRAND_SEEDS
