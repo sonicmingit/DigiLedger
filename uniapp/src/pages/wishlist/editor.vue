@@ -117,6 +117,17 @@
         保存心愿
       </button>
     </view>
+
+    <DlConfirmModal
+      :visible="deleteOpen"
+      title="删除心愿"
+      message="确认删除这条心愿？删除后无法恢复。"
+      tone="danger"
+      confirm-text="确认删除"
+      :loading="deleting"
+      @cancel="deleteOpen = false"
+      @confirm="confirmRemove"
+    />
   </view>
 </template>
 
@@ -126,6 +137,7 @@ import { onLoad } from "@dcloudio/uni-app";
 import PageBackButton from "@/components/PageBackButton.vue";
 import TreeSelect from "@/components/TreeSelect.vue";
 import MediaImage from "@/components/MediaImage.vue";
+import DlConfirmModal from "@/components/DlConfirmModal.vue";
 import {
   api,
   type CategoryNode,
@@ -254,17 +266,24 @@ async function submit() {
     saving.value = false;
   }
 }
+const deleteOpen = ref(false),
+  deleting = ref(false);
+
 function remove() {
-  uni.showModal({
-    title: "删除心愿",
-    content: "确认删除这条心愿？",
-    confirmColor: "#d94b4b",
-    success: async (res) => {
-      if (!res.confirm) return;
-      await api.deleteWishlist(id.value);
-      uni.reLaunch({ url: "/pages/wishlist/index" });
-    },
-  });
+  deleteOpen.value = true;
+}
+
+async function confirmRemove() {
+  deleting.value = true;
+  try {
+    await api.deleteWishlist(id.value);
+    deleteOpen.value = false;
+    uni.reLaunch({ url: "/pages/wishlist/index" });
+  } catch (e) {
+    uni.showToast({ title: (e as Error).message || "删除失败", icon: "none" });
+  } finally {
+    deleting.value = false;
+  }
 }
 
 onLoad(async (query) => {

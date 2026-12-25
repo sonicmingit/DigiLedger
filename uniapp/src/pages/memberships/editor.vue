@@ -1329,6 +1329,23 @@ onLoad(async (q) => {
 .icon-pick { padding: 3px; border-radius: 10px; border: 2px solid transparent; }
 .icon-pick.selected { border-color: #b7ff3c; }
 .upload-chip { height: 34px; padding: 0 12px; border-radius: 10px; background: #eef0eb; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: #171915; }
-.bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #ecefe8; }
-.pri-btn { height: 48px; border-radius: 999px; background: #b7ff3c; color: #0f100e; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #ecefe8; z-index: var(--z-sticky, 200); }
+.pri-btn { height: 48px; max-width: var(--app-control-max, 680px); margin: 0 auto; border-radius: 999px; background: #b7ff3c; color: #0f100e; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+
+/* 小米 18 Fold 展开内屏：表单卡片居中阅读宽度，避免单列输入框过度拉伸 */
+@media (min-width: 580px) {
+  .m-editor-page {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .top-bar,
+  .form-card {
+    max-width: var(--app-control-max, 720px);
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .form-card {
+    padding: 20px 24px;
+  }
+}
 </style>

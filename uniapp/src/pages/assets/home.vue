@@ -125,13 +125,15 @@
       <view v-else-if="!visibleAssets.length" class="empty">
         {{ statusFilter === "all" ? "尚无物品，点击底部中央加号开始记录" : "该状态下暂无物品" }}
       </view>
-      <AssetCard
-        v-for="(asset, index) in visibleAssets"
-        :key="asset.id"
-        :asset="asset"
-        :index="index"
-        @select="detail"
-      />
+      <view v-else class="asset-list-grid">
+        <AssetCard
+          v-for="(asset, index) in visibleAssets"
+          :key="asset.id"
+          :asset="asset"
+          :index="index"
+          @select="detail"
+        />
+      </view>
     </view>
 
     <BottomNav active="assets" />
@@ -491,5 +493,27 @@ onPullDownRefresh(load);
   font-family: var(--font-num);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
+}
+
+/* 小米 18 Fold 展开内屏画廊与清单双栏适配 */
+.asset-list-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 580px) {
+  .asset-list-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 24px;
+  }
+  .gallery-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px 24px;
+  }
+}
+@media (min-width: 840px) {
+  .gallery-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px 24px;
+  }
 }
 </style>

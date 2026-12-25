@@ -147,12 +147,24 @@
     <view class="bottom-bar">
       <button class="primary white full-btn danger-btn" @click="signOut">退出登录</button>
     </view>
+
+    <DlConfirmModal
+      :visible="logoutOpen"
+      title="退出登录"
+      message="退出后需重新输入密码登录。"
+      tone="danger"
+      confirm-text="确认退出"
+      :loading="loggingOut"
+      @cancel="logoutOpen = false"
+      @confirm="confirmSignOut"
+    />
   </view>
 </template>
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import PageBackButton from "@/components/PageBackButton.vue";
+import DlConfirmModal from "@/components/DlConfirmModal.vue";
 import {
   getServerProfile,
   saveServerProfile,
@@ -200,20 +212,23 @@ function toggleDefaultView() {
   });
 }
 
-async function signOut() {
-  uni.showModal({
-    title: "退出登录",
-    content: "退出后需重新输入密码登录。",
-    confirmColor: "#d94b4b",
-    success: async (res) => {
-      if (!res.confirm) return;
-      try {
-        await mobileLogout();
-      } catch (error) {
-        uni.showToast({ title: (error as Error).message, icon: "none" });
-      }
-    },
-  });
+const logoutOpen = ref(false),
+  loggingOut = ref(false);
+
+function signOut() {
+  logoutOpen.value = true;
+}
+
+async function confirmSignOut() {
+  loggingOut.value = true;
+  try {
+    await mobileLogout();
+    logoutOpen.value = false;
+  } catch (error) {
+    uni.showToast({ title: (error as Error).message, icon: "none" });
+  } finally {
+    loggingOut.value = false;
+  }
 }
 
 async function test(node: NodeName) {

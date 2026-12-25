@@ -290,6 +290,17 @@
         @saved="load"
       />
     </template>
+
+    <DlConfirmModal
+      :visible="deleteOpen"
+      title="删除物品"
+      message="删除后无法恢复，确认继续？"
+      tone="danger"
+      confirm-text="确认删除"
+      :loading="deleting"
+      @cancel="deleteOpen = false"
+      @confirm="confirmRemove"
+    />
   </view>
 </template>
 <script setup lang="ts">
@@ -299,6 +310,7 @@ import PageBackButton from "@/components/PageBackButton.vue";
 import HoldingDial from "@/components/HoldingDial.vue";
 import AssetRecordSheets from "@/components/AssetRecordSheets.vue";
 import MediaImage from "@/components/MediaImage.vue";
+import DlConfirmModal from "@/components/DlConfirmModal.vue";
 import {
   api,
   type Asset,
@@ -478,18 +490,24 @@ const back = () => uni.navigateBack(),
   openPurchase = () => recordSheets.value?.openPurchase(),
   openSale = () => recordSheets.value?.openSale();
 
+const deleteOpen = ref(false),
+  deleting = ref(false);
+
 function remove() {
-  uni.showModal({
-    title: "删除物品",
-    content: "删除后无法恢复，确认继续？",
-    confirmColor: "#d94b4b",
-    success: async (r) => {
-      if (r.confirm) {
-        await api.deleteAsset(id.value);
-        back();
-      }
-    },
-  });
+  deleteOpen.value = true;
+}
+
+async function confirmRemove() {
+  deleting.value = true;
+  try {
+    await api.deleteAsset(id.value);
+    deleteOpen.value = false;
+    back();
+  } catch (e) {
+    uni.showToast({ title: (e as Error).message || "删除失败", icon: "none" });
+  } finally {
+    deleting.value = false;
+  }
 }
 
 async function load() {

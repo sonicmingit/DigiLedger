@@ -55,6 +55,20 @@ const SEED_LIST: Array<{ slug: string; file: string; label: string }> = [
   { slug: "pptv", file: "pptv.png", label: "PPTV" },
   { slug: "fandeng", file: "fandeng.png", label: "樊登" },
   { slug: "tencent-docs", file: "tencent-docs.png", label: "腾讯文档" },
+  { slug: "bilibili", file: "bilibili.svg", label: "B站大会员" },
+  { slug: "xterminal", file: "xterminal.svg", label: "Xterminal" },
+  { slug: "mi-fitness", file: "mi-fitness.svg", label: "小米运动" },
+  { slug: "core-watch-face", file: "core-watch-face.svg", label: "Core表盘" },
+  { slug: "hitman-sniper", file: "hitman-sniper.svg", label: "Hitman" },
+  { slug: "flow-desktop", file: "flow-desktop.svg", label: "Flow桌面" },
+  { slug: "fluid-pro", file: "fluid-pro.svg", label: "Fluid Pro" },
+  { slug: "lifetime-pro", file: "lifetime-pro.svg", label: "Lifetime" },
+  { slug: "dler", file: "dler.png", label: "Dler" },
+  { slug: "shenyi-assistant", file: "shenyi-assistant.svg", label: "神医助手" },
+  { slug: "storage-organizer", file: "storage-organizer.svg", label: "存储整理" },
+  { slug: "gilisoft-ramdisk", file: "gilisoft-ramdisk.svg", label: "RAMDisk" },
+  { slug: "opstools", file: "opstools.svg", label: "OPSTools" },
+  { slug: "unknown-game", file: "unknown-game.svg", label: "Play游戏" },
 ];
 
 export const MEMBERSHIP_ICON_PRESETS: MembershipIconPreset[] = SEED_LIST.map((item) => ({

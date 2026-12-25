@@ -19,22 +19,23 @@
       </template>
     </view>
 
-    <!-- 简洁轻量提醒条 -->
+    <!-- 到期提醒条：展示前 2 条摘要，点击直接按待办提醒筛选当前列表 -->
     <view
       v-if="intent !== 'record' && expiring && expiring.noticeCount > 0"
       class="calm-notice touch"
-      @click="topExpiring && goDetail(topExpiring.id)"
+      :class="{ active: noticeOnly }"
+      @click="toggleNoticeOnly"
     >
       <view class="notice-left">
         <view class="notice-dot" :class="{ overdue: expiring.overdueCount > 0 }" />
         <text class="notice-txt">
           {{ expiring.noticeCount }} 项待关注
-          <template v-if="topExpiring">
-            · {{ topExpiring.name }} {{ topExpiring.daysRemaining < 0 ? `已逾期 ${Math.abs(topExpiring.daysRemaining)} 天` : `${topExpiring.daysRemaining} 天后到期` }}
-          </template>
+          <template v-if="noticePreviewText"> · {{ noticePreviewText }}</template>
         </text>
       </view>
-      <text class="notice-go">查看 ›</text>
+      <view class="notice-go" :class="{ active: noticeOnly }">
+        <text>{{ noticeOnly ? `已筛待办 (${expiring.noticeCount}) ×` : `筛选全部 (${expiring.noticeCount})` }}</text>
+      </view>
     </view>
 
     <view class="filter-dropdown-row">
@@ -45,14 +46,23 @@
         </view>
       </picker>
       <picker :range="expireLabels" :value="expireIdx" @change="onExpireChange">
-        <view class="filter-select" :class="{ active: expireIdx > 0 }">
-          <text class="sel-txt">{{ expireIdx === 0 ? "到期筛选" : expireLabels[expireIdx] }}</text>
+        <view class="filter-select" :class="{ active: expireIdx > 0 || noticeOnly }">
+          <text class="sel-txt">
+            {{ noticeOnly ? "待关注提醒" : (expireIdx === 0 ? "到期筛选" : expireLabels[expireIdx]) }}
+          </text>
           <text class="sel-caret">▾</text>
         </view>
       </picker>
       <picker :range="categoryLabels" :value="catIdx" @change="onCatChange">
         <view class="filter-select" :class="{ active: catIdx > 0 }">
-          <text class="sel-txt">{{ catIdx === 0 ? "全部分类" : categoryLabels[catIdx] }}</text>
+          <view class="sel-cat-inline">
+            <view
+              v-if="selectedCategoryColor"
+              class="sel-cat-dot"
+              :style="{ background: selectedCategoryColor }"
+            />
+            <text class="sel-txt">{{ catIdx === 0 ? "全部分类" : categoryLabels[catIdx] }}</text>
+          </view>
           <text class="sel-caret">▾</text>
         </view>
       </picker>
@@ -60,24 +70,28 @@
 
     <view v-if="loading" class="state-txt">加载中…</view>
     <view v-else-if="error" class="state-txt err touch" @click="load">{{ error }}，点击重试</view>
-    <view v-else-if="!items.length" class="state-txt">暂无数字会员，点右下角 + 添加</view>
+    <view v-else-if="!items.length" class="state-txt">
+      {{ noticeOnly ? "当前没有待关注提醒的会员" : "暂无数字会员，点右下角 + 添加" }}
+    </view>
 
-    <view v-else class="card-list">
-      <view
-        v-for="item in items"
-        :key="item.id"
-        class="m-card touch"
-        @click="onTapItem(item)"
-      >
-        <MembershipIconBadge :icon="item.icon" :icon-url="item.iconUrl" :name="item.name" size="md" />
-        <view class="m-mid">
-          <text class="m-name">{{ item.name }}</text>
-          <text class="m-sub">{{ subLine(item) }}</text>
-        </view>
-        <view class="m-right">
-          <text class="m-amt">{{ spendText(item) }}</text>
-          <view class="m-badge" :class="badgeTone(item)">
-            <text>{{ badgeText(item) }}</text>
+    <template v-else>
+      <view class="card-list">
+        <view
+          v-for="item in items"
+          :key="item.id"
+          class="m-card touch"
+          @click="onTapItem(item)"
+        >
+          <MembershipIconBadge :icon="item.icon" :icon-url="item.iconUrl" :name="item.name" size="md" />
+          <view class="m-mid">
+            <text class="m-name">{{ item.name }}</text>
+            <text class="m-sub">{{ subLine(item) }}</text>
+          </view>
+          <view class="m-right">
+            <text class="m-amt">{{ spendText(item) }}</text>
+            <view class="m-badge" :class="badgeTone(item)">
+              <text>{{ badgeText(item) }}</text>
+            </view>
           </view>
         </view>
       </view>
@@ -87,7 +101,7 @@
       <view v-else-if="items.length > 0" class="load-done">
         <text>已加载全部 {{ total }} 项</text>
       </view>
-    </view>
+    </template>
 
     <view class="fab touch" :class="{ 'above-dock': intent !== 'record' }" role="button" aria-label="新增数字会员" @click="goNew">
       <text>+</text>
@@ -117,6 +131,8 @@ const intent = ref<string>("");
 const typeIdx = ref(0);
 const expireIdx = ref(0);
 const catIdx = ref(0);
+const pendingCategoryId = ref<number | null>(null);
+const noticeOnly = ref(false);
 const categories = ref<MembershipCategory[]>([]);
 const loading = ref(false);
 const loadingMore = ref(false);
@@ -127,7 +143,20 @@ const pageSize = 20;
 const total = ref(0);
 const hasMore = computed(() => items.value.length < total.value);
 const expiring = ref<MembershipExpiringResponse>();
-const topExpiring = computed(() => expiring.value?.items?.[0] || null);
+
+const noticePreviewText = computed(() => {
+  const list = expiring.value?.items?.slice(0, 2) || [];
+  if (!list.length) return "";
+  return list
+    .map((it) => {
+      const day =
+        it.daysRemaining < 0
+          ? `已逾期 ${Math.abs(it.daysRemaining)} 天`
+          : `${it.daysRemaining} 天后到期`;
+      return `${it.name} ${day}`;
+    })
+    .join(" / ");
+});
 
 const typeOptions = [
   { key: "", label: "全部类型" },
@@ -147,18 +176,37 @@ const expireOptions = [
 const expireLabels = expireOptions.map((o) => o.label);
 
 const categoryLabels = computed(() => ["全部分类", ...categories.value.map((c) => c.name)]);
+const selectedCategoryColor = computed(() => {
+  if (catIdx.value <= 0) return "";
+  return categories.value[catIdx.value - 1]?.color || "";
+});
+
+function syncPendingCategory() {
+  if (pendingCategoryId.value == null || !categories.value.length) return;
+  const idx = categories.value.findIndex((c) => c.id === pendingCategoryId.value);
+  if (idx >= 0) {
+    catIdx.value = idx + 1;
+  }
+  pendingCategoryId.value = null;
+}
 
 function buildFilterParams() {
   const params: Record<string, unknown> = {};
   const bt = typeOptions[typeIdx.value]?.key;
   if (bt) params.billingType = bt;
-  const ex = expireOptions[expireIdx.value]?.key;
-  if (ex === "WITHIN_30" || ex === "WITHIN_90" || ex === "OVERDUE") {
-    params.expireBucket = ex;
-  } else if (ex === "STOPPED_LOST") {
-    params.statusIn = "STOPPED,LOST";
+  if (noticeOnly.value) {
+    params.noticeOnly = true;
+  } else {
+    const ex = expireOptions[expireIdx.value]?.key;
+    if (ex === "WITHIN_30" || ex === "WITHIN_90" || ex === "OVERDUE") {
+      params.expireBucket = ex;
+    } else if (ex === "STOPPED_LOST") {
+      params.statusIn = "STOPPED,LOST";
+    }
   }
-  if (catIdx.value > 0) {
+  if (pendingCategoryId.value != null) {
+    params.categoryId = pendingCategoryId.value;
+  } else if (catIdx.value > 0) {
     const cat = categories.value[catIdx.value - 1];
     if (cat) params.categoryId = cat.id;
   }
@@ -179,6 +227,7 @@ async function load() {
     total.value = page.total || 0;
     expiring.value = exp;
     categories.value = cats;
+    syncPendingCategory();
   } catch (e) {
     error.value = (e as Error).message || "加载失败";
   } finally {
@@ -207,16 +256,26 @@ async function loadMore() {
   }
 }
 
+function toggleNoticeOnly() {
+  noticeOnly.value = !noticeOnly.value;
+  if (noticeOnly.value) {
+    expireIdx.value = 0;
+  }
+  load();
+}
+
 function onTypeChange(e: any) {
   typeIdx.value = Number(e?.detail?.value || 0);
   load();
 }
 function onExpireChange(e: any) {
   expireIdx.value = Number(e?.detail?.value || 0);
+  noticeOnly.value = false;
   load();
 }
 function onCatChange(e: any) {
   catIdx.value = Number(e?.detail?.value || 0);
+  pendingCategoryId.value = null;
   load();
 }
 
@@ -270,6 +329,13 @@ const openSettings = () => uni.navigateTo({ url: "/pages/settings/index" });
 
 onLoad((q) => {
   if (q?.intent) intent.value = String(q.intent);
+  if (q?.noticeOnly === "1" || q?.noticeOnly === "true") {
+    noticeOnly.value = true;
+  }
+  if (q?.categoryId) {
+    const cid = Number(q.categoryId);
+    if (Number.isFinite(cid) && cid > 0) pendingCategoryId.value = cid;
+  }
 });
 onShow(() => { load(); });
 onPullDownRefresh(() => { load(); });
@@ -277,7 +343,11 @@ onReachBottom(() => { loadMore(); });
 </script>
 
 <style scoped>
-.m-list-page { padding: calc(max(var(--status-bar-height, 0px), 12px) + 14px) 16px calc(96px + env(safe-area-inset-bottom)); background: #f5f6f3; min-height: 100vh; }
+.m-list-page {
+  padding: calc(max(var(--status-bar-height, 0px), 12px) + 14px) 16px calc(96px + env(safe-area-inset-bottom));
+  background: #f5f6f3;
+  min-height: 100vh;
+}
 .m-list-page.has-dock { padding-bottom: calc(168px + env(safe-area-inset-bottom)); }
 .top-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .top-title { font-size: 18px; font-weight: 700; color: #171915; }
@@ -285,21 +355,50 @@ onReachBottom(() => { loadMore(); });
 .top-spacer { width: 44px; }
 .top-actions { display: flex; align-items: center; gap: 10px; }
 .top-right-btn { height: 38px; padding: 0 14px; display: flex; align-items: center; border-radius: 999px; background: #e8ebe4; font-size: 13px; font-weight: 600; color: #171915; }
-.calm-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 14px; background: #fff; border: 1px solid #e5e8e0; }
+.calm-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid #e5e8e0;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.calm-notice.active {
+  background: #fffbeb;
+  border-color: #f5a623;
+}
 .notice-left { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .notice-dot { width: 8px; height: 8px; border-radius: 999px; background: #f5a623; flex: 0 0 8px; }
 .notice-dot.overdue { background: #d94b4b; }
 .notice-txt { font-size: 12px; color: #4e534b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notice-go { font-size: 11px; font-weight: 600; color: #171915; background: #eef0eb; padding: 4px 10px; border-radius: 999px; flex: 0 0 auto; }
+.notice-go {
+  font-size: 11px;
+  font-weight: 700;
+  color: #171915;
+  background: #eef0eb;
+  padding: 5px 11px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+.notice-go.active {
+  background: #0f100e;
+  color: #b7ff3c;
+}
 .filter-dropdown-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
 .filter-select { height: 36px; padding: 0 11px; border-radius: 12px; background: #fff; border: 1px solid #e2e6dd; display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; font-weight: 600; color: #4e534b; }
 .filter-select.active { background: #0f100e; border-color: #0f100e; color: #b7ff3c; }
+.sel-cat-inline { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.sel-cat-dot { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 8px; }
 .sel-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sel-caret { font-size: 10px; opacity: 0.7; flex: 0 0 auto; }
 .state-txt { padding: 48px 0; text-align: center; font-size: 13px; color: #7a8075; }
 .state-txt.err { color: #d94b4b; }
-.card-list { display: flex; flex-direction: column; gap: 10px; }
-.m-card { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 18px; background: #fff; border: 1px solid #ecefe8; }
+.card-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.m-card { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 18px; background: #fff; border: 1px solid #ecefe8; min-width: 0; }
 .m-mid { flex: 1; min-width: 0; }
 .m-name { display: block; font-size: 14.5px; font-weight: 700; color: #171915; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-sub { display: block; margin-top: 3px; font-size: 11.5px; color: #7a8075; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -315,4 +414,25 @@ onReachBottom(() => { loadMore(); });
 .fab.above-dock { bottom: calc(92px + env(safe-area-inset-bottom)); }
 .load-more, .load-done { padding: 14px 0 8px; text-align: center; font-size: 12px; color: #7a8075; }
 .load-more { color: #171915; font-weight: 600; }
+
+/* Xiaomi 18 Fold 展开内屏适配（双栏网格 + 24px 中轴折痕避让） */
+@media (min-width: 580px) {
+  .m-list-page {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  .card-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+  }
+  .fab.above-dock {
+    right: 28px;
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+@media (min-width: 860px) {
+  .card-list {
+    gap: 14px 28px;
+  }
+}
 </style>

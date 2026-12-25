@@ -191,11 +191,23 @@
       </view>
     </view>
   </view>
+
+  <DlConfirmModal
+    :visible="needCategoryOpen"
+    title="需要补充分类"
+    message="标记已购买前，请先编辑心愿并选择分类。"
+    tone="warning"
+    confirm-text="我知道了"
+    :show-cancel="false"
+    @cancel="needCategoryOpen = false"
+    @confirm="needCategoryOpen = false"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
 import MediaImage from "@/components/MediaImage.vue";
+import DlConfirmModal from "@/components/DlConfirmModal.vue";
 import {
   api,
   type AssetPayload,
@@ -294,13 +306,11 @@ function openPriceSheet() {
   priceValue.value = fixedMoney(props.wishlist.currentPrice);
   priceOpen.value = true;
 }
+const needCategoryOpen = ref(false);
 async function openPurchaseSheet() {
   if (!props.wishlist.categoryId) {
-    return uni.showModal({
-      title: "需要补充分类",
-      content: "标记已购买前，请先编辑心愿并选择分类。",
-      showCancel: false,
-    });
+    needCategoryOpen.value = true;
+    return;
   }
   Object.assign(purchase, {
     purchaseDate: today(),

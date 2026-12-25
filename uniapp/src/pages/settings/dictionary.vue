@@ -84,6 +84,17 @@
         </view>
       </view>
     </view>
+
+    <DlConfirmModal
+      :visible="deleteOpen"
+      :title="`删除${config.shortTitle}`"
+      message="已有物品正在使用时可能无法删除，确认继续？"
+      tone="danger"
+      confirm-text="确认删除"
+      :loading="saving"
+      @cancel="deleteOpen = false"
+      @confirm="confirmRemove"
+    />
   </view>
 </template>
 
@@ -92,6 +103,7 @@ import { computed, reactive, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import TreeSelect from "@/components/TreeSelect.vue";
 import PageBackButton from "@/components/PageBackButton.vue";
+import DlConfirmModal from "@/components/DlConfirmModal.vue";
 import {
   api,
   type CategoryNode,
@@ -251,27 +263,24 @@ async function saveItem() {
     saving.value = false;
   }
 }
+const deleteOpen = ref(false);
 function remove() {
-  uni.showModal({
-    title: `删除${config.value.shortTitle}`,
-    content: "已有物品正在使用时可能无法删除。",
-    confirmColor: "#c33",
-    success: async (result) => {
-      if (!result.confirm) return;
-      saving.value = true;
-      try {
-        if (type.value === "categories") await api.deleteCategory(editingId.value);
-        else if (type.value === "brands") await api.deleteBrand(editingId.value);
-        else await api.deleteTag(editingId.value);
-        closeEditor();
-        await load();
-      } catch (e) {
-        uni.showToast({ title: (e as Error).message, icon: "none" });
-      } finally {
-        saving.value = false;
-      }
-    },
-  });
+  deleteOpen.value = true;
+}
+async function confirmRemove() {
+  saving.value = true;
+  try {
+    if (type.value === "categories") await api.deleteCategory(editingId.value);
+    else if (type.value === "brands") await api.deleteBrand(editingId.value);
+    else await api.deleteTag(editingId.value);
+    deleteOpen.value = false;
+    closeEditor();
+    await load();
+  } catch (e) {
+    uni.showToast({ title: (e as Error).message, icon: "none" });
+  } finally {
+    saving.value = false;
+  }
 }
 async function load() {
   loading.value = true;

@@ -272,3 +272,36 @@ button::after {
     transform: none;
   }
 }
+
+/* 小米 18 Fold 外屏（5.38" 1712×1168，√2:1 宽短屏，约 424×622dp）紧凑纵向留白 */
+@media (max-height: 700px) and (max-width: 579px) {
+  .page {
+    padding-top: calc(max(var(--status-bar-height, 0px), 8px) + 8px);
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+
+  .sheet-surface {
+    border-radius: 26px 26px 0 0;
+    padding-top: 18px;
+    padding-bottom: calc(98px + env(safe-area-inset-bottom));
+  }
+
+  .page-title {
+    font-size: 23px;
+  }
+}
+
+/* 小米 18 Fold 展开内屏（7.58" 2364×1672，√2:1，>=580dp）宽屏容器与中轴避让 */
+@media (min-width: 580px) {
+  .page {
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-bottom: calc(122px + env(safe-area-inset-bottom));
+  }
+
+  .sheet-surface {
+    padding-left: 24px;
+    padding-right: 24px;
+    padding-bottom: calc(122px + env(safe-area-inset-bottom));
+  }
+}

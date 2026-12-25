@@ -57,13 +57,13 @@ const actions = [
   {
     title: "新建数字会员",
     sub: "买断 / 周期 / 单购",
-    icon: "/static/icons/nav-stats.svg",
+    icon: "/static/icons/nav-memberships.svg",
     path: "/pages/memberships/editor",
   },
   {
     title: "会员续费 / 充值",
     sub: "选择已有会员快速记续费或额度",
-    icon: "/static/icons/nav-stats.svg",
+    icon: "/static/icons/nav-memberships.svg",
     path: "/pages/memberships/index?intent=record",
   },
   {

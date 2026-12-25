@@ -147,4 +147,35 @@ function handleTap(item: (typeof items)[number]) {
   width: 24px;
   height: 24px;
 }
+
+/* 小米 18 Fold 外屏（宽短 √2:1）微收紧底栏高度 */
+@media (max-height: 700px) and (max-width: 579px) {
+  .nav-inner {
+    height: 62px;
+  }
+  .nav-slot {
+    height: 58px;
+  }
+  .center-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+  }
+}
+
+/* 小米 18 Fold 展开内屏（>=580dp）：居中悬浮深色胶囊 Dock，不强行拉满宽屏 */
+@media (min-width: 580px) {
+  .nav-dock {
+    width: calc(100% - 48px);
+    max-width: var(--app-dock-max, 460px);
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    padding-bottom: 0;
+    border-radius: 26px;
+    box-shadow: 0 12px 32px rgba(15, 16, 14, 0.24);
+  }
+  .nav-inner {
+    height: 68px;
+    padding: 0 16px;
+  }
+}
 </style>

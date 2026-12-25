@@ -168,6 +168,32 @@ export type MembershipExpiringResponse = {
   }>;
 };
 
+export type MembershipAnnualTopItem = {
+  id: number;
+  name: string;
+  icon?: string | null;
+  iconUrl?: string | null;
+  billingType: MembershipBillingType;
+  recordCount: number;
+  spendCny: number;
+};
+
+export type MembershipAnnualAnalysis = {
+  year: number;
+  availableYears: number[];
+  totalSpendCny: number;
+  prevYearSpendCny: number;
+  yoyChangeRate?: number | null;
+  recordCount: number;
+  membershipCount: number;
+  newMembershipCount: number;
+  renewalSpendCny: number;
+  initialSpendCny: number;
+  renewalSharePercent: number;
+  avgMonthlySpendCny: number;
+  topMemberships: MembershipAnnualTopItem[];
+};
+
 export type MembershipSummary = {
   asOfDate: string;
   totalSpendCny: number;
@@ -195,6 +221,7 @@ export type MembershipSummary = {
     totalSpendCny: number;
   }>;
   trend: Array<{ bucket: string; amountCny: number; recordCount: number }>;
+  annualAnalysis?: MembershipAnnualAnalysis | null;
 };
 
 const qs = (params: Record<string, unknown>) => {
@@ -256,8 +283,22 @@ export const membershipApi = {
     }),
   deleteRecord: (id: number, recordId: number) =>
     apiRequest<void>(`/memberships/${id}/records/${recordId}`, { method: "DELETE" }),
-  summary: (granularity: "year" | "month" = "year") =>
-    apiRequest<MembershipSummary>(`/memberships/summary${qs({ granularity })}`),
+  summary: (
+    params:
+      | "year"
+      | "month"
+      | {
+          dateFrom?: string;
+          dateTo?: string;
+          granularity?: "year" | "month";
+          analysisYear?: number;
+          categoryId?: number | null;
+          billingType?: string;
+        } = "year",
+  ) => {
+    const queryObj = typeof params === "string" ? { granularity: params } : params;
+    return apiRequest<MembershipSummary>(`/memberships/summary${qs(queryObj)}`);
+  },
   exchangeRate: (currency: string) =>
     apiRequest<{ currency: string; rate: number; source: string; updatedAt: string }>(
       `/memberships/exchange-rate${qs({ currency })}`,
