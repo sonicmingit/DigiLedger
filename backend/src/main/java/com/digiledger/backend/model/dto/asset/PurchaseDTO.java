@@ -11,6 +11,8 @@ public record PurchaseDTO(
         Long id,
         String type,
         String name,
+        Long brandId,
+        String brandName,
         Long platformId,
         String platformName,
         String seller,

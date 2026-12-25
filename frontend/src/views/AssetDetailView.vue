@@ -293,7 +293,15 @@
                 <tbody>
                   <tr v-for="record in displayPurchaseRecords" :key="record.id || `${record.type}-${record.purchaseDate}`">
                     <td><span class="record-tag" :class="{ primary: record.type === 'PRIMARY', accessory: record.type === 'ACCESSORY' }">{{ typeLabel(record.type) }}</span></td>
-                    <td><strong>{{ record.type === 'PRIMARY' ? asset.name : record.name || '未命名记录' }}</strong></td>
+                    <td>
+                      <div class="purchase-name-cell">
+                        <strong>{{ record.type === 'PRIMARY' ? asset.name : record.name || '未命名记录' }}</strong>
+                        <span v-if="record.type !== 'PRIMARY' && record.brandName" class="purchase-brand-pill">
+                          <DictIconBadge :icon="findBrand(record.brandId)?.icon" :name="record.brandName" :initial="findBrand(record.brandId)?.initial" kind="brand" size="xs" />
+                          <span>{{ record.brandName }}</span>
+                        </span>
+                      </div>
+                    </td>
                     <td>{{ record.platformName || record.seller || '—' }}</td>
                     <td class="num"><b>{{ money(record.price) }}</b></td>
                     <td class="num">{{ money(record.shippingCost) }}</td>
@@ -448,6 +456,9 @@
           <div class="dialog-grid">
             <el-form-item label="名称">
               <el-input v-model="purchase.name" :placeholder="purchase.type === 'PRIMARY' ? asset?.name : '配件或服务名称'" :disabled="purchase.type === 'PRIMARY'" />
+            </el-form-item>
+            <el-form-item v-if="purchase.type !== 'PRIMARY'" label="品牌（选填）">
+              <QuickBrandSelect v-model="purchase.brandId" :brands="brands" @created="addBrand" />
             </el-form-item>
             <el-form-item label="购买日期">
               <el-date-picker v-model="purchase.purchaseDate" value-format="YYYY-MM-DD" placeholder="请选择购买日期" :shortcuts="dateShortcuts" />
@@ -729,8 +740,8 @@ import {
   type SellPayload
 } from '@/api/assets'
 import { uploadFile } from '@/api/files'
-import { fetchCategories, fetchPlatforms } from '@/api/settings'
-import type { AssetDetail, AssetStatus, CategoryNode, PlatformItem, PurchaseRecord, SaleRecord, TagItem } from '@/types'
+import { fetchBrands, fetchCategories, fetchPlatforms } from '@/api/settings'
+import type { AssetDetail, AssetStatus, BrandItem, CategoryNode, PlatformItem, PurchaseRecord, SaleRecord, TagItem } from '@/types'
 import { useWorkspaceStore } from '@/stores/workspace'
 import AsyncState from '@/components/AsyncState.vue'
 import AttachmentDropzone from '@/components/AttachmentDropzone.vue'
@@ -739,6 +750,7 @@ import AssetPredecessorManageDialog from '@/components/AssetPredecessorManageDia
 import AssetPriceHistoryPanel from '@/components/AssetPriceHistoryPanel.vue'
 import AssetPreviewDialog from '@/components/AssetPreviewDialog.vue'
 import DictIconBadge from '@/components/DictIconBadge.vue'
+import QuickBrandSelect from '@/components/QuickBrandSelect.vue'
 import { primaryPurchaseRecord } from '@/utils/predecessor'
 import AssetImageThumbnails from '@/components/AssetImageThumbnails.vue'
 import { parseSpecItems } from '@/utils/specifications'
@@ -752,7 +764,12 @@ const workspace = useWorkspaceStore()
 const asset = ref<AssetDetail>()
 const categories = ref<CategoryNode[]>([])
 const platforms = ref<PlatformItem[]>([])
+const brands = ref<BrandItem[]>([])
 const findPlatform = (id?: number) => platforms.value.find((item) => item.id === id)
+const findBrand = (id?: number) => brands.value.find((item) => item.id === id)
+function addBrand(brand: BrandItem) {
+  brands.value = [...brands.value, brand].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+}
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
@@ -787,7 +804,7 @@ const statusOptions: Array<{ value: AssetStatus; tone: string; desc: string }> =
 const nextStatus = ref<AssetStatus>('使用中')
 const today = () => new Date().toISOString().slice(0, 10)
 const dateShortcuts = [{ text: '今天', value: () => new Date() }]
-const blankPurchase = (): EditablePurchase => ({ type: 'ACCESSORY', name: '', price: 0, shippingCost: 0, quantity: 1, purchaseDate: today(), attachments: [] })
+const blankPurchase = (): EditablePurchase => ({ type: 'ACCESSORY', name: '', brandId: undefined, price: 0, shippingCost: 0, quantity: 1, purchaseDate: today(), attachments: [] })
 const blankSale = (): EditableSale => ({ saleScope: 'ASSET', salePrice: 0, saleDate: today(), buyer: '', fee: 0, shippingCost: 0, otherCost: 0, attachments: [], notes: '' })
 const purchase = reactive<EditablePurchase>(blankPurchase())
 const sale = reactive<EditableSale>(blankSale())
@@ -950,15 +967,17 @@ async function load() {
   coverPreviewOpen.value = false
   predecessorPreviewOpen.value = false
   try {
-    const [detail, dictionary, platformList] = await Promise.all([
+    const [detail, dictionary, platformList, brandList] = await Promise.all([
       fetchAsset(id),
       fetchCategories().catch(() => [] as CategoryNode[]),
-      fetchPlatforms().catch(() => [] as PlatformItem[])
+      fetchPlatforms().catch(() => [] as PlatformItem[]),
+      fetchBrands().catch(() => [] as BrandItem[])
     ])
     if (current !== loadId) return
     asset.value = detail
     categories.value = dictionary
     platforms.value = platformList
+    brands.value = brandList
     nextStatus.value = asset.value.status
     priceHistoryRefreshKey.value++
   } catch (e) {
@@ -1002,6 +1021,7 @@ function openEditPurchase(record: PurchaseRecord) {
 function purchasePayload() {
   return {
     ...purchase,
+    brandId: purchase.type === 'PRIMARY' ? undefined : purchase.brandId || undefined,
     warrantyMonths: purchase.type === 'ACCESSORY' ? undefined : purchase.warrantyMonths,
     warrantyExpireDate: purchase.type === 'ACCESSORY' ? undefined : purchase.warrantyExpireDate,
     assetId: asset.value!.id,
@@ -1973,6 +1993,24 @@ onMounted(load)
 .record-tag.sale-accessory {
   background: #fff3e0;
   color: #9c600b;
+}
+.purchase-name-cell {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.purchase-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  border-radius: 999px;
+  background: var(--dl-bg-alt);
+  color: var(--dl-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 .attach-chip {
   display: inline-flex;

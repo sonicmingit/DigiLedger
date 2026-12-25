@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#0077C8"/>
+  <path d="M16 24c7-5 25-5 32 0" fill="none" stroke="#7DD3FC" stroke-width="2.8" stroke-linecap="round"/>
+  <text x="32" y="36" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="13.5" font-weight="800" letter-spacing="-0.2" fill="#FFFFFF">crucial</text>
+</svg>

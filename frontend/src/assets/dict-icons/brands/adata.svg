@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <polygon points="24,14 34,20 26,26" fill="#0072CE"/>
+  <polygon points="34,20 44,16 36,28" fill="#00A651"/>
+  <polygon points="26,26 36,28 30,36" fill="#E60012"/>
+  <text x="32" y="48" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="12.8" font-weight="900" letter-spacing="0.6" fill="#0072CE">ADATA</text>
+</svg>

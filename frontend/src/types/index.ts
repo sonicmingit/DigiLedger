@@ -18,7 +18,7 @@ export interface AssetRelatedLink { url: string; description?: string }
 export interface AssetSpecItem { label?: string; value: string }
 export interface BrandInfo { id: number | null; name: string; alias?: string | null; initial?: string | null; icon?: string | null }
 export interface PurchaseRecord {
-  id?: number; type: PurchaseType; name?: string; platformId?: number; platformName?: string; seller?: string
+  id?: number; type: PurchaseType; name?: string; brandId?: number; brandName?: string; platformId?: number; platformName?: string; seller?: string
   price: number; shippingCost?: number; quantity?: number; purchaseDate: string; warrantyMonths?: number
   warrantyExpireDate?: string; productLink?: string; attachments?: string[]; notes?: string
 }

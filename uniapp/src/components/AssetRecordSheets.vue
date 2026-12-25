@@ -68,6 +68,19 @@
             />
           </view>
 
+          <view v-if="purchase.type !== 'PRIMARY'" class="sheet-field">
+            <text>品牌（选填）</text>
+            <picker
+              :range="brandOptions"
+              range-key="name"
+              @change="pickPurchaseBrand"
+            >
+              <view class="picker-value">{{
+                brandName(purchase.brandId)
+              }}</view>
+            </picker>
+          </view>
+
           <view class="sheet-field">
             <text>购买平台</text>
             <picker
@@ -424,6 +437,7 @@
 import { computed, reactive, ref } from "vue";
 import {
   api,
+  type DictionaryBrand,
   type DictionaryPlatform,
   type PurchaseCreatePayload,
   type PurchaseRecord,
@@ -445,6 +459,7 @@ type SaleMoneyField = "salePrice" | "fee" | "shippingCost" | "otherCost";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const platforms = ref<DictionaryPlatform[]>([]);
+const brands = ref<DictionaryBrand[]>([]);
 const purchaseOpen = ref(false);
 const saleOpen = ref(false);
 const saving = ref(false);
@@ -454,6 +469,7 @@ const editingSaleId = ref<number>();
 const blankPurchase = () => ({
   type: "ACCESSORY" as "PRIMARY" | "ACCESSORY" | "SERVICE",
   name: "",
+  brandId: undefined as number | undefined,
   platformId: undefined as number | undefined,
   seller: "",
   price: "",
@@ -486,6 +502,10 @@ const sale = reactive(blankSale());
 const platformOptions = computed(() => [
     { id: 0, name: "未选择" },
     ...platforms.value,
+  ]),
+  brandOptions = computed(() => [
+    { id: 0, name: "未选择" },
+    ...brands.value,
   ]),
   soldAccessoryIds = computed(
     () =>
@@ -556,9 +576,19 @@ function platformName(platformId?: number) {
     "请选择平台"
   );
 }
+function brandName(brandId?: number) {
+  return (
+    brands.value.find((item) => item.id === brandId)?.name ||
+    "请选择品牌（选填）"
+  );
+}
 async function ensurePlatforms() {
-  if (platforms.value.length) return;
-  platforms.value = await api.platforms().catch(() => []);
+  if (!platforms.value.length) {
+    platforms.value = await api.platforms().catch(() => []);
+  }
+  if (!brands.value.length) {
+    brands.value = await api.brands().catch(() => []);
+  }
 }
 async function openPurchaseSheet() {
   editingPurchaseId.value = undefined;
@@ -638,6 +668,10 @@ function pickPurchasePlatform(event: any) {
   purchase.platformId =
     platformOptions.value[Number(event.detail.value)]?.id || undefined;
 }
+function pickPurchaseBrand(event: any) {
+  purchase.brandId =
+    brandOptions.value[Number(event.detail.value)]?.id || undefined;
+}
 function pickSalePlatform(event: any) {
   sale.platformId =
     platformOptions.value[Number(event.detail.value)]?.id || undefined;
@@ -675,6 +709,7 @@ async function savePurchase() {
     assetId: props.assetId,
     type: purchase.type,
     name: purchase.name.trim() || undefined,
+    brandId: purchase.type === "PRIMARY" ? undefined : purchase.brandId,
     platformId: purchase.platformId,
     seller: purchase.seller.trim() || undefined,
     price: amount(purchase.price),

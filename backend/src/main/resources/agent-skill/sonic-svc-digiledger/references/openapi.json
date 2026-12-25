@@ -2141,6 +2141,13 @@
             "maxLength": 200,
             "nullable": true
           },
+          "brandId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "nullable": true,
+            "description": "品牌 ID（配件/服务可选）"
+          },
           "platformId": {
             "type": "integer",
             "format": "int64",
@@ -2972,6 +2979,15 @@
             "maxLength": 200,
             "nullable": true
           },
+          "brandId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "brandName": {
+            "type": "string",
+            "nullable": true
+          },
           "platformId": {
             "type": "integer",
             "format": "int64",
@@ -3281,6 +3297,7 @@
         "properties": {
           "type": {"type": "string", "enum": ["PRIMARY", "ACCESSORY", "SERVICE"]},
           "name": {"type": "string", "maxLength": 200, "nullable": true},
+          "brandId": {"type": "integer", "format": "int64", "minimum": 1, "nullable": true, "description": "品牌 ID（配件/服务可选）"},
           "platformId": {"type": "integer", "format": "int64", "minimum": 1, "nullable": true},
           "seller": {"type": "string", "maxLength": 200, "nullable": true},
           "price": {"type": "number", "minimum": 0},
@@ -3301,6 +3318,7 @@
         "properties": {
           "type": {"type": "string", "enum": ["PRIMARY", "ACCESSORY", "SERVICE"]},
           "name": {"type": "string", "maxLength": 200, "nullable": true},
+          "brandId": {"type": "integer", "format": "int64", "minimum": 1, "nullable": true, "description": "品牌 ID（配件/服务可选）"},
           "platformId": {"type": "integer", "format": "int64", "minimum": 1, "nullable": true},
           "seller": {"type": "string", "maxLength": 200, "nullable": true},
           "price": {"type": "number", "minimum": 0},

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#FFD600"/>
+  <path d="M22 25a11 11 0 0 1 19-3m2 8a11 11 0 0 1-19 5" fill="none" stroke="#171915" stroke-width="3.4" stroke-linecap="round"/>
+  <polygon points="43,17 44,25 36,23" fill="#171915"/>
+  <polygon points="21,39 20,31 28,33" fill="#171915"/>
+  <text x="32" y="50" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="10.5" font-weight="900" fill="#171915">爱回收</text>
+</svg>

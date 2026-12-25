@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#171915"/>
+  <rect x="12" y="16" width="40" height="32" rx="6" fill="none" stroke="#FFFFFF" stroke-width="2.2" opacity="0.35"/>
+  <text x="32" y="33" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="17" font-weight="900" letter-spacing="0.6" fill="#FFFFFF">ikbc</text>
+</svg>

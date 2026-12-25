@@ -338,6 +338,9 @@
             <el-form-item label="名称">
               <el-input v-model="purchase.name" placeholder="配件或服务名称" />
             </el-form-item>
+            <el-form-item label="品牌（选填）">
+              <QuickBrandSelect v-model="purchase.brandId" :brands="brands" @created="addBrand" />
+            </el-form-item>
             <el-form-item label="平台">
               <el-select v-model="purchase.platformId" clearable filterable placeholder="请选择平台">
                 <template v-if="findPlatform(purchase.platformId)" #prefix>
@@ -847,10 +850,11 @@ function buildAssetPayload(): AssetPayload {
     manualUseMonths: form.manualUseMonths,
     notes: form.notes?.trim() || undefined,
     tagIds: [...(form.tagIds || [])],
-    purchases: form.purchases.map(({ id, type, name, platformId, seller, price, shippingCost, quantity, purchaseDate, warrantyMonths, warrantyExpireDate, productLink, attachments, notes }) => ({
+    purchases: form.purchases.map(({ id, type, name, brandId, platformId, seller, price, shippingCost, quantity, purchaseDate, warrantyMonths, warrantyExpireDate, productLink, attachments, notes }) => ({
       id,
       type,
       name: name?.trim() || undefined,
+      brandId: type === 'PRIMARY' ? undefined : brandId || undefined,
       platformId: platformId || undefined,
       seller: seller?.trim() || undefined,
       price,

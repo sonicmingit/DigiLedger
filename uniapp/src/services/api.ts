@@ -17,6 +17,7 @@ export type Asset = {
   predecessorAsset?: { id: number; name: string; primaryPriceDelta?: number | null; purchaseGapDays?: number | null };
   upgradeContext?: { routeIds: number[]; ambiguous: boolean };
   purchaseDate?: string;
+  primaryPurchaseDate?: string;
   retiredDate?: string;
   warrantyExpireDate?: string;
   notes?: string;
@@ -37,6 +38,8 @@ export type PurchaseRecord = {
   id?: number;
   type: "PRIMARY" | "ACCESSORY" | "SERVICE";
   name?: string;
+  brandId?: number;
+  brandName?: string;
   platformId?: number;
   platformName?: string;
   seller?: string;
@@ -74,6 +77,7 @@ export type PurchaseCreatePayload = {
   assetId: number;
   type: "PRIMARY" | "ACCESSORY" | "SERVICE";
   name?: string;
+  brandId?: number;
   platformId?: number;
   seller?: string;
   price: number;
@@ -228,6 +232,54 @@ export type UpgradeGraph = {
   planSummary?: UpgradePlanSummary;
   warnings?: string[];
 };
+export type SpendingGranularity = "year" | "month" | "week";
+
+export type DashboardAssetInsight = {
+  activeInvestTotal: number;
+  soldInvestTotal: number;
+  soldRecoveryTotal: number;
+  soldCount: number;
+  idleInvestTotal: number;
+  idleAndPendingCount: number;
+  topActiveAssets: Asset[];
+  topIdleAssets: Asset[];
+  topDailyCostAssets: Asset[];
+};
+
+export type DashboardSpending = {
+  totalSpend: number;
+  primarySpend: number;
+  accessorySpend: number;
+  serviceSpend: number;
+  purchaseCount: number;
+  assetCount: number;
+  monthlyTrend: Array<{ month: string; amount: number }>;
+  categoryBreakdown: Array<{
+    categoryId: number | null;
+    categoryName: string;
+    amount: number;
+    purchaseCount: number;
+  }>;
+  records: {
+    total: number;
+    page: number;
+    pageSize: number;
+    items: Array<{
+      id: number;
+      assetId: number;
+      assetName: string;
+      categoryId: number | null;
+      type: "PRIMARY" | "ACCESSORY" | "SERVICE";
+      name?: string;
+      platformName?: string;
+      purchaseDate: string;
+      price: number;
+      shippingCost: number;
+      amount: number;
+    }>;
+  };
+};
+
 export type Dashboard = {
   totalAssetValue: number;
   assetCount: number;
@@ -245,6 +297,7 @@ export type Dashboard = {
   statusDistribution: Array<{ status: string; count: number }>;
   valueTrend: Array<{ month: string; value: number }>;
   recentAssets: Asset[];
+  assetInsight?: DashboardAssetInsight | null;
 };
 export type AssetPayload = {
   name: string;
@@ -255,6 +308,7 @@ export type AssetPayload = {
   specifications?: string;
   status: string;
   purchaseDate?: string;
+  primaryPurchaseDate?: string;
   retiredDate?: string;
   coverImageUrl?: string;
   imageUrls?: string[];
@@ -348,6 +402,13 @@ export const api = {
   convertWishlist: (id: number, p: AssetPayload) =>
     apiRequest<number>(`/wishlist/${id}/convert`, { method: "POST", data: p }),
   dashboard: () => apiRequest<Dashboard>("/dashboard/summary"),
+  dashboardSpending: (p: {
+    dateFrom?: string;
+    dateTo?: string;
+    granularity?: SpendingGranularity;
+    page?: number;
+    pageSize?: number;
+  } = {}) => apiRequest<DashboardSpending>(`/dashboard/spending${query(p)}`),
   categories: () => apiRequest<CategoryNode[]>("/dict/categories/tree"),
   createCategory: (p: Partial<CategoryNode>) =>
     apiRequest<number>("/dict/categories", { method: "POST", data: p }),

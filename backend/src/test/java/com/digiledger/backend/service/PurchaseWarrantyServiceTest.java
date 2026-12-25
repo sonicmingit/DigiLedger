@@ -1,10 +1,12 @@
 package com.digiledger.backend.service;
 
 import com.digiledger.backend.mapper.AssetMapper;
+import com.digiledger.backend.mapper.DictBrandMapper;
 import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.model.dto.asset.PurchaseUpsertRequest;
 import com.digiledger.backend.model.entity.DeviceAsset;
+import com.digiledger.backend.model.entity.DictBrand;
 import com.digiledger.backend.model.entity.Purchase;
 import com.digiledger.backend.service.impl.PurchaseServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,8 +23,9 @@ import static org.mockito.Mockito.*;
 class PurchaseWarrantyServiceTest {
     private final PurchaseMapper purchases = mock(PurchaseMapper.class);
     private final AssetMapper assets = mock(AssetMapper.class);
+    private final DictBrandMapper brands = mock(DictBrandMapper.class);
     private final PurchaseServiceImpl service = new PurchaseServiceImpl(purchases, assets,
-            mock(DictPlatformMapper.class), new ObjectMapper());
+            mock(DictPlatformMapper.class), brands, new ObjectMapper());
 
     @Test void accessoryWarrantyIsClearedOnCreateAndUpdate() {
         DeviceAsset asset = new DeviceAsset(); asset.setId(4L);
@@ -53,6 +56,32 @@ class PurchaseWarrantyServiceTest {
         verify(purchases).insert(inserted.capture());
         assertEquals(12, inserted.getValue().getWarrantyMonths());
         assertEquals(LocalDate.of(2027, 1, 1), inserted.getValue().getWarrantyExpireDate());
+        assertNull(inserted.getValue().getBrandId());
+        assertNull(inserted.getValue().getBrandName());
+    }
+
+    @Test void accessoryAndServicePersistOptionalBrand() {
+        DeviceAsset asset = new DeviceAsset(); asset.setId(4L);
+        when(assets.findByIdForUpdate(4L)).thenReturn(asset);
+        when(purchases.findByAssetId(4L)).thenReturn(List.of());
+        DictBrand brand = new DictBrand(); brand.setId(18L); brand.setName("酷态科");
+        when(brands.findById(18L)).thenReturn(brand);
+
+        var accessory = request("ACCESSORY");
+        accessory.setBrandId(18L);
+        service.createPurchase(accessory);
+
+        var serviceReq = request("SERVICE");
+        serviceReq.setName("延保服务");
+        serviceReq.setBrandId(18L);
+        service.createPurchase(serviceReq);
+
+        ArgumentCaptor<Purchase> inserted = ArgumentCaptor.forClass(Purchase.class);
+        verify(purchases, times(2)).insert(inserted.capture());
+        assertEquals(18L, inserted.getAllValues().get(0).getBrandId());
+        assertEquals("酷态科", inserted.getAllValues().get(0).getBrandName());
+        assertEquals(18L, inserted.getAllValues().get(1).getBrandId());
+        assertEquals("酷态科", inserted.getAllValues().get(1).getBrandName());
     }
 
     private PurchaseUpsertRequest request(String type) {

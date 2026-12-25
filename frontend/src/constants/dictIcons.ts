@@ -23,12 +23,12 @@ interface PresetSeed {
   keywords: string[]
 }
 
-const BRAND_SVG_MODULES = import.meta.glob<string>('@/assets/dict-icons/brands/*.svg', {
+const BRAND_SVG_MODULES = import.meta.glob<string>('@/assets/dict-icons/brands/*.{svg,png}', {
   eager: true,
   import: 'default',
 })
 
-const PLATFORM_SVG_MODULES = import.meta.glob<string>('@/assets/dict-icons/platforms/*.svg', {
+const PLATFORM_SVG_MODULES = import.meta.glob<string>('@/assets/dict-icons/platforms/*.{svg,png}', {
   eager: true,
   import: 'default',
 })
@@ -123,6 +123,35 @@ const BRAND_SEEDS: PresetSeed[] = [
   { slug: 'hoto', label: 'HOTO 小猴', brandColor: '#111111', keywords: ['hoto', '小猴', '小猴工具'] },
   { slug: 'olympus', label: 'Olympus 奥林巴斯', brandColor: '#08107B', keywords: ['olympus', '奥林巴斯', 'om system'] },
   { slug: 'oneplus', label: 'OnePlus 一加', brandColor: '#EB0029', keywords: ['oneplus', '一加'] },
+  { slug: '3w', label: '3W', brandColor: '#F5D000', keywords: ['3w'] },
+  { slug: '3m', label: '3M', brandColor: '#FF0000', keywords: ['3m'] },
+  { slug: 'lazzi', label: 'Lazzi', brandColor: '#476A8B', keywords: ['lazzi'] },
+  { slug: 'tita', label: 'TITA', brandColor: '#FF5A1F', keywords: ['tita'] },
+  { slug: 'bialetti', label: 'Bialetti 比乐蒂', brandColor: '#180D08', keywords: ['bialetti', '比乐蒂'] },
+  { slug: 'tesla', label: 'Tesla 特斯拉', brandColor: '#CC0000', keywords: ['tesla', 'telsa', '特斯拉'] },
+  { slug: 'mazda', label: 'Mazda 马自达', brandColor: '#111111', keywords: ['mazda', '马自达'] },
+  { slug: 'haloblk', label: 'HALOBLK 黑洛', brandColor: '#111111', keywords: ['haloblk', '黑洛'] },
+  { slug: 'kingston', label: 'Kingston 金士顿', brandColor: '#E2001A', keywords: ['kingston', '金士顿', 'fury'] },
+  { slug: 'lexar', label: 'Lexar 雷克沙', brandColor: '#0055A5', keywords: ['lexar', '雷克沙'] },
+  { slug: 'seagate', label: 'Seagate 希捷', brandColor: '#231F20', keywords: ['seagate', '希捷'] },
+  { slug: 'crucial', label: 'Crucial 英睿达', brandColor: '#0077C8', keywords: ['crucial', '英睿达', '美光', 'micron'] },
+  { slug: 'kioxia', label: 'KIOXIA 铠侠', brandColor: '#E60033', keywords: ['kioxia', '铠侠'] },
+  { slug: 'zhitai', label: 'ZHITAI 致态', brandColor: '#005BAC', keywords: ['zhitai', '致态', '长江存储', 'ymtc'] },
+  { slug: 'corsair', label: 'Corsair 海盗船', brandColor: '#F5D000', keywords: ['corsair', '海盗船', '美商海盗船'] },
+  { slug: 'gskill', label: 'G.SKILL 芝奇', brandColor: '#E60012', keywords: ['g.skill', 'gskill', '芝奇'] },
+  { slug: 'toshiba', label: 'TOSHIBA 东芝', brandColor: '#FF0000', keywords: ['toshiba', '东芝'] },
+  { slug: 'adata', label: 'ADATA 威刚', brandColor: '#0072CE', keywords: ['adata', '威刚', 'xpg'] },
+  { slug: 'kingbank', label: 'KingBank 金百达', brandColor: '#D91E2A', keywords: ['kingbank', '金百达'] },
+  { slug: 'acer', label: 'Acer 宏碁', brandColor: '#83B81A', keywords: ['acer', '宏碁', '掠夺者', 'predator'] },
+  { slug: 'ikbc', label: 'ikbc', brandColor: '#171915', keywords: ['ikbc'] },
+  { slug: 'ninebot', label: 'Ninebot 九号', brandColor: '#111111', keywords: ['ninebot', 'segway', '九号', '九号电动', '九号公司'] },
+  { slug: 'niu', label: 'NIU 小牛', brandColor: '#DF1B12', keywords: ['niu', '小牛', '小牛电动'] },
+  { slug: 'roborock', label: 'Roborock 石头', brandColor: '#E60023', keywords: ['roborock', '石头', '石头科技'] },
+  { slug: 'nissan', label: 'Nissan 日产', brandColor: '#111111', keywords: ['nissan', '日产', '东风日产', '尼桑'] },
+  { slug: 'cuktech', label: 'CUKTECH 酷态科', brandColor: '#00A0E9', keywords: ['cuktech', '酷态科', '紫米', 'zmi'] },
+  { slug: 'rayneo', label: 'RayNeo 雷鸟', brandColor: '#111111', keywords: ['rayneo', 'ffalcon', '雷鸟', '雷鸟创新'] },
+  { slug: 'xreal', label: 'XREAL', brandColor: '#111111', keywords: ['xreal', 'nreal'] },
+  { slug: 'pico', label: 'PICO', brandColor: '#1664FF', keywords: ['pico'] },
 ]
 
 const PLATFORM_SEEDS: PresetSeed[] = [
@@ -146,6 +175,11 @@ const PLATFORM_SEEDS: PresetSeed[] = [
   { slug: 'zhuanzhuan', label: '转转', brandColor: '#FF4D4F', keywords: ['转转', 'zhuanzhuan'] },
   { slug: 'samsclub', label: '山姆会员商店', brandColor: '#0067A0', keywords: ['山姆', "sam's", 'samsclub'] },
   { slug: 'bambulab-store', label: '拓竹商城', brandColor: '#00AE42', keywords: ['拓竹商城', '拓竹', 'bambulab', 'bambulab.cn', 'bambulab.com'] },
+  { slug: 'wechat', label: '微信 / 微信小店', brandColor: '#07C160', keywords: ['微信', '微信小店', 'wechat', 'weixin'] },
+  { slug: 'alipay', label: '支付宝', brandColor: '#1677FF', keywords: ['支付宝', 'alipay', 'alipay.com'] },
+  { slug: 'xiaote', label: '小特商店', brandColor: '#E60023', keywords: ['小特', '小特商店', '小特叔叔', 'xiaote'] },
+  { slug: 'aihuishou', label: '爱回收', brandColor: '#FFD600', keywords: ['爱回收', 'aihuishou', 'ahs'] },
+  { slug: 'unionpay', label: '云闪付', brandColor: '#E21836', keywords: ['云闪付', '银联', 'unionpay', 'cn.unionpay.com', '95516.com'] },
   { slug: 'forum', label: '论坛 / 社区', brandColor: '#4F46E5', keywords: ['论坛', '社区', '贴吧', 'chiphell', 'v2ex', '酷安'] },
   { slug: 'official-store', label: '品牌官网 / 官方店', brandColor: '#171915', keywords: ['官网', '官方', '官方店', '旗舰店'] },
   { slug: 'offline-store', label: '线下门店 / 实体店', brandColor: '#2563EB', keywords: ['线下', '实体店', '门店', '专卖店'] },
@@ -208,7 +242,7 @@ const MEMBERSHIP_SEEDS: PresetSeed[] = [
   { slug: 'flow-desktop', label: 'Flow Desktop Premium', brandColor: '#3B82F6', keywords: ['flow desktop', 'flow'] },
   { slug: 'fluid-pro', label: 'Fluid Pro', brandColor: '#06B6D4', keywords: ['fluid pro', 'fluid', '流体'] },
   { slug: 'lifetime-pro', label: 'Lifetime Pro', brandColor: '#10A37F', keywords: ['lifetime pro', '终身专业版'] },
-  { slug: 'dler', label: 'Dler', brandColor: '#7C3AED', keywords: ['dler', 'oixcloud', '机场'] },
+  { slug: 'dler', label: 'Dler / oixCloud', brandColor: '#111111', keywords: ['dler', 'oixcloud', '机场'] },
   { slug: 'shenyi-assistant', label: '神医助手', brandColor: '#EF4444', keywords: ['神医助手', '神医'] },
   { slug: 'storage-organizer', label: '存储空间整理', brandColor: '#F59E0B', keywords: ['存储空间整理', '存储', '空间整理'] },
   { slug: 'gilisoft-ramdisk', label: 'Gilisoft RAMDisk', brandColor: '#0284C7', keywords: ['gilisoft', 'ramdisk', '内存虚拟磁盘', 'ram disk'] },
@@ -262,6 +296,7 @@ const USE_PLATFORM_SEEDS: PresetSeed[] = [
   { slug: 'harmonyos', label: '鸿蒙', brandColor: '#000000', keywords: ['鸿蒙', 'harmony', 'harmonyos'] },
   { slug: 'web', label: 'Web', brandColor: '#2563EB', keywords: ['web', '网页', '浏览器', 'saas'] },
   { slug: 'server', label: '服务', brandColor: '#7C3AED', keywords: ['服务', 'server', 'docker', 'nas', 'api'] },
+  { slug: 'google-play', label: 'Google Play', brandColor: '#34A853', keywords: ['google play', 'googleplay', 'play store', '谷歌商店'] },
 ]
 
 export const USE_PLATFORM_ICON_PRESETS: DictIconPreset[] = USE_PLATFORM_SEEDS

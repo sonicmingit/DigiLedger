@@ -16,6 +16,10 @@ public class Purchase {
     private String type;
     /** 购买条目名称（配件/服务） */
     private String name;
+    /** 品牌 ID（配件/服务可选） */
+    private Long brandId;
+    /** 品牌名称（冗余） */
+    private String brandName;
     /** 购买平台 ID */
     private Long platformId;
     /** 购买平台名称（冗余） */

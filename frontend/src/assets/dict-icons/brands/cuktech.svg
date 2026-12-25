@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#111111"/>
+  <path d="M35 13L23 31h8l-2 11 12-18h-8l2-11z" fill="#00A0E9"/>
+  <text x="32" y="50" text-anchor="middle" dominant-baseline="central" font-family="'Plus Jakarta Sans','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',Arial,sans-serif" font-size="8.8" font-weight="900" letter-spacing="0.5" fill="#FFFFFF">CUKTECH</text>
+</svg>

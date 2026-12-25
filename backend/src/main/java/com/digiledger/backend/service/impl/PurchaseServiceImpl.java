@@ -3,11 +3,13 @@ package com.digiledger.backend.service.impl;
 import com.digiledger.backend.common.BizException;
 import com.digiledger.backend.common.ErrorCode;
 import com.digiledger.backend.mapper.AssetMapper;
+import com.digiledger.backend.mapper.DictBrandMapper;
 import com.digiledger.backend.mapper.DictPlatformMapper;
 import com.digiledger.backend.mapper.PurchaseMapper;
 import com.digiledger.backend.model.dto.asset.PurchaseRequest;
 import com.digiledger.backend.model.dto.asset.PurchaseUpsertRequest;
 import com.digiledger.backend.model.entity.DeviceAsset;
+import com.digiledger.backend.model.entity.DictBrand;
 import com.digiledger.backend.model.entity.DictPlatform;
 import com.digiledger.backend.model.entity.Purchase;
 import com.digiledger.backend.service.PurchaseService;
@@ -29,15 +31,18 @@ public class PurchaseServiceImpl implements PurchaseService {
     private final PurchaseMapper purchaseMapper;
     private final AssetMapper assetMapper;
     private final DictPlatformMapper dictPlatformMapper;
+    private final DictBrandMapper dictBrandMapper;
     private final ObjectMapper objectMapper;
 
     public PurchaseServiceImpl(PurchaseMapper purchaseMapper,
                                AssetMapper assetMapper,
                                DictPlatformMapper dictPlatformMapper,
+                               DictBrandMapper dictBrandMapper,
                                ObjectMapper objectMapper) {
         this.purchaseMapper = purchaseMapper;
         this.assetMapper = assetMapper;
         this.dictPlatformMapper = dictPlatformMapper;
+        this.dictBrandMapper = dictBrandMapper;
         this.objectMapper = objectMapper;
     }
 
@@ -89,6 +94,13 @@ public class PurchaseServiceImpl implements PurchaseService {
         purchase.setAssetId(assetId);
         purchase.setType(request.getType());
         purchase.setName(request.getName());
+        if (!"PRIMARY".equals(request.getType())) {
+            DictBrand brand = resolveBrand(request.getBrandId());
+            if (brand != null) {
+                purchase.setBrandId(brand.getId());
+                purchase.setBrandName(brand.getName());
+            }
+        }
         DictPlatform platform = resolvePlatform(request.getPlatformId(), platformCache);
         if (platform != null) {
             purchase.setPlatformId(platform.getId());
@@ -139,6 +151,14 @@ public class PurchaseServiceImpl implements PurchaseService {
         }
         return cache.computeIfAbsent(platformId, id -> Optional.ofNullable(dictPlatformMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "平台不存在")));
+    }
+
+    private DictBrand resolveBrand(Long brandId) {
+        if (brandId == null) {
+            return null;
+        }
+        return Optional.ofNullable(dictBrandMapper.findById(brandId))
+                .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "品牌不存在"));
     }
 
     private void validatePurchase(PurchaseRequest request) {

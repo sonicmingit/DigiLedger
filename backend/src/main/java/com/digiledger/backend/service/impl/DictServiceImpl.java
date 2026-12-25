@@ -317,7 +317,9 @@ public class DictServiceImpl implements DictService {
     public void deleteBrand(Long id) {
         DictBrand brand = Optional.ofNullable(dictBrandMapper.findById(id))
                 .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "品牌不存在"));
-        if (assetMapper.countByBrand(brand.getId()) > 0 || wishlistMapper.countByBrand(brand.getId()) > 0) {
+        if (assetMapper.countByBrand(brand.getId()) > 0
+                || wishlistMapper.countByBrand(brand.getId()) > 0
+                || purchaseMapper.countByBrand(brand.getId()) > 0) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "品牌已被使用，无法删除");
         }
         dictBrandMapper.delete(id);

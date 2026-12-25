@@ -27,4 +27,6 @@ public interface PurchaseMapper {
     int countByAsset(@Param("assetId") Long assetId);
 
     long countByPlatform(@Param("platformId") Long platformId);
+
+    long countByBrand(@Param("brandId") Long brandId);
 }

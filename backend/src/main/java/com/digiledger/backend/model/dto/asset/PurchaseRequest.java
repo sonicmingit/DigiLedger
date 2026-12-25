@@ -21,6 +21,8 @@ public class PurchaseRequest {
     @Size(max = 200, message = "名称长度需在 200 字以内")
     private String name;
 
+    private Long brandId;
+
     private Long platformId;
 
     @Size(max = 200, message = "卖家信息过长")

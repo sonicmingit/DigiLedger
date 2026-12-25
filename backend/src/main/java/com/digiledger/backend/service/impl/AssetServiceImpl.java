@@ -663,8 +663,10 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
     }
 
     private boolean samePurchase(Purchase old, PurchaseRequest request) {
+        Long effectiveBrandId = "PRIMARY".equals(request.getType()) ? null : request.getBrandId();
         return Objects.equals(old.getType(), request.getType())
                 && Objects.equals(old.getName(), request.getName())
+                && Objects.equals(old.getBrandId(), effectiveBrandId)
                 && Objects.equals(old.getPlatformId(), request.getPlatformId())
                 && Objects.equals(old.getSeller(), request.getSeller())
                 && sameAmount(old.getPrice(), request.getPrice())
@@ -690,6 +692,13 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
         purchase.setAssetId(assetId);
         purchase.setType(request.getType());
         purchase.setName(request.getName());
+        if (!"PRIMARY".equals(request.getType())) {
+            DictBrand brand = resolveBrand(request.getBrandId());
+            if (brand != null) {
+                purchase.setBrandId(brand.getId());
+                purchase.setBrandName(brand.getName());
+            }
+        }
         DictPlatform platform = resolvePlatform(request.getPlatformId(), platformCache);
         if (platform != null) {
             purchase.setPlatformId(platform.getId());
@@ -1026,6 +1035,8 @@ private DeviceAsset buildDeviceAsset(AssetCreateRequest request, DictCategory ca
                 purchase.getId(),
                 purchase.getType(),
                 purchase.getName(),
+                purchase.getBrandId(),
+                purchase.getBrandName(),
                 purchase.getPlatformId(),
                 purchase.getPlatformName(),
                 purchase.getSeller(),
