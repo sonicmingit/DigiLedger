@@ -152,7 +152,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onLoad, onPullDownRefresh } from "@dcloudio/uni-app";
+import { onLoad, onPullDownRefresh, onShow } from "@dcloudio/uni-app";
 import BottomNav from "@/components/BottomNav.vue";
 import { api, type Dashboard } from "@/services/api";
 import { membershipApi } from "@/services/memberships";
@@ -219,10 +219,18 @@ async function load() {
   }
 }
 
+async function refreshMemberNotice() {
+  const exp = await membershipApi.expiring(1).catch(() => undefined);
+  if (exp) memberNotice.value = exp.noticeCount || 0;
+}
+
 const openSettings = () => uni.navigateTo({ url: "/pages/settings/index" });
 const openMemberships = () => uni.navigateTo({ url: "/pages/memberships/index" });
 
 onLoad(load);
+onShow(() => {
+  if (data.value) void refreshMemberNotice();
+});
 onPullDownRefresh(load);
 </script>
 <style scoped>

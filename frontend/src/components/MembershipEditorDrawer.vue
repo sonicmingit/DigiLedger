@@ -47,26 +47,34 @@
           <el-form-item v-if="form.billingCycle === 'CUSTOM'" label="自定义周期天数" required>
             <el-input-number v-model="form.cycleDays" :min="1" :max="3650" controls-position="right" style="width: 100%" />
           </el-form-item>
-          <el-form-item v-else label="自动续费">
-            <el-switch
-              v-model="autoRenew"
-              :disabled="hasUnactivatedRecords"
-              active-text="到期自动续期并记账"
-              inactive-text="关闭"
-            />
-            <p v-if="hasUnactivatedRecords" class="field-warn-hint">存在未启用流水，暂不可开启自动续费</p>
+          <el-form-item v-else label="续费意向">
+            <el-select v-model="form.renewalIntent" style="width: 100%">
+              <el-option label="计划续费" value="PLANNED" />
+              <el-option
+                label="自动续费"
+                value="AUTO_RENEW"
+                :disabled="autoRenewBlocked && form.renewalIntent !== 'AUTO_RENEW'"
+              />
+              <el-option label="到期不续" value="DO_NOT_RENEW" />
+              <el-option label="已停订" value="STOPPED" />
+            </el-select>
+            <p v-if="autoRenewBlocked" class="field-warn-hint">存在未启用流水，暂不可开启自动续费</p>
           </el-form-item>
         </div>
 
         <div v-if="form.billingType === 'RECURRING' && form.billingCycle === 'CUSTOM'" class="form-grid">
-          <el-form-item label="自动续费">
-            <el-switch
-              v-model="autoRenew"
-              :disabled="hasUnactivatedRecords"
-              active-text="到期自动续期并记账"
-              inactive-text="关闭"
-            />
-            <p v-if="hasUnactivatedRecords" class="field-warn-hint">存在未启用流水，暂不可开启自动续费</p>
+          <el-form-item label="续费意向">
+            <el-select v-model="form.renewalIntent" style="width: 100%">
+              <el-option label="计划续费" value="PLANNED" />
+              <el-option
+                label="自动续费"
+                value="AUTO_RENEW"
+                :disabled="autoRenewBlocked && form.renewalIntent !== 'AUTO_RENEW'"
+              />
+              <el-option label="到期不续" value="DO_NOT_RENEW" />
+              <el-option label="已停订" value="STOPPED" />
+            </el-select>
+            <p v-if="autoRenewBlocked" class="field-warn-hint">存在未启用流水，暂不可开启自动续费</p>
           </el-form-item>
           <div />
         </div>
@@ -79,23 +87,7 @@
               <el-option v-if="form.billingType === 'PERMANENT'" label="丢失" value="LOST" />
             </el-select>
           </el-form-item>
-          <el-form-item v-if="form.billingType === 'RECURRING'" label="续费意向">
-            <el-select v-model="form.renewalIntent" style="width: 100%">
-              <el-option label="计划续费" value="PLANNED" />
-              <el-option
-                label="自动续费"
-                value="AUTO_RENEW"
-                :disabled="hasUnactivatedRecords && form.renewalIntent !== 'AUTO_RENEW'"
-              />
-              <el-option label="到期不续" value="DO_NOT_RENEW" />
-              <el-option label="已停订" value="STOPPED" />
-            </el-select>
-          </el-form-item>
-          <div v-else />
-        </div>
-
-        <div v-if="isEdit && form.billingType === 'RECURRING'" class="form-grid">
-          <el-form-item label="最后有效期">
+          <el-form-item v-if="form.billingType === 'RECURRING'" label="最后有效期">
             <el-date-picker
               v-model="form.currentExpireDate"
               type="date"
@@ -105,7 +97,7 @@
               style="width: 100%"
             />
           </el-form-item>
-          <div />
+          <div v-else />
         </div>
 
         <div class="form-grid">
@@ -273,9 +265,9 @@
           </el-form-item>
         </div>
 
-        <p v-if="isEdit && detail?.accountHint && !useAccount && !useEmail && !usePhone && !useQuick" class="legacy-hint-note">
-          历史备注：{{ detail.accountHint }}
-        </p>
+        <el-form-item v-if="isEdit && (detail?.accountHint || form.accountHint)" label="历史账号提示（可编辑或清空）">
+          <el-input v-model.trim="form.accountHint" clearable maxlength="200" placeholder="留空即清除历史账号提示" />
+        </el-form-item>
 
         <el-form-item :label="isEdit ? '更新激活码' : '激活码'">
           <div class="license-row">
@@ -350,7 +342,7 @@
           <div v-if="rec.currency !== 'CNY'" class="form-grid">
             <el-form-item label="汇率">
               <div class="fx-input-wrap">
-                <el-input-number v-model="rec.exchangeRate" :min="0.01" :step="0.01" :precision="2" controls-position="right" style="width: 100%" />
+                <el-input-number v-model="rec.exchangeRate" :min="0.0001" :max="999999" :step="0.01" controls-position="right" style="width: 100%" />
                 <button type="button" class="fx-refresh-btn" :disabled="fxLoading" @click="loadFxRate(rec.currency)">
                   {{ fxLoading ? '查询中…' : '获取实时' }}
                 </button>
@@ -361,10 +353,35 @@
               <el-input-number v-model="rec.amountCny" :min="0" :precision="2" controls-position="right" style="width: 100%" />
             </el-form-item>
           </div>
-          <div v-if="form.billingType === 'RECURRING'" class="form-grid">
+          <div v-if="form.billingType === 'RECURRING'" class="enable-row">
+            <div class="enable-copy">
+              <strong>启用状态</strong>
+              <span v-if="form.renewalIntent === 'AUTO_RENEW'">已选自动续费，不可登记未启用流水</span>
+              <span v-else>未启用时仅记录购买日期与时长，不顺延到期日</span>
+            </div>
+            <el-switch
+              v-model="rec.isEnabled"
+              :disabled="form.renewalIntent === 'AUTO_RENEW' && rec.isEnabled"
+              active-text="已启用"
+              inactive-text="未启用"
+            />
+          </div>
+
+          <div v-if="form.billingType === 'RECURRING' && rec.isEnabled" class="form-grid">
+            <el-form-item label="启用日期">
+              <el-date-picker
+                v-model="rec.activatedDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+                @change="initialActivatedTouched = true"
+              />
+            </el-form-item>
             <el-form-item label="权益开始日">
               <el-date-picker v-model="rec.periodStart" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
+          </div>
+          <div v-if="form.billingType === 'RECURRING'" class="form-grid">
             <el-form-item label="有效时间">
               <div class="duration-inline">
                 <el-input-number v-model="durationCount" :min="1" :max="3650" controls-position="right" style="flex: 1" />
@@ -374,8 +391,32 @@
                   <el-option label="年" value="YEAR" />
                 </el-select>
               </div>
-              <p v-if="rec.periodEnd" class="calc-expire-hint">自动计算到期：<strong>{{ rec.periodEnd }}</strong></p>
+              <p v-if="rec.isEnabled && rec.periodEnd" class="calc-expire-hint">自动计算到期：<strong>{{ rec.periodEnd }}</strong></p>
+              <p v-else-if="!rec.isEnabled" class="calc-expire-hint">待启用后按启用日顺延 <strong>{{ estimatedDurationDays }} 天</strong></p>
             </el-form-item>
+            <div />
+          </div>
+          <div class="form-grid">
+            <el-form-item label="订单号">
+              <el-input v-model.trim="rec.orderNo" maxlength="100" placeholder="可选" />
+            </el-form-item>
+            <el-form-item label="购买链接">
+              <el-input v-model.trim="rec.purchaseUrl" maxlength="500" placeholder="https://..." />
+            </el-form-item>
+          </div>
+          <el-form-item label="首笔流水备注">
+            <el-input v-model="rec.notes" type="textarea" :rows="2" maxlength="2000" placeholder="可选" />
+          </el-form-item>
+        </template>
+        <template v-else>
+          <div class="form-grid">
+            <el-form-item label="历史首次购入日">
+              <el-date-picker v-model="form.legacyFirstPurchaseDate" type="date" value-format="YYYY-MM-DD" clearable placeholder="可选" style="width: 100%" />
+            </el-form-item>
+            <el-form-item v-if="form.billingType === 'RECURRING'" label="历史到期日">
+              <el-date-picker v-model="form.legacyExpireDate" type="date" value-format="YYYY-MM-DD" clearable placeholder="可选" style="width: 100%" />
+            </el-form-item>
+            <div v-else />
           </div>
         </template>
       </div>
@@ -418,9 +459,8 @@ import {
   type MembershipRenewalIntent,
   type MembershipUsePlatform,
 } from '@/types/membership'
+import { calcExpireByDuration, todayLocalIso, type DurationUnit } from '@/utils/date'
 import type { PlatformItem } from '@/types'
-
-type DurationUnit = 'DAY' | 'MONTH' | 'YEAR'
 
 const props = defineProps<{
   open: boolean
@@ -440,41 +480,23 @@ const billingTypeOptions: Array<{ value: MembershipBillingType; label: string }>
   { value: 'ONE_TIME', label: '单购' },
 ]
 const currencies = ['CNY', 'USD', 'HKD', 'EUR', 'JPY', 'GBP', 'SGD', 'TWD']
-const todayStr = () => new Date().toISOString().slice(0, 10)
-
-const calcExpireByDuration = (startIso: string | null, count: number, unit: DurationUnit): string | null => {
-  if (!startIso || !count || count < 1) return null
-  const d = new Date(`${startIso}T00:00:00`)
-  if (Number.isNaN(d.getTime())) return null
-  if (unit === 'DAY') {
-    d.setDate(d.getDate() + count - 1)
-  } else if (unit === 'MONTH') {
-    const targetDay = d.getDate()
-    d.setDate(1)
-    d.setMonth(d.getMonth() + count)
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-    d.setDate(Math.min(targetDay, lastDay) - 1)
-  } else {
-    const targetDay = d.getDate()
-    d.setDate(1)
-    d.setFullYear(d.getFullYear() + count)
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-    d.setDate(Math.min(targetDay, lastDay) - 1)
-  }
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 const isEdit = computed(() => Boolean(props.detail?.id))
 const hasUnactivatedRecords = computed(() =>
   Boolean(isEdit.value && props.detail?.records?.some(r => r.isEnabled === false)),
 )
+const autoRenewBlocked = computed(() =>
+  isEdit.value
+    ? hasUnactivatedRecords.value
+    : form.billingType === 'RECURRING' && includeInitial.value && !rec.isEnabled,
+)
 const sessionKey = computed(() => `membership-${props.detail?.id || 'new'}-${props.open}`)
 const saving = ref(false)
 const includeInitial = ref(true)
+const initialActivatedTouched = ref(false)
 const clearLicense = ref(false)
 const fxLoading = ref(false)
 const fxHint = ref('')
-const autoRenew = ref(false)
 const statusChoice = ref<'ACTIVE' | 'STOPPED' | 'LOST'>('ACTIVE')
 const activeStatusOptionLabel = computed(() => {
   if (props.detail && !props.detail.manualStatus && props.detail.status === 'EXPIRED') return '使用中 / 自动（当前已过期）'
@@ -552,6 +574,8 @@ const form = reactive<{
   externalNoteUrl: string
   description: string
   notes: string
+  legacyFirstPurchaseDate: string | null
+  legacyExpireDate: string | null
   currentExpireDate: string | null
   longTermUntil: string | null
   remindEnabled: boolean
@@ -577,6 +601,8 @@ const form = reactive<{
   externalNoteUrl: '',
   description: '',
   notes: '',
+  legacyFirstPurchaseDate: null,
+  legacyExpireDate: null,
   currentExpireDate: null,
   longTermUntil: null,
   remindEnabled: true,
@@ -616,28 +642,43 @@ const rec = reactive<{
   planName: string
   platformId?: number | null
   purchaseDate: string | null
+  isEnabled: boolean
+  activatedDate: string | null
   periodStart: string | null
   periodEnd: string | null
   originalAmount?: number | null
   currency: string
   exchangeRate?: number | null
   amountCny?: number | null
+  orderNo: string
+  purchaseUrl: string
+  notes: string
 }>({
   planName: '',
   platformId: null,
-  purchaseDate: todayStr(),
-  periodStart: todayStr(),
+  purchaseDate: todayLocalIso(),
+  isEnabled: true,
+  activatedDate: todayLocalIso(),
+  periodStart: todayLocalIso(),
   periodEnd: null,
   originalAmount: null,
   currency: 'CNY',
   exchangeRate: null,
   amountCny: null,
+  orderNo: '',
+  purchaseUrl: '',
+  notes: '',
 })
 
 const selectedPlatform = computed(() => props.platforms.find(p => p.id === rec.platformId))
+const estimatedDurationDays = computed(() => {
+  if (durationUnit.value === 'YEAR') return durationCount.value * 365
+  if (durationUnit.value === 'MONTH') return durationCount.value * 30
+  return Math.max(1, durationCount.value)
+})
 
 function syncPeriodEnd() {
-  rec.periodEnd = form.billingType === 'RECURRING'
+  rec.periodEnd = form.billingType === 'RECURRING' && rec.isEnabled
     ? calcExpireByDuration(rec.periodStart, durationCount.value, durationUnit.value)
     : null
 }
@@ -657,9 +698,10 @@ async function loadFxRate(cur: string) {
   fxLoading.value = true
   try {
     const res = await fetchExchangeRate(cur)
-    const rounded = Number(Number(res.rate).toFixed(2))
-    rec.exchangeRate = rounded
-    fxHint.value = `实时 1 ${cur} ≈ ¥${rounded.toFixed(2)} · ${res.source}`
+    const rawRate = Number(res.rate)
+    const normalized = Number(rawRate.toFixed(rawRate < 1 ? 6 : 4))
+    rec.exchangeRate = normalized
+    fxHint.value = `实时 1 ${cur} ≈ ¥${normalized.toString()} · ${res.source}`
     recalcCny()
   } catch {
     fxHint.value = '暂未获取到实时汇率，可手动填写'
@@ -668,7 +710,26 @@ async function loadFxRate(cur: string) {
   }
 }
 
-watch(() => [rec.periodStart, durationCount.value, durationUnit.value, form.billingType], syncPeriodEnd)
+watch(() => [rec.periodStart, rec.isEnabled, durationCount.value, durationUnit.value, form.billingType], syncPeriodEnd)
+watch(() => rec.purchaseDate, (pd) => {
+  if (!isEdit.value && rec.isEnabled && !initialActivatedTouched.value) {
+    rec.activatedDate = pd
+  }
+})
+watch(() => rec.isEnabled, (enabled) => {
+  if (enabled) {
+    if (!rec.activatedDate) rec.activatedDate = rec.purchaseDate || todayLocalIso()
+    if (!rec.periodStart) rec.periodStart = rec.activatedDate
+    syncPeriodEnd()
+  } else {
+    rec.activatedDate = null
+    rec.periodStart = null
+    rec.periodEnd = null
+    if (!isEdit.value && form.renewalIntent === 'AUTO_RENEW') {
+      form.renewalIntent = 'PLANNED'
+    }
+  }
+})
 watch(() => form.billingCycle, (cycle) => {
   if (cycle === 'MONTHLY') { durationCount.value = 1; durationUnit.value = 'MONTH' }
   else if (cycle === 'QUARTERLY') { durationCount.value = 3; durationUnit.value = 'MONTH' }
@@ -684,17 +745,6 @@ watch(() => rec.currency, (cur) => {
     void loadFxRate(cur)
   }
 })
-watch(() => autoRenew.value, (val) => {
-  if (form.billingType !== 'RECURRING') return
-  if (val) {
-    form.renewalIntent = 'AUTO_RENEW'
-  } else if (form.renewalIntent === 'AUTO_RENEW') {
-    form.renewalIntent = 'PLANNED'
-  }
-})
-watch(() => form.renewalIntent, (val) => {
-  autoRenew.value = val === 'AUTO_RENEW'
-})
 watch(() => [rec.originalAmount, rec.exchangeRate], recalcCny)
 
 watch(
@@ -702,13 +752,13 @@ watch(
   (val) => {
     if (!val) return
     clearLicense.value = false
+    initialActivatedTouched.value = false
     fxHint.value = ''
     fetchMembershipLoginPresets().then(list => { loginPresets.value = list }).catch(() => { loginPresets.value = [] })
     fetchMembershipUsePlatforms().then(list => { usePlatformOptions.value = list }).catch(() => { usePlatformOptions.value = [] })
     fetchMembershipQuickLogins().then(list => { quickLoginDict.value = list }).catch(() => { quickLoginDict.value = [] })
     if (props.detail) {
       const d = props.detail
-      autoRenew.value = d.renewalIntent === 'AUTO_RENEW'
       statusChoice.value = d.manualStatus === 'STOPPED' ? 'STOPPED' : d.manualStatus === 'LOST' ? 'LOST' : 'ACTIVE'
       selectedUsePlatforms.value = parseUsePlatforms(d.usePlatform)
       const qp = [...(d.quickLoginProviders || [])]
@@ -737,13 +787,14 @@ watch(
         externalNoteUrl: d.externalNoteUrl || '',
         description: d.description || '',
         notes: d.notes || '',
+        legacyFirstPurchaseDate: d.legacyFirstPurchaseDate ?? null,
+        legacyExpireDate: d.legacyExpireDate ?? null,
         currentExpireDate: d.currentExpireDate ?? null,
         longTermUntil: d.longTermUntil ?? null,
         remindEnabled: d.remindEnabled,
         remindDays: d.remindDays ?? null,
       })
     } else {
-      autoRenew.value = false
       statusChoice.value = 'ACTIVE'
       selectedUsePlatforms.value = ['全平台']
       useAccount.value = false
@@ -771,6 +822,8 @@ watch(
         externalNoteUrl: '',
         description: '',
         notes: '',
+        legacyFirstPurchaseDate: null,
+        legacyExpireDate: null,
         currentExpireDate: null,
         longTermUntil: null,
         remindEnabled: true,
@@ -779,16 +832,22 @@ watch(
       includeInitial.value = true
       durationCount.value = 1
       durationUnit.value = 'MONTH'
+      const today = todayLocalIso()
       Object.assign(rec, {
         planName: '',
         platformId: null,
-        purchaseDate: todayStr(),
-        periodStart: todayStr(),
-        periodEnd: calcExpireByDuration(todayStr(), 1, 'MONTH'),
+        purchaseDate: today,
+        isEnabled: true,
+        activatedDate: today,
+        periodStart: today,
+        periodEnd: calcExpireByDuration(today, 1, 'MONTH'),
         originalAmount: null,
         currency: 'CNY',
         exchangeRate: null,
         amountCny: null,
+        orderNo: '',
+        purchaseUrl: '',
+        notes: '',
       })
     }
   },
@@ -855,6 +914,16 @@ async function submit() {
       emit('update:open', false)
     } else {
       syncPeriodEnd()
+      const initialCycleSnapshot: MembershipBillingCycle | null =
+        form.billingType !== 'RECURRING'
+          ? null
+          : durationUnit.value === 'YEAR' && durationCount.value === 1
+            ? 'YEARLY'
+            : durationUnit.value === 'MONTH' && durationCount.value === 3
+              ? 'QUARTERLY'
+              : durationUnit.value === 'MONTH' && durationCount.value === 1
+                ? 'MONTHLY'
+                : 'CUSTOM'
       const initialRecord = includeInitial.value
         ? {
             clientRequestId: newClientRequestId(),
@@ -862,12 +931,19 @@ async function submit() {
             planName: rec.planName || null,
             platformId: rec.platformId ?? null,
             purchaseDate: rec.purchaseDate || null,
-            periodStart: form.billingType === 'RECURRING' ? (rec.periodStart || null) : null,
-            periodEnd: form.billingType === 'RECURRING' ? (rec.periodEnd || null) : null,
+            isEnabled: form.billingType === 'RECURRING' ? rec.isEnabled : true,
+            activatedDate: form.billingType === 'RECURRING' && rec.isEnabled ? (rec.activatedDate || rec.purchaseDate || null) : null,
+            billingCycleSnapshot: initialCycleSnapshot,
+            periodDays: form.billingType === 'RECURRING' && !rec.isEnabled ? estimatedDurationDays.value : null,
+            periodStart: form.billingType === 'RECURRING' && rec.isEnabled ? (rec.periodStart || null) : null,
+            periodEnd: form.billingType === 'RECURRING' && rec.isEnabled ? (rec.periodEnd || null) : null,
             originalAmount: rec.originalAmount ?? null,
             currency: rec.currency,
             exchangeRate: rec.currency === 'CNY' ? undefined : (rec.exchangeRate ?? null),
             amountCny: rec.currency === 'CNY' ? undefined : (rec.amountCny ?? null),
+            orderNo: rec.orderNo || null,
+            purchaseUrl: rec.purchaseUrl || null,
+            notes: rec.notes || null,
           }
         : undefined
       const id = await createMembership({
@@ -877,16 +953,23 @@ async function submit() {
         billingType: form.billingType,
         billingCycle: form.billingType === 'RECURRING' ? form.billingCycle : 'NONE',
         cycleDays: form.billingType === 'RECURRING' && form.billingCycle === 'CUSTOM' ? (form.cycleDays ?? null) : null,
-        renewalIntent: form.billingType === 'RECURRING' ? (autoRenew.value ? 'AUTO_RENEW' : 'PLANNED') : 'NONE',
+        renewalIntent: form.billingType === 'RECURRING' ? (form.renewalIntent === 'NONE' ? 'PLANNED' : form.renewalIntent) : 'NONE',
         usePlatform: serializeUsePlatforms(selectedUsePlatforms.value),
         seatLimit: form.seatLimit || null,
         icon: form.icon ?? null,
         accountHint: form.accountHint || null,
+        loginAccount: useAccount.value ? (form.loginAccount?.trim() || null) : null,
+        loginEmail: useEmail.value ? (form.loginEmail?.trim() || null) : null,
+        loginPhone: usePhone.value ? (form.loginPhone?.trim() || null) : null,
+        quickLoginProviders: useQuick.value ? [...form.quickLoginProviders] : [],
+        quickLoginOther: useQuick.value && form.quickLoginProviders.includes('OTHER') ? (form.quickLoginOther.trim() || null) : null,
         licenseKey: form.licenseKey.trim() || null,
         websiteUrl: form.websiteUrl || null,
         externalNoteUrl: form.externalNoteUrl || null,
         description: form.description || null,
         notes: form.notes || null,
+        legacyFirstPurchaseDate: !includeInitial.value ? (form.legacyFirstPurchaseDate || null) : null,
+        legacyExpireDate: !includeInitial.value && form.billingType === 'RECURRING' ? (form.legacyExpireDate || null) : null,
         longTermUntil: form.billingType === 'PERMANENT' ? (form.longTermUntil || null) : null,
         remindEnabled: form.billingType === 'RECURRING' ? form.remindEnabled : false,
         remindDays: form.billingType === 'RECURRING' ? (form.remindDays ?? null) : null,
@@ -933,4 +1016,8 @@ async function submit() {
 .quick-chip.active { border-color: var(--dl-black); background: #f4ffdf; color: var(--dl-black); font-weight: 700; }
 .quick-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
 .legacy-hint-note { margin: 0 0 10px; font-size: 11.5px; color: var(--dl-muted); }
+.enable-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--dl-bg); border: 1px solid #e4e8de; margin-bottom: 12px; }
+.enable-copy { min-width: 0; }
+.enable-copy strong { display: block; font-size: 13px; }
+.enable-copy span { display: block; font-size: 11px; color: var(--dl-muted); margin-top: 2px; }
 </style>

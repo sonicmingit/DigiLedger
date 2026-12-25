@@ -105,6 +105,7 @@
             period_start = #{periodStart},
             period_end = #{periodEnd},
             period_days = #{periodDays},
+            billing_cycle_snapshot = #{billingCycleSnapshot},
             extends_period = #{extendsPeriod},
             is_enabled = #{enabled},
             activated_date = #{activatedDate},

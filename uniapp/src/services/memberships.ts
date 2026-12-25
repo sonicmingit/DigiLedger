@@ -14,6 +14,31 @@ export type MembershipCategory = {
   sort: number;
 };
 
+export type MembershipUsePlatform = {
+  id: number;
+  code: string;
+  name: string;
+  icon?: string | null;
+  iconUrl?: string | null;
+  sort: number;
+};
+
+export type MembershipQuickLogin = {
+  id: number;
+  code: string;
+  name: string;
+  icon?: string | null;
+  iconUrl?: string | null;
+  color?: string | null;
+  sort: number;
+};
+
+export type MembershipPlatformItem = {
+  id: number;
+  name: string;
+  icon?: string | null;
+};
+
 export type MembershipListItem = {
   id: number;
   name: string;
@@ -34,6 +59,7 @@ export type MembershipListItem = {
   daysRemaining?: number | null;
   expireLevel: "OVERDUE" | "URGENT" | "SOON_30" | "SOON_90" | "NORMAL" | "MUTED";
   remindEnabled: boolean;
+  effectiveRemindDays?: number;
   totalSpendCny: number;
   recordCount: number;
   pendingFxRecordCount: number;
@@ -50,6 +76,11 @@ export type MembershipRecordItem = {
   purchaseDate?: string | null;
   periodStart?: string | null;
   periodEnd?: string | null;
+  periodDays?: number | null;
+  billingCycleSnapshot?: MembershipBillingCycle | null;
+  extendsPeriod?: boolean;
+  isEnabled?: boolean;
+  activatedDate?: string | null;
   exhaustedDate?: string | null;
   isOngoing?: boolean | null;
   durationDays?: number | null;
@@ -59,6 +90,8 @@ export type MembershipRecordItem = {
   currency: string;
   exchangeRate?: number | null;
   amountCny?: number | null;
+  orderNo?: string | null;
+  purchaseUrl?: string | null;
   notes?: string | null;
 };
 
@@ -175,6 +208,9 @@ export const makeReqId = () => `m-${Date.now()}-${Math.random().toString(36).sli
 
 export const membershipApi = {
   categories: () => apiRequest<MembershipCategory[]>("/membership-categories"),
+  usePlatforms: () => apiRequest<MembershipUsePlatform[]>("/membership-use-platforms"),
+  quickLogins: () => apiRequest<MembershipQuickLogin[]>("/membership-quick-logins"),
+  platforms: () => apiRequest<MembershipPlatformItem[]>("/dict/platforms"),
   list: (params: Record<string, unknown> = {}) =>
     apiRequest<MembershipPage>(`/memberships${qs(params)}`),
   expiring: (limit = 5) =>
@@ -189,12 +225,30 @@ export const membershipApi = {
     apiRequest<number>("/memberships", { method: "POST", data }),
   update: (id: number, data: Record<string, unknown>) =>
     apiRequest<void>(`/memberships/${id}`, { method: "PUT", data }),
+  deleteMembership: (id: number) =>
+    apiRequest<void>(`/memberships/${id}`, { method: "DELETE" }),
   updateIntent: (id: number, renewalIntent: MembershipRenewalIntent) =>
     apiRequest<unknown>(`/memberships/${id}/intent`, { method: "PATCH", data: { renewalIntent } }),
   updateStatus: (id: number, status: "ACTIVE" | "STOPPED" | "LOST") =>
     apiRequest<unknown>(`/memberships/${id}/status`, { method: "PATCH", data: { status } }),
   createRecord: (id: number, data: Record<string, unknown>) =>
     apiRequest<number>(`/memberships/${id}/records`, { method: "POST", data }),
+  updateRecord: (id: number, recordId: number, data: Record<string, unknown>) =>
+    apiRequest<void>(`/memberships/${id}/records/${recordId}`, { method: "PUT", data }),
+  activateRecord: (
+    id: number,
+    recordId: number,
+    data: {
+      activatedDate: string;
+      periodDays?: number | null;
+      billingCycleSnapshot?: string | null;
+      periodEnd?: string | null;
+    },
+  ) =>
+    apiRequest<unknown>(`/memberships/${id}/records/${recordId}/activate`, {
+      method: "PATCH",
+      data,
+    }),
   exhaustRecord: (id: number, recordId: number, exhaustedDate: string | null) =>
     apiRequest<unknown>(`/memberships/${id}/records/${recordId}/exhaust`, {
       method: "PATCH",
@@ -240,4 +294,12 @@ export const RECORD_TEXT: Record<MembershipRecordType, string> = {
   UPGRADE: "升级",
   TOPUP: "充值",
   GIFT: "赠送",
+};
+
+export const INTENT_TEXT: Record<MembershipRenewalIntent, string> = {
+  NONE: "不适用",
+  AUTO_RENEW: "自动续费",
+  PLANNED: "计划续费",
+  DO_NOT_RENEW: "到期不续",
+  STOPPED: "已停订",
 };

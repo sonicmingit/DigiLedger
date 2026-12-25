@@ -60,6 +60,7 @@
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { exhaustMembershipRecord } from '@/api/memberships'
+import { formatLocalDate, todayLocalIso } from '@/utils/date'
 import type { MembershipDetail } from '@/types/membership'
 
 const props = defineProps<{
@@ -72,9 +73,8 @@ const emit = defineEmits<{
   saved: []
 }>()
 
-const todayIso = () => new Date().toISOString().slice(0, 10)
 const selectedRecordId = ref<number | null>(null)
-const exhaustedDate = ref<string>(todayIso())
+const exhaustedDate = ref<string>(todayLocalIso())
 const saving = ref(false)
 
 const activeQuotas = computed(() =>
@@ -91,14 +91,14 @@ watch(
   () => props.open,
   (val) => {
     if (!val) return
-    exhaustedDate.value = todayIso()
+    exhaustedDate.value = todayLocalIso()
     selectedRecordId.value = props.fixedRecordId ?? activeQuotas.value[0]?.id ?? null
   },
 )
 
 const disableDate = (date: Date) => {
-  const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-  if (iso > todayIso()) return true
+  const iso = formatLocalDate(date)
+  if (iso > todayLocalIso()) return true
   const buy = targetRecord.value?.purchaseDate
   return Boolean(buy && iso < buy)
 }

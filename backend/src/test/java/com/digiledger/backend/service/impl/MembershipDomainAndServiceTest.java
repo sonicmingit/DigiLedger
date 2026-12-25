@@ -288,6 +288,214 @@ class MembershipDomainAndServiceTest {
         assertEquals(0, service.autoRenewMembership(3L, LocalDate.of(2026, 12, 22)));
     }
 
+    @Test
+    void testUpdateAndDeleteRecordExpireDateSyncAndHighPrecisionFx() {
+        MembershipService service = spy(new MembershipService(
+                membershipMapper, recordMapper, categoryMapper, platformMapper,
+                importSourceMapper, attachmentMapper, settingsService,
+                new DictIconHelper(storagePathHelper), storagePathHelper,
+                new MembershipCryptoHelper("", Map.of()), false
+        ));
+
+        // 1. 删除更早的 2024 历史记录，不应误扣 2026 当前有效期
+        DigitalMembership m = mem(10L, "iCloud+", 1L, "RECURRING", "YEARLY", "PLANNED", null, true);
+        m.setCurrentExpireDate(LocalDate.of(2026, 12, 31));
+        MembershipRecord old2024 = rec(101L, 10L, "INITIAL", LocalDate.of(2024, 1, 1),
+                LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31), "YEARLY", null,
+                "100.00", "CNY", "1.000000", "100.00");
+        old2024.setEnabled(true);
+        old2024.setPeriodDays(366);
+        MembershipRecord cur2026 = rec(102L, 10L, "RENEWAL", LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31), "YEARLY", null,
+                "100.00", "CNY", "1.000000", "100.00");
+        cur2026.setEnabled(true);
+        cur2026.setPeriodDays(365);
+
+        List<MembershipRecord> store = new ArrayList<>(List.of(cur2026, old2024));
+        when(membershipMapper.findByIdForUpdate(10L)).thenReturn(m);
+        when(recordMapper.findByIdAndMembership(101L, 10L)).thenReturn(old2024);
+        when(recordMapper.findByMembershipId(10L)).thenAnswer(inv -> new ArrayList<>(store));
+        doAnswer(inv -> {
+            Long rid = inv.getArgument(0);
+            store.removeIf(item -> Objects.equals(item.getId(), rid));
+            return 1;
+        }).when(recordMapper).softDelete(anyLong());
+
+        service.deleteRecord(10L, 101L);
+        assertEquals(LocalDate.of(2026, 12, 31), m.getCurrentExpireDate());
+
+        // 2. 平移唯一周期流水的起止日期（天数不变但到期日顺延）且有 +5 天手动补偿 -> 正确平移并保留 +5 天
+        m.setCurrentExpireDate(LocalDate.of(2027, 1, 5)); // 2026-12-31 + 5 天补偿
+        when(recordMapper.findByIdAndMembership(102L, 10L)).thenReturn(cur2026);
+        ObjectMapper om = new ObjectMapper();
+        var shiftBody = om.createObjectNode()
+                .put("periodStart", "2026-06-01")
+                .put("periodEnd", "2027-05-31")
+                .put("billingCycleSnapshot", "YEARLY");
+        service.updateRecord(10L, 102L, shiftBody);
+        assertEquals(LocalDate.of(2027, 6, 5), m.getCurrentExpireDate());
+        assertEquals("YEARLY", cur2026.getBillingCycleSnapshot());
+
+        // 2b. 若此前手动缩短过有效期（manualOffset < 0），更新流水周期后应直接以新 maxAfter 为准（不叠加负向偏移）
+        m.setCurrentExpireDate(LocalDate.of(2027, 5, 20)); // 比当前 maxBefore(2027-05-31) 早 11 天
+        var extendBody = om.createObjectNode()
+                .put("periodStart", "2026-06-01")
+                .put("periodEnd", "2027-06-30")
+                .put("billingCycleSnapshot", "CUSTOM");
+        service.updateRecord(10L, 102L, extendBody);
+        assertEquals(LocalDate.of(2027, 6, 30), m.getCurrentExpireDate());
+
+        // 3. 将唯一 RENEWAL 改为不顺延周期的 UPGRADE -> 清空 currentExpireDate（修正 wasAdvancing 顺序 bug）
+        var downgradeBody = om.createObjectNode()
+                .put("recordType", "UPGRADE")
+                .put("extendsPeriod", false);
+        service.updateRecord(10L, 102L, downgradeBody);
+        assertNull(m.getCurrentExpireDate());
+
+        // 4. 实时汇率弱币种精度（<1 保留 6 位，>=1 保留 4 位）及日元高精度自动续费
+        assertEquals(new BigDecimal("0.000457"), MembershipService.normalizeLiveRate(new BigDecimal("0.0004567")));
+        assertEquals(new BigDecimal("0.046812"), MembershipService.normalizeLiveRate(new BigDecimal("0.0468123")));
+        assertEquals(new BigDecimal("7.2531"), MembershipService.normalizeLiveRate(new BigDecimal("7.25314")));
+
+        DigitalMembership jpyMem = mem(20L, "Pixiv", 1L, "RECURRING", "MONTHLY", "AUTO_RENEW", null, true);
+        MembershipRecord jpyPrev = rec(201L, 20L, "INITIAL", LocalDate.of(2026, 11, 20),
+                LocalDate.of(2026, 11, 20), LocalDate.of(2026, 12, 19), "MONTHLY", null,
+                "10000.00", "JPY", "0.046800", "468.00");
+        List<MembershipRecord> jpyStore = new ArrayList<>(List.of(jpyPrev));
+        when(membershipMapper.findByIdForUpdate(20L)).thenReturn(jpyMem);
+        when(recordMapper.findByMembershipId(20L)).thenAnswer(inv -> new ArrayList<>(jpyStore));
+        when(recordMapper.findBySourceRecordKey("auto-renew:20:2026-12-20")).thenReturn(null);
+        doAnswer(inv -> {
+            MembershipRecord inserted = inv.getArgument(0);
+            inserted.setId(299L);
+            jpyStore.add(inserted);
+            return 1;
+        }).when(recordMapper).insert(any(MembershipRecord.class));
+        doReturn(new ExchangeRateDTO("JPY", new BigDecimal("0.0468"), "open.er-api.com", "now"))
+                .when(service).fetchExchangeRate("JPY");
+
+        int jpyCreated = service.autoRenewMembership(20L, LocalDate.of(2026, 12, 22));
+        assertEquals(1, jpyCreated);
+        assertEquals(new BigDecimal("0.046800"), jpyStore.get(1).getExchangeRate());
+        assertEquals(new BigDecimal("468.00"), jpyStore.get(1).getAmountCny());
+    }
+
+    @Test
+    void testP1ExportAllKeywordUsePlatformCreateRecordMutexPutCleanupAndIdempotency() {
+        MembershipService service = new MembershipService(
+                membershipMapper, recordMapper, categoryMapper, platformMapper,
+                importSourceMapper, attachmentMapper, settingsService,
+                new DictIconHelper(storagePathHelper), storagePathHelper,
+                new MembershipCryptoHelper("", Map.of()), false
+        );
+
+        // 1. export() 解除 100 条截断，导出全部 125 条符合条件会员
+        when(categoryMapper.findAll()).thenReturn(List.of());
+        when(settingsService.getDefaultRemindDays()).thenReturn(30);
+        List<DigitalMembership> many = new ArrayList<>();
+        for (int i = 1; i <= 125; i++) {
+            DigitalMembership item = mem((long) i, "会员-" + i, null, "PERMANENT", "NONE", "NONE", null, false);
+            if (i == 42) item.setUsePlatform("macOS / iOS / VisionOS");
+            many.add(item);
+        }
+        when(membershipMapper.findAllActive()).thenReturn(many);
+        when(recordMapper.findByMembershipIds(anyList())).thenReturn(List.of());
+
+        DataExportDTO exportJson = service.export("json", "memberships", null, null, null);
+        assertInstanceOf(List.class, exportJson.content());
+        assertEquals(125, ((List<?>) exportJson.content()).size());
+
+        // 2. matchesKeyword() 匹配 usePlatform
+        var searchPage = service.list("visionos", null, null, null, null, null, null, null, null, false, false, null, null, 1, 20);
+        assertEquals(1, searchPage.total());
+        assertEquals(42L, searchPage.items().get(0).id());
+
+        // 3. createRecord()：updateRenewalIntent=AUTO_RENEW 与已有未启用周期流水或本笔未启用周期流水互斥
+        DigitalMembership recMem = mem(300L, "Notion", null, "RECURRING", "MONTHLY", "PLANNED", null, true);
+        MembershipRecord disabledRec = rec(301L, 300L, "RENEWAL", LocalDate.of(2026, 12, 1),
+                null, null, "MONTHLY", null, "50.00", "CNY", "1.000000", "50.00");
+        disabledRec.setEnabled(false);
+        disabledRec.setPeriodDays(30);
+        when(membershipMapper.findByIdForUpdate(300L)).thenReturn(recMem);
+        when(recordMapper.findByMembershipId(300L)).thenReturn(List.of(disabledRec));
+
+        var enabledRenewalReq = new com.digiledger.backend.model.dto.membership.MembershipRequests.RecordCreateRequest(
+                null, "RENEWAL", null, null,
+                LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20), LocalDate.of(2027, 1, 19),
+                null, "MONTHLY", false, true, LocalDate.of(2026, 12, 20), true, null,
+                new BigDecimal("50.00"), "CNY", null, null, null, null, null,
+                null, false, "AUTO_RENEW", false, null
+        );
+        BizException mutexEx1 = assertThrows(BizException.class, () -> service.createRecord(300L, enabledRenewalReq));
+        assertEquals(ErrorCode.VALIDATION_ERROR, mutexEx1.getErrorCode());
+        verify(membershipMapper, never()).updateIntent(300L, "AUTO_RENEW");
+
+        // 本笔新建记录本身为未启用周期流水且同时要求开启 AUTO_RENEW -> 同样拒绝
+        when(recordMapper.findByMembershipId(300L)).thenReturn(List.of());
+        var disabledRenewalReq = new com.digiledger.backend.model.dto.membership.MembershipRequests.RecordCreateRequest(
+                null, "RENEWAL", null, null,
+                LocalDate.of(2026, 12, 20), null, null,
+                30, "MONTHLY", false, false, null, true, null,
+                new BigDecimal("50.00"), "CNY", null, null, null, null, null,
+                null, false, "AUTO_RENEW", false, null
+        );
+        BizException mutexEx2 = assertThrows(BizException.class, () -> service.createRecord(300L, disabledRenewalReq));
+        assertEquals(ErrorCode.VALIDATION_ERROR, mutexEx2.getErrorCode());
+        verify(membershipMapper, never()).updateIntent(300L, "AUTO_RENEW");
+
+        // 4. update()：billingCycle 切为非 CUSTOM 清空 cycleDays；billingType 切为非 RECURRING 关闭 remindEnabled 并清空 remindDays
+        DigitalMembership customMem = mem(400L, "CustomSub", null, "RECURRING", "CUSTOM", "PLANNED", null, true);
+        customMem.setCycleDays(45);
+        customMem.setRemindDays(14);
+        when(membershipMapper.findByIdForUpdate(400L)).thenReturn(customMem);
+        when(recordMapper.findByMembershipId(400L)).thenReturn(List.of());
+
+        ObjectMapper om = new ObjectMapper();
+        service.update(400L, om.createObjectNode().put("billingCycle", "MONTHLY"));
+        assertEquals("MONTHLY", customMem.getBillingCycle());
+        assertNull(customMem.getCycleDays());
+
+        service.update(400L, om.createObjectNode().put("billingType", "PERMANENT").put("remindEnabled", true).put("remindDays", 7));
+        assertEquals("PERMANENT", customMem.getBillingType());
+        assertFalse(Boolean.TRUE.equals(customMem.getRemindEnabled()));
+        assertNull(customMem.getRemindDays());
+
+        // 5. insertRecordInternal()：clientRequestId 查重时校验 membershipId 与 clientRequestHash 一致性
+        DigitalMembership idemMem = mem(500L, "IdemSub", null, "PERMANENT", "NONE", "NONE", null, false);
+        when(membershipMapper.findByIdForUpdate(500L)).thenReturn(idemMem);
+        MembershipRecord existingSame = rec(501L, 500L, "INITIAL", LocalDate.of(2026, 12, 20),
+                null, null, null, null, "99.00", "CNY", "1.000000", "99.00");
+        existingSame.setClientRequestId("req-idem-1");
+        existingSame.setClientRequestHash(MembershipDomainSupport.sha256("500|INITIAL|2026-12-20|99.00"));
+        when(recordMapper.findByClientRequestId("req-idem-1")).thenReturn(existingSame);
+
+        var sameReq = new com.digiledger.backend.model.dto.membership.MembershipRequests.RecordCreateRequest(
+                "req-idem-1", "INITIAL", null, null,
+                LocalDate.of(2026, 12, 20), null, null,
+                null, null, false, true, null, true, null,
+                new BigDecimal("99.00"), "CNY", null, null, null, null, null,
+                null, false, null, false, null
+        );
+        assertEquals(501L, service.createRecord(500L, sameReq));
+
+        // 金额不同（hash 不一致）-> 抛 MEMBERSHIP_IDEMPOTENCY_CONFLICT
+        var diffAmountReq = new com.digiledger.backend.model.dto.membership.MembershipRequests.RecordCreateRequest(
+                "req-idem-1", "INITIAL", null, null,
+                LocalDate.of(2026, 12, 20), null, null,
+                null, null, false, true, null, true, null,
+                new BigDecimal("199.00"), "CNY", null, null, null, null, null,
+                null, false, null, false, null
+        );
+        BizException idemEx1 = assertThrows(BizException.class, () -> service.createRecord(500L, diffAmountReq));
+        assertEquals(ErrorCode.MEMBERSHIP_IDEMPOTENCY_CONFLICT, idemEx1.getErrorCode());
+
+        // membershipId 不同 -> 抛 MEMBERSHIP_IDEMPOTENCY_CONFLICT
+        DigitalMembership otherMem = mem(501L, "OtherSub", null, "PERMANENT", "NONE", "NONE", null, false);
+        when(membershipMapper.findByIdForUpdate(501L)).thenReturn(otherMem);
+        BizException idemEx2 = assertThrows(BizException.class, () -> service.createRecord(501L, sameReq));
+        assertEquals(ErrorCode.MEMBERSHIP_IDEMPOTENCY_CONFLICT, idemEx2.getErrorCode());
+    }
+
     private DictMembershipCategory cat(Long id, String code, String name, String color) {
         DictMembershipCategory c = new DictMembershipCategory();
         c.setId(id); c.setCode(code); c.setName(name); c.setColor(color); c.setSort(id.intValue());

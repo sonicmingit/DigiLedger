@@ -26,17 +26,30 @@
       <view class="info-card">
         <view class="kv"><text class="k">分类 / 类型</text><text class="v">{{ detail.categoryName || "未分类" }} · {{ TYPE_TEXT[detail.billingType] }}</text></view>
         <view class="kv"><text class="k">当前状态</text><text class="v">{{ STATUS_TEXT[detail.status] }}</text></view>
-        <view v-if="detail.billingType === 'RECURRING'" class="kv"><text class="k">提醒阈值</text><text class="v">{{ detail.remindEnabled ? `${detail.effectiveRemindDays} 天` : "已静音" }}</text></view>
+        <view v-if="detail.billingType === 'RECURRING'" class="kv"><text class="k">续费意向</text><text class="v">{{ INTENT_TEXT[detail.renewalIntent] }}</text></view>
+        <view v-if="detail.billingType === 'RECURRING'" class="kv"><text class="k">提醒阈值</text><text class="v">{{ detail.remindEnabled ? `${detail.effectiveRemindDays ?? detail.remindDays ?? 30} 天` : "已静音" }}</text></view>
         <view v-if="detail.billingType === 'RECURRING' && detail.manualStatus !== 'STOPPED'" class="kv">
           <text class="k">自动续费</text>
-          <switch :checked="detail.renewalIntent === 'AUTO_RENEW'" color="#0f100e" @change="toggleAutoRenew" />
+          <view class="kv-right">
+            <text v-if="unactivatedCount > 0 && detail.renewalIntent !== 'AUTO_RENEW'" class="mutex-txt">有待启用流水</text>
+            <switch
+              :checked="detail.renewalIntent === 'AUTO_RENEW'"
+              :disabled="unactivatedCount > 0 && detail.renewalIntent !== 'AUTO_RENEW'"
+              color="#0f100e"
+              @change="toggleAutoRenew"
+            />
+          </view>
         </view>
+        <view v-if="detail.usePlatform" class="kv"><text class="k">使用平台</text><text class="v">{{ detail.usePlatform }}</text></view>
         <view v-if="detail.seatLimit" class="kv"><text class="k">设备/席位</text><text class="v">{{ detail.seatLimit }}</text></view>
-        <view v-if="detail.loginAccount" class="kv"><text class="k">登录账号</text><text class="v">{{ detail.loginAccount }}</text></view>
-        <view v-if="detail.loginEmail" class="kv"><text class="k">绑定邮箱</text><text class="v">{{ detail.loginEmail }}</text></view>
-        <view v-if="detail.loginPhone" class="kv"><text class="k">绑定手机</text><text class="v">{{ detail.loginPhone }}</text></view>
+        <view v-if="detail.loginAccount" class="kv"><text class="k">登录账号</text><text class="v" @click="copyVal(detail.loginAccount, '登录账号')">{{ detail.loginAccount }}</text></view>
+        <view v-if="detail.loginEmail" class="kv"><text class="k">绑定邮箱</text><text class="v" @click="copyVal(detail.loginEmail, '绑定邮箱')">{{ detail.loginEmail }}</text></view>
+        <view v-if="detail.loginPhone" class="kv"><text class="k">绑定手机</text><text class="v" @click="copyVal(detail.loginPhone, '绑定手机')">{{ detail.loginPhone }}</text></view>
         <view v-if="detail.quickLoginProviders?.length" class="kv"><text class="k">快捷登录</text><text class="v">{{ quickLoginText }}</text></view>
         <view v-if="!hasStructuredLogin && detail.accountHint" class="kv"><text class="k">账号提示</text><text class="v">{{ detail.accountHint }}</text></view>
+        <view v-if="detail.websiteUrl" class="kv"><text class="k">官网网址</text><text class="v link-txt" @click="copyVal(detail.websiteUrl, '官网链接')">复制链接</text></view>
+        <view v-if="detail.externalNoteUrl" class="kv"><text class="k">外部笔记</text><text class="v link-txt" @click="copyVal(detail.externalNoteUrl, '笔记链接')">复制链接</text></view>
+        <text v-if="detail.description" class="desc-txt">{{ detail.description }}</text>
       </view>
 
       <view v-if="detail.hasLicenseKey" class="license-card">
@@ -51,40 +64,89 @@
       </view>
 
       <view class="records-card">
-        <text class="sec-title">流水记录（¥{{ Number(detail.totalSpendCny || 0).toFixed(2) }} · {{ detail.recordCount }} 笔）</text>
+        <view class="rec-head-row">
+          <text class="sec-title" style="margin-bottom: 0">流水记录（¥{{ Number(detail.totalSpendCny || 0).toFixed(2) }} · {{ detail.recordCount }} 笔）</text>
+          <text v-if="unactivatedCount > 0" class="pending-badge">{{ unactivatedCount }} 笔待启用</text>
+        </view>
         <view v-if="!detail.records?.length" class="empty-rec">暂无流水记录</view>
-        <view v-for="r in detail.records" :key="r.id" class="rec-card">
+        <view
+          v-for="r in detail.records"
+          :key="r.id"
+          class="rec-card"
+          :class="{ unactivated: r.isEnabled === false }"
+        >
           <view class="rec-top">
-            <text class="rec-title">{{ RECORD_TEXT[r.recordType] }}{{ r.planName ? ` · ${r.planName}` : "" }}</text>
+            <view class="rec-title-wrap">
+              <text class="rec-title">{{ RECORD_TEXT[r.recordType] }}{{ r.planName ? ` · ${r.planName}` : "" }}</text>
+              <text v-if="detail.billingType === 'RECURRING' && r.isEnabled === false" class="tag-pill pending">待启用</text>
+            </view>
             <text class="rec-amt">{{ r.amountCny != null ? `¥${Number(r.amountCny).toFixed(2)}` : (r.originalAmount != null ? `${r.originalAmount} ${r.currency}` : "缺价") }}</text>
           </view>
           <text class="rec-meta">
             购入 {{ r.purchaseDate || "无日期" }}
+            <template v-if="r.isEnabled !== false && r.activatedDate && r.activatedDate !== r.purchaseDate"> · 启用 {{ r.activatedDate }}</template>
             <template v-if="r.platformName"> · {{ r.platformName }}</template>
           </text>
-          <text v-if="r.periodStart || r.periodEnd" class="rec-meta">
+          <text v-if="r.isEnabled === false" class="rec-meta pending-meta">
+            待启用 · 预估 {{ r.periodDays || 30 }} 天（启用后按启用日顺延）
+          </text>
+          <text v-else-if="r.periodStart || r.periodEnd" class="rec-meta">
             周期 {{ r.periodStart || "—" }} ~ {{ r.periodEnd || "—" }}
           </text>
           <text v-if="r.exhaustedDate" class="rec-meta">
             用完 {{ r.exhaustedDate }}
           </text>
-          <view v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP')" class="rec-ops">
-            <text v-if="r.durationDays != null" class="rec-calc">
+          <text v-if="r.currency !== 'CNY'" class="rec-meta">
+            原币 {{ r.originalAmount ?? "—" }} {{ r.currency }}
+            <template v-if="r.exchangeRate"> × {{ formatRate(r.exchangeRate) }}</template>
+          </text>
+          <text v-if="r.orderNo" class="rec-meta">订单号 {{ r.orderNo }}</text>
+          <text v-if="r.purchaseUrl" class="rec-meta link-txt" @click="copyVal(r.purchaseUrl, '购买链接')">购买链接（点击复制）</text>
+          <text v-if="r.notes" class="rec-meta">备注：{{ r.notes }}</text>
+          <view class="rec-ops">
+            <text v-if="detail.billingType === 'ONE_TIME' && r.durationDays != null" class="rec-calc">
               {{ r.isOngoing ? "进行中" : "持续" }} {{ r.durationDays }} 天{{ r.avgMonthlySpendCny != null ? ` · ¥${r.avgMonthlySpendCny.toFixed(2)}/月` : "" }}
             </text>
-            <picker
-              v-if="!r.exhaustedDate"
-              mode="date"
-              :start="r.purchaseDate || '2015-01-01'"
-              :end="todayIso"
-              @change="(e: any) => markExhaust(r.id, e.detail.value)"
-            >
-              <view class="mini-pill touch"><text>标记用完</text></view>
-            </picker>
-            <view v-else class="mini-pill muted touch" @click="undoExhaust(r.id)">
-              <text>撤销用完</text>
+            <view v-else />
+            <view class="rec-btn-group">
+              <picker
+                v-if="detail.billingType === 'RECURRING' && r.isEnabled === false"
+                mode="date"
+                :value="todayIso"
+                @change="(e: any) => activateRecord(r, e.detail.value)"
+              >
+                <view class="mini-pill touch"><text>启用</text></view>
+              </picker>
+              <picker
+                v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP') && !r.exhaustedDate"
+                mode="date"
+                :start="r.purchaseDate || '2015-01-01'"
+                :end="todayIso"
+                @change="(e: any) => markExhaust(r.id, e.detail.value)"
+              >
+                <view class="mini-pill touch"><text>标记用完</text></view>
+              </picker>
+              <view
+                v-else-if="detail.billingType === 'ONE_TIME' && r.exhaustedDate"
+                class="mini-pill muted touch"
+                @click="undoExhaust(r.id)"
+              >
+                <text>撤销用完</text>
+              </view>
+              <view class="mini-pill muted touch" @click="goEditRecord(r.id)">
+                <text>编辑</text>
+              </view>
+              <view class="mini-pill danger touch" @click="confirmDeleteRecord(r.id)">
+                <text>删除</text>
+              </view>
             </view>
           </view>
+        </view>
+      </view>
+
+      <view class="danger-zone">
+        <view class="delete-mem-btn touch" @click="confirmDeleteMembership">
+          <text>删除此会员及全部流水</text>
         </view>
       </view>
 
@@ -123,21 +185,30 @@ import { computed, ref } from "vue";
 import { onHide, onLoad, onShow, onUnload } from "@dcloudio/uni-app";
 import PageBackButton from "@/components/PageBackButton.vue";
 import MembershipIconBadge from "@/components/MembershipIconBadge.vue";
+import { todayLocalIso } from "@/utils/date";
 import {
+  INTENT_TEXT,
   QUICK_PROVIDER_OPTIONS,
   RECORD_TEXT,
   STATUS_TEXT,
   TYPE_TEXT,
   membershipApi,
   type MembershipDetail,
+  type MembershipQuickLogin,
+  type MembershipRecordItem,
 } from "@/services/memberships";
 
 const id = ref(0);
 const loading = ref(false);
 const error = ref("");
 const detail = ref<MembershipDetail>();
+const quickLogins = ref<MembershipQuickLogin[]>([]);
 const revealedKey = ref<string | null>(null);
-const todayIso = new Date().toISOString().slice(0, 10);
+const todayIso = computed(() => todayLocalIso());
+
+const unactivatedCount = computed(() =>
+  (detail.value?.records || []).filter((r) => r.isEnabled === false).length,
+);
 
 const activeQuotas = computed(() =>
   (detail.value?.records || []).filter(
@@ -153,7 +224,10 @@ const hasStructuredLogin = computed(() => {
 const quickLoginText = computed(() => {
   const d = detail.value;
   if (!d?.quickLoginProviders?.length) return "";
-  const map = new Map(QUICK_PROVIDER_OPTIONS.map((o) => [o.value, o.label]));
+  const map = new Map<string, string>(QUICK_PROVIDER_OPTIONS.map((o) => [o.value, o.label]));
+  for (const item of quickLogins.value) {
+    map.set(item.code, item.name);
+  }
   return d.quickLoginProviders
     .map((c) => (c === "OTHER" && d.quickLoginOther ? d.quickLoginOther : map.get(c) || c))
     .join(" / ");
@@ -187,13 +261,28 @@ const heroSub = computed(() => {
   return `最后有效日 ${d.currentExpireDate || "未填写"}（含当日）`;
 });
 
+const formatRate = (rate: number) => Number(Number(rate).toFixed(6)).toString();
+
+function copyVal(val: string | null | undefined, label: string) {
+  if (!val) return;
+  uni.setClipboardData({
+    data: val,
+    success: () => uni.showToast({ title: `已复制${label}`, icon: "none" }),
+  });
+}
+
 async function load() {
   if (!id.value) return;
   loading.value = true;
   error.value = "";
   revealedKey.value = null;
   try {
-    detail.value = await membershipApi.detail(id.value);
+    const [d, qls] = await Promise.all([
+      membershipApi.detail(id.value),
+      quickLogins.value.length ? Promise.resolve(quickLogins.value) : membershipApi.quickLogins().catch(() => []),
+    ]);
+    detail.value = d;
+    quickLogins.value = qls;
   } catch (e) {
     error.value = (e as Error).message || "加载失败";
   } finally {
@@ -220,9 +309,14 @@ async function handleReveal() {
 async function toggleAutoRenew(e: any) {
   if (!detail.value) return;
   const enabled = Boolean(e?.detail?.value);
-  await membershipApi.updateIntent(detail.value.id, enabled ? "AUTO_RENEW" : "PLANNED");
-  uni.showToast({ title: enabled ? "已开启自动续费" : "已关闭自动续费", icon: "none" });
-  await load();
+  try {
+    await membershipApi.updateIntent(detail.value.id, enabled ? "AUTO_RENEW" : "PLANNED");
+    uni.showToast({ title: enabled ? "已开启自动续费" : "已关闭自动续费", icon: "none" });
+  } catch (err) {
+    uni.showToast({ title: (err as Error).message || "操作失败", icon: "none" });
+  } finally {
+    await load();
+  }
 }
 
 async function toggleIntent() {
@@ -234,6 +328,22 @@ async function toggleIntent() {
     load();
   } catch (e) {
     uni.showToast({ title: (e as Error).message, icon: "none" });
+  }
+}
+
+async function activateRecord(r: MembershipRecordItem, dateStr: string) {
+  if (!detail.value || !dateStr) return;
+  try {
+    await membershipApi.activateRecord(detail.value.id, r.id, {
+      activatedDate: dateStr,
+      periodDays: r.periodDays ?? null,
+      billingCycleSnapshot: r.billingCycleSnapshot ?? null,
+      periodEnd: null,
+    });
+    uni.showToast({ title: "已启用并顺延到期日", icon: "success" });
+    await load();
+  } catch (e) {
+    uni.showToast({ title: (e as Error).message || "启用失败", icon: "none" });
   }
 }
 
@@ -259,8 +369,51 @@ async function undoExhaust(recordId: number) {
   }
 }
 
+function confirmDeleteRecord(recordId: number) {
+  if (!detail.value) return;
+  const mid = detail.value.id;
+  uni.showModal({
+    title: "删除流水",
+    content: "确认删除该条流水？主档到期日与状态将自动重算。",
+    confirmColor: "#dc2626",
+    success: async (res) => {
+      if (!res.confirm) return;
+      try {
+        await membershipApi.deleteRecord(mid, recordId);
+        uni.showToast({ title: "流水已删除", icon: "success" });
+        await load();
+      } catch (e) {
+        uni.showToast({ title: (e as Error).message || "删除失败", icon: "none" });
+      }
+    },
+  });
+}
+
+function confirmDeleteMembership() {
+  if (!detail.value) return;
+  const mid = detail.value.id;
+  const name = detail.value.name;
+  uni.showModal({
+    title: "删除数字会员",
+    content: `确认删除「${name}」及其全部消费流水？此操作不可撤销。`,
+    confirmColor: "#dc2626",
+    success: async (res) => {
+      if (!res.confirm) return;
+      try {
+        await membershipApi.deleteMembership(mid);
+        uni.showToast({ title: "已删除", icon: "success" });
+        setTimeout(() => uni.navigateBack(), 350);
+      } catch (e) {
+        uni.showToast({ title: (e as Error).message || "删除失败", icon: "none" });
+      }
+    },
+  });
+}
+
 const goEdit = () => uni.navigateTo({ url: `/pages/memberships/editor?mode=edit&id=${id.value}` });
 const goAddRecord = () => uni.navigateTo({ url: `/pages/memberships/editor?mode=record&id=${id.value}` });
+const goEditRecord = (recordId: number) =>
+  uni.navigateTo({ url: `/pages/memberships/editor?mode=record&id=${id.value}&recordId=${recordId}` });
 
 onLoad((q) => {
   id.value = Number(q?.id || 0);
@@ -271,7 +424,7 @@ onUnload(() => { revealedKey.value = null; });
 </script>
 
 <style scoped>
-.m-detail-page { padding: calc(max(var(--status-bar-height, 0px), 12px) + 10px) 16px 100px; background: #f5f6f3; min-height: 100vh; }
+.m-detail-page { padding: calc(max(var(--status-bar-height, 0px), 12px) + 10px) 16px 110px; background: #f5f6f3; min-height: 100vh; }
 .top-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .top-title { font-size: 17px; font-weight: 700; color: #171915; }
 .top-right-btn { padding: 7px 14px; border-radius: 999px; background: #eef0eb; font-size: 12px; font-weight: 600; color: #171915; }
@@ -283,22 +436,36 @@ onUnload(() => { revealedKey.value = null; });
 .hero-val { display: block; margin-top: 12px; font-size: 28px; font-weight: 800; color: #b7ff3c; }
 .hero-sub { display: block; margin-top: 4px; font-size: 12.5px; color: rgba(255,255,255,0.78); }
 .info-card, .license-card, .records-card { padding: 16px; border-radius: 18px; background: #fff; border: 1px solid #ecefe8; margin-bottom: 12px; }
-.kv { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; }
-.k { color: #7a8075; }
-.v { color: #171915; font-weight: 600; }
+.kv { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; font-size: 13px; }
+.kv-right { display: flex; align-items: center; gap: 8px; }
+.mutex-txt { font-size: 11px; color: #a6670b; }
+.k { color: #7a8075; flex: 0 0 auto; }
+.v { color: #171915; font-weight: 600; text-align: right; word-break: break-all; }
+.link-txt { color: #2563eb; }
+.desc-txt { display: block; margin-top: 8px; font-size: 12px; color: #4e534b; line-height: 1.5; }
 .sec-title { display: block; font-size: 14px; font-weight: 700; color: #171915; margin-bottom: 10px; }
+.rec-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.pending-badge { padding: 2px 8px; border-radius: 999px; background: #fff3d9; color: #a6670b; font-size: 11px; font-weight: 600; }
 .license-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: #f5f6f3; }
 .key-txt { font-size: 14px; font-weight: 700; word-break: break-all; }
 .dark-mini { padding: 6px 12px; border-radius: 999px; background: #0f100e; color: #fff; font-size: 11px; font-weight: 600; flex: 0 0 auto; }
 .hint-txt { display: block; margin-top: 6px; font-size: 11px; color: #7a8075; }
 .empty-rec { padding: 18px 0; text-align: center; font-size: 12px; color: #7a8075; }
-.rec-card { padding: 12px; border-radius: 14px; background: #f8f9f6; margin-bottom: 8px; }
-.rec-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; }
+.rec-card { padding: 12px; border-radius: 14px; background: #f8f9f6; margin-bottom: 8px; border: 1px solid transparent; }
+.rec-card.unactivated { background: #fffdf5; border-style: dashed; border-color: #e8cf8a; }
+.rec-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.rec-title-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.tag-pill.pending { padding: 1px 7px; border-radius: 999px; background: #fff3d9; color: #a6670b; font-size: 10.5px; font-weight: 700; }
 .rec-meta { display: block; margin-top: 4px; font-size: 11px; color: #7a8075; }
-.rec-ops { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.pending-meta { color: #a6670b; }
+.rec-ops { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.rec-btn-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rec-calc { font-size: 11px; color: #4e534b; }
 .mini-pill { padding: 4px 10px; border-radius: 999px; background: #b7ff3c; color: #0f100e; font-size: 11px; font-weight: 700; }
 .mini-pill.muted { background: #eef0eb; color: #4e534b; }
+.mini-pill.danger { background: #feeaea; color: #c03636; }
+.danger-zone { margin-top: 4px; margin-bottom: 12px; }
+.delete-mem-btn { height: 42px; border-radius: 14px; background: #fff; border: 1px solid #f5c2c2; color: #c03636; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .bottom-bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #ecefe8; }
 .sec-btn { flex: 0 0 110px; height: 46px; border-radius: 999px; background: #eef0eb; color: #171915; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .sec-btn.dark { background: #0f100e; color: #fff; }

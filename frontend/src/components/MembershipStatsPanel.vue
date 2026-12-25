@@ -155,7 +155,7 @@ async function downloadExport(format: 'json' | 'csv', scope: 'memberships' | 're
   try {
     const res = await exportMemberships(format, scope)
     const text = typeof res.content === 'string' ? res.content : JSON.stringify(res.content, null, 2)
-    const blob = new Blob([format === 'csv' ? `\uFEFF${text}` : text], {
+    const blob = new Blob([text], {
       type: res.contentType || (format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8'),
     })
     const url = URL.createObjectURL(blob)

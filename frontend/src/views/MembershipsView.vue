@@ -220,7 +220,7 @@
                 <button
                   type="button"
                   class="action-chip lime"
-                  @click.stop="goDetail(item.id)"
+                  @click.stop="onPrimaryAction(item)"
                 >
                   {{ primaryActionLabel(item) }}
                 </button>
@@ -302,7 +302,7 @@
                   </td>
                   <td class="col-actions" @click.stop>
                     <div class="row-actions">
-                      <button type="button" class="action-chip lg lime" @click.stop="goDetail(item.id)">
+                      <button type="button" class="action-chip lg lime" @click.stop="onPrimaryAction(item)">
                         {{ primaryActionLabel(item) }}
                       </button>
                       <button type="button" class="action-chip lg" @click.stop="openEdit(item.id)">编辑</button>
@@ -676,6 +676,14 @@ async function confirmDelete() {
 
 function goDetail(id: number) {
   router.push(`/memberships/${id}`)
+}
+
+function onPrimaryAction(item: MembershipListItem) {
+  if (primaryActionLabel(item) === '续费') {
+    router.push({ path: `/memberships/${item.id}`, query: { action: 'renew' } })
+    return
+  }
+  goDetail(item.id)
 }
 
 async function onSaved(id: number) {

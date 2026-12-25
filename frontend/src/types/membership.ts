@@ -321,6 +321,8 @@ export interface MembershipCreatePayload {
   externalNoteUrl?: string | null
   description?: string | null
   notes?: string | null
+  legacyFirstPurchaseDate?: string | null
+  legacyExpireDate?: string | null
   longTermUntil?: string | null
   remindEnabled?: boolean
   remindDays?: number | null

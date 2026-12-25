@@ -81,6 +81,12 @@
           </view>
         </view>
       </view>
+      <view v-if="hasMore" class="load-more touch" @click="loadMore">
+        <text>{{ loadingMore ? "加载中…" : `加载更多（已显示 ${items.length} / ${total}）` }}</text>
+      </view>
+      <view v-else-if="items.length > 0" class="load-done">
+        <text>已加载全部 {{ total }} 项</text>
+      </view>
     </view>
 
     <view class="fab touch" :class="{ 'above-dock': intent !== 'record' }" role="button" aria-label="新增数字会员" @click="goNew">
@@ -93,7 +99,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onLoad, onPullDownRefresh, onShow } from "@dcloudio/uni-app";
+import { onLoad, onPullDownRefresh, onReachBottom, onShow } from "@dcloudio/uni-app";
 import BottomNav from "@/components/BottomNav.vue";
 import PageBackButton from "@/components/PageBackButton.vue";
 import MembershipIconBadge from "@/components/MembershipIconBadge.vue";
@@ -113,8 +119,13 @@ const expireIdx = ref(0);
 const catIdx = ref(0);
 const categories = ref<MembershipCategory[]>([]);
 const loading = ref(false);
+const loadingMore = ref(false);
 const error = ref("");
 const items = ref<MembershipListItem[]>([]);
+const pageNum = ref(1);
+const pageSize = 20;
+const total = ref(0);
+const hasMore = computed(() => items.value.length < total.value);
 const expiring = ref<MembershipExpiringResponse>();
 const topExpiring = computed(() => expiring.value?.items?.[0] || null);
 
@@ -157,13 +168,15 @@ function buildFilterParams() {
 async function load() {
   loading.value = true;
   error.value = "";
+  pageNum.value = 1;
   try {
     const [page, exp, cats] = await Promise.all([
-      membershipApi.list({ page: 1, pageSize: 100, ...buildFilterParams() }),
+      membershipApi.list({ page: 1, pageSize, ...buildFilterParams() }),
       membershipApi.expiring(3).catch(() => undefined),
       categories.value.length ? Promise.resolve(categories.value) : membershipApi.categories().catch(() => []),
     ]);
     items.value = page.items || [];
+    total.value = page.total || 0;
     expiring.value = exp;
     categories.value = cats;
   } catch (e) {
@@ -171,6 +184,26 @@ async function load() {
   } finally {
     loading.value = false;
     uni.stopPullDownRefresh();
+  }
+}
+
+async function loadMore() {
+  if (loading.value || loadingMore.value || !hasMore.value) return;
+  loadingMore.value = true;
+  try {
+    const nextPage = pageNum.value + 1;
+    const page = await membershipApi.list({ page: nextPage, pageSize, ...buildFilterParams() });
+    const nextItems = page.items || [];
+    const seen = new Set(items.value.map((it) => it.id));
+    for (const it of nextItems) {
+      if (!seen.has(it.id)) items.value.push(it);
+    }
+    pageNum.value = nextPage;
+    total.value = page.total || items.value.length;
+  } catch (e) {
+    uni.showToast({ title: (e as Error).message || "加载更多失败", icon: "none" });
+  } finally {
+    loadingMore.value = false;
   }
 }
 
@@ -240,6 +273,7 @@ onLoad((q) => {
 });
 onShow(() => { load(); });
 onPullDownRefresh(() => { load(); });
+onReachBottom(() => { loadMore(); });
 </script>
 
 <style scoped>
@@ -279,4 +313,6 @@ onPullDownRefresh(() => { load(); });
 .m-badge.muted { background: #eef0eb; color: #7a8075; }
 .fab { position: fixed; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom)); width: 52px; height: 52px; border-radius: 18px; background: #b7ff3c; color: #0f100e; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; box-shadow: 0 8px 20px rgba(15,16,14,0.16); z-index: 20; }
 .fab.above-dock { bottom: calc(92px + env(safe-area-inset-bottom)); }
+.load-more, .load-done { padding: 14px 0 8px; text-align: center; font-size: 12px; color: #7a8075; }
+.load-more { color: #171915; font-weight: 600; }
 </style>

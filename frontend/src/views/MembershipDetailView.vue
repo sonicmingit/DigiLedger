@@ -215,8 +215,20 @@
                     </div>
                     <div v-if="r.currency !== 'CNY'" class="rec-fx">
                       原币 {{ r.originalAmount ?? '—' }} {{ r.currency }}
-                      <template v-if="r.exchangeRate"> × {{ Number(r.exchangeRate).toFixed(2) }}</template>
+                      <template v-if="r.exchangeRate"> × {{ formatFxRate(r.exchangeRate) }}</template>
                       <template v-else-if="r.amountCny == null">（待补汇率/折算）</template>
+                    </div>
+                    <div v-if="r.orderNo || r.purchaseUrl" class="rec-extra">
+                      <span v-if="r.orderNo">订单号 {{ r.orderNo }}</span>
+                      <a
+                        v-if="r.purchaseUrl"
+                        :href="r.purchaseUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="ext-link"
+                      >
+                        购买链接 ↗
+                      </a>
                     </div>
                   </div>
                   <div class="rec-side">
@@ -327,6 +339,7 @@ import {
   updateMembershipIntent,
 } from '@/api/memberships'
 import { fetchPlatforms } from '@/api/settings'
+import { addDaysLocal, formatLocalDate, todayLocalIso } from '@/utils/date'
 import {
   BILLING_CYCLE_LABEL,
   BILLING_TYPE_LABEL,
@@ -374,38 +387,47 @@ const exhaustRecordId = ref<number | null>(null)
 const activateModalOpen = ref(false)
 const activating = ref(false)
 const activatingRecord = ref<MembershipRecordItem | null>(null)
-const activateDate = ref(new Date().toISOString().slice(0, 10))
+const activateDate = ref(todayLocalIso())
+const handledRenewQuery = ref(false)
 
 const unactivatedCount = computed(() =>
   (detail.value?.records || []).filter(r => r.isEnabled === false).length,
 )
 
-function addDaysIso(iso: string, days: number) {
-  const d = new Date(`${iso}T00:00:00`)
-  d.setDate(d.getDate() + days)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 function addDurationIso(startIso: string, cycle: string | null | undefined, days: number | null | undefined) {
   const d = new Date(`${startIso}T00:00:00`)
   if (cycle === 'YEARLY') {
-    d.setFullYear(d.getFullYear() + 1); d.setDate(d.getDate() - 1)
+    const targetDay = d.getDate()
+    d.setDate(1)
+    d.setFullYear(d.getFullYear() + 1)
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+    d.setDate(Math.min(targetDay, lastDay) - 1)
   } else if (cycle === 'QUARTERLY') {
-    d.setMonth(d.getMonth() + 3); d.setDate(d.getDate() - 1)
+    const targetDay = d.getDate()
+    d.setDate(1)
+    d.setMonth(d.getMonth() + 3)
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+    d.setDate(Math.min(targetDay, lastDay) - 1)
   } else if (cycle === 'MONTHLY') {
-    d.setMonth(d.getMonth() + 1); d.setDate(d.getDate() - 1)
+    const targetDay = d.getDate()
+    d.setDate(1)
+    d.setMonth(d.getMonth() + 1)
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+    d.setDate(Math.min(targetDay, lastDay) - 1)
   } else {
     d.setDate(d.getDate() + Math.max(1, days || 30) - 1)
   }
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return formatLocalDate(d)
 }
+
+const formatFxRate = (rate: number) => Number(Number(rate).toFixed(6)).toString()
 
 const activatePreview = computed(() => {
   const r = activatingRecord.value
   const d = detail.value
   if (!r || !d || !activateDate.value) return null
   const start = d.currentExpireDate && d.currentExpireDate >= activateDate.value
-    ? addDaysIso(d.currentExpireDate, 1)
+    ? addDaysLocal(d.currentExpireDate, 1)
     : activateDate.value
   const end = addDurationIso(start, r.billingCycleSnapshot || d.billingCycle, r.periodDays)
   return { start, end }
@@ -413,7 +435,7 @@ const activatePreview = computed(() => {
 
 function openActivate(r: MembershipRecordItem) {
   activatingRecord.value = r
-  activateDate.value = new Date().toISOString().slice(0, 10)
+  activateDate.value = todayLocalIso()
   activateModalOpen.value = true
 }
 
@@ -425,7 +447,7 @@ async function confirmActivate() {
       activatedDate: activateDate.value,
       periodDays: activatingRecord.value.periodDays ?? null,
       billingCycleSnapshot: activatingRecord.value.billingCycleSnapshot ?? null,
-      periodEnd: activatePreview.value?.end ?? null,
+      periodEnd: null,
     })
     activateModalOpen.value = false
     ElMessage.success('已启用并顺延最后有效期')
@@ -576,6 +598,13 @@ async function load() {
     platforms.value = plats
     usePlatformDict.value = ups
     quickLoginDict.value = qls
+    if (!handledRenewQuery.value && route.query.action === 'renew') {
+      handledRenewQuery.value = true
+      openNewRecord()
+      const nextQuery = { ...route.query }
+      delete nextQuery.action
+      router.replace({ path: route.path, query: nextQuery })
+    }
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -742,7 +771,8 @@ onBeforeUnmount(() => {
 .record-list { display: flex; flex-direction: column; gap: 12px; }
 .record-item { display: flex; justify-content: space-between; gap: 16px; padding: 16px; border-radius: 16px; background: #fafbf8; border: 1px solid #ecefe8; }
 .rec-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
-.rec-meta, .rec-period, .rec-calc, .rec-fx { margin-top: 5px; font-size: 12px; color: var(--dl-muted); }
+.rec-meta, .rec-period, .rec-calc, .rec-fx, .rec-extra { margin-top: 5px; font-size: 12px; color: var(--dl-muted); }
+.rec-extra { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .rec-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .rec-platform { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 3px; border-radius: 999px; background: #fff; border: 1px solid #e4e7e0; color: var(--dl-text-secondary); font-size: 11.5px; font-weight: 600; }
 .rec-calc { color: var(--dl-text-secondary); }

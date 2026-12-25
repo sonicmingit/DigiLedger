@@ -37,6 +37,14 @@
         <el-input v-model.trim="form.planName" maxlength="200" placeholder="如 续费 1 个月 / 50元 API 额度" />
       </el-form-item>
 
+      <div v-if="membership.billingType === 'RECURRING' && form.recordType === 'UPGRADE'" class="enable-row">
+        <div class="enable-copy">
+          <strong>顺延有效期</strong>
+          <span>开启后该升级记录将计入周期起止并顺延到期日</span>
+        </div>
+        <el-switch v-model="form.extendsPeriod" active-text="顺延" inactive-text="不顺延" />
+      </div>
+
       <div v-if="isRecurringPeriodType" class="enable-row">
         <div class="enable-copy">
           <strong>启用状态</strong>
@@ -69,7 +77,7 @@
       <div v-if="form.currency !== 'CNY'" class="dialog-grid">
         <el-form-item label="汇率">
           <div class="fx-input-wrap">
-            <el-input-number v-model="form.exchangeRate" :min="0.01" :step="0.01" :precision="2" controls-position="right" style="width: 100%" />
+            <el-input-number v-model="form.exchangeRate" :min="0.0001" :max="999999" :step="0.01" controls-position="right" style="width: 100%" />
             <button type="button" class="fx-refresh-btn" :disabled="fxLoading" @click="loadFxRate(form.currency)">
               {{ fxLoading ? '查询中…' : '获取实时' }}
             </button>
@@ -120,9 +128,14 @@
         <el-checkbox v-model="form.resumeFromStopped">同时恢复为「使用中 / 计划续费」</el-checkbox>
       </div>
 
-      <el-form-item label="订单号">
-        <el-input v-model.trim="form.orderNo" maxlength="100" />
-      </el-form-item>
+      <div class="dialog-grid">
+        <el-form-item label="订单号">
+          <el-input v-model.trim="form.orderNo" maxlength="100" />
+        </el-form-item>
+        <el-form-item label="购买链接">
+          <el-input v-model.trim="form.purchaseUrl" maxlength="500" placeholder="https://..." />
+        </el-form-item>
+      </div>
       <el-form-item label="备注">
         <el-input v-model="form.notes" type="textarea" :rows="2" maxlength="10000" />
       </el-form-item>
@@ -142,6 +155,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import DictIconBadge from './DictIconBadge.vue'
 import { createMembershipRecord, fetchExchangeRate, updateMembershipRecord } from '@/api/memberships'
+import { addDaysLocal, calcExpireByDuration, todayLocalIso, type DurationUnit } from '@/utils/date'
 import {
   newClientRequestId,
   type MembershipDetail,
@@ -149,8 +163,6 @@ import {
   type MembershipRecordType,
 } from '@/types/membership'
 import type { PlatformItem } from '@/types'
-
-type DurationUnit = 'DAY' | 'MONTH' | 'YEAR'
 
 const props = defineProps<{
   open: boolean
@@ -175,40 +187,13 @@ const isEditRecord = computed(() => Boolean(props.record?.id))
 const wasUnactivated = computed(() => Boolean(isEditRecord.value && props.record?.isEnabled === false))
 const isAutoRenewOn = computed(() => props.membership.renewalIntent === 'AUTO_RENEW')
 
-const todayIso = () => new Date().toISOString().slice(0, 10)
-const addDays = (iso: string, days: number) => {
-  const d = new Date(`${iso}T00:00:00`)
-  d.setDate(d.getDate() + days)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-const calcExpireByDuration = (startIso: string | null, count: number, unit: DurationUnit): string | null => {
-  if (!startIso || !count || count < 1) return null
-  const d = new Date(`${startIso}T00:00:00`)
-  if (Number.isNaN(d.getTime())) return null
-  if (unit === 'DAY') {
-    d.setDate(d.getDate() + count - 1)
-  } else if (unit === 'MONTH') {
-    const targetDay = d.getDate()
-    d.setDate(1)
-    d.setMonth(d.getMonth() + count)
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-    d.setDate(Math.min(targetDay, lastDay) - 1)
-  } else {
-    const targetDay = d.getDate()
-    d.setDate(1)
-    d.setFullYear(d.getFullYear() + count)
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
-    d.setDate(Math.min(targetDay, lastDay) - 1)
-  }
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 const form = reactive<{
   recordType: MembershipRecordType
   planName: string
   platformId?: number | null
   purchaseDate: string | null
   activatedDate: string | null
+  extendsPeriod: boolean
   isEnabled: boolean
   applyToExpireDate: boolean
   periodStart: string | null
@@ -218,14 +203,16 @@ const form = reactive<{
   exchangeRate?: number | null
   amountCny?: number | null
   orderNo: string
+  purchaseUrl: string
   notes: string
   resumeFromStopped: boolean
 }>({
   recordType: 'RENEWAL',
   planName: '',
   platformId: null,
-  purchaseDate: todayIso(),
-  activatedDate: todayIso(),
+  purchaseDate: todayLocalIso(),
+  activatedDate: todayLocalIso(),
+  extendsPeriod: false,
   isEnabled: true,
   applyToExpireDate: true,
   periodStart: null,
@@ -235,6 +222,7 @@ const form = reactive<{
   exchangeRate: null,
   amountCny: null,
   orderNo: '',
+  purchaseUrl: '',
   notes: '',
   resumeFromStopped: false,
 })
@@ -274,7 +262,7 @@ const modalTitle = computed(() => {
 })
 
 const isRecurringPeriodType = computed(
-  () => props.membership.billingType === 'RECURRING' && form.recordType !== 'UPGRADE',
+  () => props.membership.billingType === 'RECURRING' && (form.recordType !== 'UPGRADE' || form.extendsPeriod),
 )
 const showPeriodFields = computed(() => isRecurringPeriodType.value && form.isEnabled)
 const estimatedDurationDays = computed(() => {
@@ -294,7 +282,7 @@ const isOlderBackfill = computed(() => {
 })
 
 const isRenewPrefill = computed(
-  () => !isEditRecord.value && form.isEnabled && props.membership.billingType === 'RECURRING' && Boolean(props.membership.currentExpireDate) && props.membership.currentExpireDate! >= todayIso(),
+  () => !isEditRecord.value && isRecurringPeriodType.value && form.isEnabled && Boolean(props.membership.currentExpireDate) && props.membership.currentExpireDate! >= todayLocalIso(),
 )
 
 function inferDuration(startIso: string | null | undefined, endIso: string | null | undefined): { count: number; unit: DurationUnit } {
@@ -334,9 +322,10 @@ async function loadFxRate(cur: string) {
   fxLoading.value = true
   try {
     const res = await fetchExchangeRate(cur)
-    const rounded = Number(Number(res.rate).toFixed(2))
-    form.exchangeRate = rounded
-    fxHint.value = `实时 1 ${cur} ≈ ¥${rounded.toFixed(2)} · ${res.source}`
+    const rawRate = Number(res.rate)
+    const normalized = Number(rawRate.toFixed(rawRate < 1 ? 6 : 4))
+    form.exchangeRate = normalized
+    fxHint.value = `实时 1 ${cur} ≈ ¥${normalized.toString()} · ${res.source}`
     recalcCny()
   } catch {
     fxHint.value = '暂未获取到实时汇率，可手动填写'
@@ -354,14 +343,30 @@ watch(() => form.purchaseDate, (pd) => {
 watch(() => form.isEnabled, (enabled) => {
   if (hydrating.value) return
   if (enabled) {
-    if (!form.activatedDate) form.activatedDate = form.purchaseDate || todayIso()
+    if (!form.activatedDate) form.activatedDate = form.purchaseDate || todayLocalIso()
     const baseStart = props.membership.currentExpireDate && props.membership.currentExpireDate >= form.activatedDate
-      ? addDays(props.membership.currentExpireDate, 1)
+      ? addDaysLocal(props.membership.currentExpireDate, 1)
       : form.activatedDate
     form.periodStart = baseStart
     syncPeriodEnd()
   } else {
     form.activatedDate = null
+    form.periodStart = null
+    form.periodEnd = null
+  }
+})
+watch(() => form.extendsPeriod, (ext) => {
+  if (hydrating.value || props.membership.billingType !== 'RECURRING' || form.recordType !== 'UPGRADE') return
+  if (ext && form.isEnabled) {
+    if (!form.activatedDate) form.activatedDate = form.purchaseDate || todayLocalIso()
+    if (!form.periodStart) {
+      const base = form.activatedDate
+      form.periodStart = props.membership.currentExpireDate && props.membership.currentExpireDate >= base
+        ? addDaysLocal(props.membership.currentExpireDate, 1)
+        : base
+    }
+    syncPeriodEnd()
+  } else if (!ext) {
     form.periodStart = null
     form.periodEnd = null
   }
@@ -415,15 +420,17 @@ watch(
         platformId: r.platformId ?? null,
         purchaseDate: r.purchaseDate ?? null,
         activatedDate: r.activatedDate ?? (rEnabled ? (r.purchaseDate ?? null) : null),
+        extendsPeriod: Boolean(r.extendsPeriod),
         isEnabled: rEnabled,
         applyToExpireDate: false,
         periodStart: r.periodStart ?? null,
         periodEnd: r.periodEnd ?? null,
         originalAmount: r.originalAmount ?? null,
         currency: cur,
-        exchangeRate: cur !== 'CNY' && r.exchangeRate != null ? Number(Number(r.exchangeRate).toFixed(2)) : null,
+        exchangeRate: cur !== 'CNY' && r.exchangeRate != null ? Number(r.exchangeRate) : null,
         amountCny: cur !== 'CNY' ? (r.amountCny ?? null) : null,
         orderNo: r.orderNo || '',
+        purchaseUrl: r.purchaseUrl || '',
         notes: r.notes || '',
         resumeFromStopped: false,
       })
@@ -433,7 +440,7 @@ watch(
       return
     }
     const last = props.membership.records?.[0]
-    const today = todayIso()
+    const today = todayLocalIso()
     const defType: MembershipRecordType =
       props.membership.billingType === 'RECURRING'
         ? 'RENEWAL'
@@ -442,7 +449,7 @@ watch(
           : 'UPGRADE'
     const baseStart =
       props.membership.currentExpireDate && props.membership.currentExpireDate >= today
-        ? addDays(props.membership.currentExpireDate, 1)
+        ? addDaysLocal(props.membership.currentExpireDate, 1)
         : today
 
     if (props.membership.billingCycle === 'YEARLY') {
@@ -462,6 +469,7 @@ watch(
       platformId: last?.platformId ?? null,
       purchaseDate: today,
       activatedDate: today,
+      extendsPeriod: false,
       isEnabled: true,
       applyToExpireDate: true,
       periodStart: props.membership.billingType === 'RECURRING' ? baseStart : null,
@@ -471,9 +479,10 @@ watch(
           : null,
       originalAmount: last?.originalAmount ?? null,
       currency: nextCurrency,
-      exchangeRate: nextCurrency !== 'CNY' && last?.exchangeRate != null ? Number(Number(last.exchangeRate).toFixed(2)) : null,
+      exchangeRate: nextCurrency !== 'CNY' && last?.exchangeRate != null ? Number(last.exchangeRate) : null,
       amountCny: nextCurrency !== 'CNY' ? (last?.amountCny ?? null) : null,
       orderNo: '',
+      purchaseUrl: '',
       notes: '',
       resumeFromStopped: props.membership.manualStatus === 'STOPPED',
     })
@@ -495,6 +504,7 @@ async function submit() {
         planName: form.planName || null,
         platformId: form.platformId ?? null,
         purchaseDate: form.purchaseDate || null,
+        extendsPeriod: props.membership.billingType === 'RECURRING' && form.recordType === 'UPGRADE' ? form.extendsPeriod : false,
         isEnabled: isRecurringPeriodType.value ? form.isEnabled : true,
         activatedDate: showPeriodFields.value ? (form.activatedDate || form.purchaseDate || null) : null,
         billingCycleSnapshot: isRecurringPeriodType.value ? currentCycleSnapshot.value : null,
@@ -506,6 +516,7 @@ async function submit() {
         exchangeRate: form.currency === 'CNY' ? null : (form.exchangeRate ?? null),
         amountCny: form.currency === 'CNY' ? null : (form.amountCny ?? null),
         orderNo: form.orderNo || null,
+        purchaseUrl: form.purchaseUrl || null,
         notes: form.notes || null,
       })
       ElMessage.success('流水已更新')
@@ -516,6 +527,7 @@ async function submit() {
         planName: form.planName || null,
         platformId: form.platformId ?? null,
         purchaseDate: form.purchaseDate || null,
+        extendsPeriod: props.membership.billingType === 'RECURRING' && form.recordType === 'UPGRADE' ? form.extendsPeriod : false,
         isEnabled: isRecurringPeriodType.value ? form.isEnabled : true,
         activatedDate: showPeriodFields.value ? (form.activatedDate || form.purchaseDate || null) : null,
         billingCycleSnapshot: isRecurringPeriodType.value ? currentCycleSnapshot.value : null,
@@ -528,6 +540,7 @@ async function submit() {
         exchangeRate: form.currency === 'CNY' ? undefined : (form.exchangeRate ?? null),
         amountCny: form.currency === 'CNY' ? undefined : (form.amountCny ?? null),
         orderNo: form.orderNo || null,
+        purchaseUrl: form.purchaseUrl || null,
         notes: form.notes || null,
         expectedCurrentExpireDate:
           form.recordType === 'RENEWAL' && form.isEnabled ? (props.membership.currentExpireDate ?? null) : undefined,
