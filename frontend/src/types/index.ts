@@ -82,12 +82,25 @@ export interface AssetPredecessor {
   status: AssetStatus; coverImageUrl?: string; primaryPrice: number | null; primaryPurchaseDate: string | null
   primaryPriceDelta?: number | null; purchaseGapDays?: number | null
 }
+export type SpendingGranularity = 'year' | 'month' | 'week'
+export interface DashboardAssetInsight {
+  activeInvestTotal: number
+  soldInvestTotal: number
+  soldRecoveryTotal: number
+  soldCount: number
+  idleInvestTotal: number
+  idleAndPendingCount: number
+  topActiveAssets: AssetSummary[]
+  topIdleAssets: AssetSummary[]
+  topDailyCostAssets: AssetSummary[]
+}
 export interface DashboardSummary {
   totalAssetValue: number; assetCount: number; activeCount: number; idleCount: number; pendingSaleCount: number
   avgDailyCost: number; monthValueChangeRate: number; monthCostChangeRate: number
   statusDistribution: Array<{ status: string; count: number }>
   categoryDistribution: Array<{ categoryId: number; categoryName: string; value: number; count: number }>
   valueTrend: Array<{ month: string; value: number }>; recentAssets: AssetSummary[]
+  assetInsight?: DashboardAssetInsight | null
 }
 export interface DashboardSpending {
   totalSpend: number; primarySpend: number; accessorySpend: number; serviceSpend: number

@@ -154,9 +154,14 @@
         <text class="label">会员 / 软件名称 <text class="req">*</text></text>
         <input v-model="form.name" class="input-box" placeholder="如 GPT Plus、DeepSeek API、Quicker" />
 
-        <text class="label">独立分类</text>
+        <text class="label">分类</text>
         <picker :range="catNames" :value="catIdx" @change="onCategoryChange">
-          <view class="picker-box"><text>{{ selectedCatName }}</text></view>
+          <view class="picker-box">
+            <view class="cat-picker-inline">
+              <view v-if="selectedCatColor" class="cat-dot-mobile" :style="{ background: selectedCatColor }" />
+              <text>{{ selectedCatName }}</text>
+            </view>
+          </view>
         </picker>
 
         <template v-if="form.billingType === 'RECURRING'">
@@ -491,6 +496,7 @@ const fxLoading = ref(false);
 const includeInitial = ref(true);
 const clearLicense = ref(false);
 const activatedDateTouched = ref(false);
+const periodStartTouched = ref(false);
 
 const durationCount = ref("1");
 const durationUnitValues: readonly DurationUnit[] = ["DAY", "MONTH", "YEAR"];
@@ -625,6 +631,10 @@ const catIdx = computed(() => {
   return idx >= 0 ? idx + 1 : 0;
 });
 const selectedCatName = computed(() => catNames.value[catIdx.value] || "未分类");
+const selectedCatColor = computed(() => {
+  if (form.categoryId == null) return "";
+  return categories.value.find((c) => c.id === form.categoryId)?.color || "";
+});
 
 const platformLabels = computed(() => ["不选择", ...platforms.value.map((p) => p.name)]);
 const platformIdx = computed(() => {
@@ -852,17 +862,29 @@ function onInitialEnabledChange(e: any) {
 function onPurchaseDateChange(e: any) {
   const val = String(e?.detail?.value || "");
   recForm.purchaseDate = val;
-  if (!isEditRecord.value && recForm.isEnabled && !activatedDateTouched.value) {
-    recForm.activatedDate = val;
+  if (!isEditRecord.value && recForm.isEnabled) {
+    if (!activatedDateTouched.value) {
+      recForm.activatedDate = val;
+    }
+    if (!periodStartTouched.value && val) {
+      recForm.periodStart = val;
+      syncMobilePeriodEnd();
+    }
   }
 }
 
 function onActivatedDateChange(e: any) {
   activatedDateTouched.value = true;
-  recForm.activatedDate = String(e?.detail?.value || "");
+  const val = String(e?.detail?.value || "");
+  recForm.activatedDate = val;
+  if (val) {
+    recForm.periodStart = val;
+    syncMobilePeriodEnd();
+  }
 }
 
 function onPeriodStartChange(e: any) {
+  periodStartTouched.value = true;
   recForm.periodStart = String(e?.detail?.value || "");
   syncMobilePeriodEnd();
 }
@@ -1288,6 +1310,8 @@ onLoad(async (q) => {
 .clear-btn { height: 42px; padding: 0 12px; border-radius: 12px; background: #eef0eb; color: #4e534b; display: flex; align-items: center; font-size: 12px; font-weight: 600; flex: 0 0 auto; }
 .dur-unit { min-width: 72px; justify-content: center; }
 .calc-hint { display: block; margin-top: 6px; font-size: 11.5px; color: #4e534b; }
+.cat-picker-inline { display: flex; align-items: center; gap: 8px; }
+.cat-dot-mobile { width: 8px; height: 8px; border-radius: 999px; flex: 0 0 8px; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 8px 12px; border-radius: 12px; background: #f5f6f3; }
 .switch-copy { flex: 1; min-width: 0; }
 .switch-label { display: block; font-size: 13px; font-weight: 600; color: #171915; }

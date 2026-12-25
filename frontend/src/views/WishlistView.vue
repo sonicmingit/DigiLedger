@@ -827,7 +827,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { dlConfirm } from '@/utils/confirm'
 import {
   convertWishlist,
   createWishlist,
@@ -1195,7 +1196,13 @@ function openDetail(item: WishlistItem) {
 
 async function remove(item: WishlistItem) {
   try {
-    await ElMessageBox.confirm(`确认删除「${item.name}」？`, '删除心愿', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+    await dlConfirm({
+      title: '删除心愿',
+      message: `确认删除「${item.name}」？`,
+      detail: '删除后该条心愿及其目标价记录将被移除，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
+    })
     await run(() => deleteWishlist(item.id), () => {
       if (selected.value?.id === item.id) detailOpen.value = false
     })

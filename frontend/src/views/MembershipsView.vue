@@ -14,21 +14,23 @@
     <MembershipStatsPanel v-if="activeTab === 'stats'" ref="statsRef" />
 
     <template v-else>
-      <!-- 简洁轻量提醒条（不喧宾夺主） -->
-      <div v-if="expiring && expiring.noticeCount > 0" class="calm-remind-bar">
+      <!-- 简洁轻量提醒条（点击直接筛选全部待关注项，单项名可直达详情） -->
+      <div v-if="expiring && expiring.noticeCount > 0" class="calm-remind-bar" :class="{ active: query.noticeOnly }">
         <span class="remind-left">
           <i class="remind-dot" :class="{ overdue: expiring.overdueCount > 0 }" aria-hidden="true" />
-          <span>到期提醒：{{ expiring.noticeCount }} 项待关注</span>
-          <template v-if="topExpiring">
+          <strong>到期提醒：{{ expiring.noticeCount }} 项待关注</strong>
+          <template v-for="item in previewExpiringItems" :key="item.id">
             <span class="remind-sep">·</span>
-            <span class="remind-detail">
-              {{ topExpiring.name }}
-              {{ topExpiring.daysRemaining < 0 ? `已逾期 ${Math.abs(topExpiring.daysRemaining)} 天` : `${topExpiring.daysRemaining} 天后到期` }}
-              <template v-if="topExpiring.renewalIntent === 'AUTO_RENEW'">（自动续费）</template>
-            </span>
+            <RouterLink :to="`/memberships/${item.id}`" class="remind-detail remind-item-link">
+              {{ item.name }}
+              {{ item.daysRemaining < 0 ? `已逾期 ${Math.abs(item.daysRemaining)} 天` : `${item.daysRemaining} 天后到期` }}
+              <template v-if="item.renewalIntent === 'AUTO_RENEW'">（自动续费）</template>
+            </RouterLink>
           </template>
         </span>
-        <RouterLink v-if="topExpiring" :to="`/memberships/${topExpiring.id}`" class="remind-link">查看 →</RouterLink>
+        <button type="button" class="remind-filter-btn" @click="toggleNoticeOnly">
+          {{ query.noticeOnly ? '已筛选待关注 · 取消筛选 ×' : `筛选查看全部 (${expiring.noticeCount}) →` }}
+        </button>
       </div>
 
       <!-- 统一曜石黑筛选控制条（1:1 复刻物品中心风格） -->
@@ -435,6 +437,7 @@ const query = reactive<MembershipListQuery>({
   categoryId: undefined,
   billingType: '',
   expireBucket: '',
+  noticeOnly: false,
   statusIn: undefined,
   sortBy: 'updatedAt',
   sortOrder: 'desc',
@@ -465,10 +468,11 @@ const activeFilterCount = computed(() => {
   if (query.categoryId) n++
   if (query.billingType) n++
   if (expireStatusFilter.value) n++
+  if (query.noticeOnly) n++
   return n
 })
 
-const topExpiring = computed(() => expiring.value?.items?.[0] || null)
+const previewExpiringItems = computed(() => (expiring.value?.items || []).slice(0, 2))
 const money = (v = 0) => `¥${Number(v || 0).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
 
 function spendDisplay(item: MembershipListItem) {
@@ -496,12 +500,29 @@ function selectTypeTab(val: MembershipBillingType | '') {
 function onExpireStatusChange(val?: string) {
   query.expireBucket = ''
   query.statusIn = undefined
+  query.noticeOnly = false
   if (val === 'WITHIN_30' || val === 'WITHIN_90' || val === 'OVERDUE') {
     query.expireBucket = val
     query.sortBy = 'expireDate'
     query.sortOrder = 'asc'
   } else if (val === 'STOPPED_LOST') {
     query.statusIn = 'STOPPED,LOST'
+  }
+  applyFilters()
+}
+
+function toggleNoticeOnly() {
+  const next = !query.noticeOnly
+  query.noticeOnly = next
+  if (next) {
+    expireStatusFilter.value = ''
+    query.expireBucket = ''
+    query.statusIn = undefined
+    query.sortBy = 'expireDate'
+    query.sortOrder = 'asc'
+  } else {
+    query.sortBy = 'updatedAt'
+    query.sortOrder = 'desc'
   }
   applyFilters()
 }
@@ -516,6 +537,7 @@ function resetFilters() {
   query.billingType = ''
   query.categoryId = undefined
   query.expireBucket = ''
+  query.noticeOnly = false
   query.statusIn = undefined
   query.sortBy = 'updatedAt'
   query.sortOrder = 'desc'
@@ -624,6 +646,7 @@ async function loadList() {
       ...query,
       q: query.q || undefined,
       expireBucket: query.expireBucket || undefined,
+      noticeOnly: query.noticeOnly || undefined,
       billingType: query.billingType || undefined,
       categoryId: query.categoryId || undefined,
     })
@@ -701,13 +724,27 @@ async function onSaved(id: number) {
 }
 
 watch(
-  () => route.query.expireBucket,
-  (b) => {
+  () => [route.query.expireBucket, route.query.categoryId, route.query.noticeOnly],
+  ([b, cid, notice]) => {
     if (typeof b === 'string' && ['WITHIN_30', 'WITHIN_90', 'OVERDUE'].includes(b)) {
       expireStatusFilter.value = b
       query.expireBucket = b as MembershipListQuery['expireBucket']
+      query.noticeOnly = false
       query.sortBy = 'expireDate'
       query.sortOrder = 'asc'
+    }
+    if (notice === '1' || notice === 'true') {
+      query.noticeOnly = true
+      query.expireBucket = ''
+      expireStatusFilter.value = ''
+      query.sortBy = 'expireDate'
+      query.sortOrder = 'asc'
+    }
+    if (cid !== undefined && cid !== null && String(cid).trim() !== '') {
+      const parsed = Number(cid)
+      if (Number.isFinite(parsed) && parsed > 0) {
+        query.categoryId = parsed
+      }
     }
   },
   { immediate: true },
@@ -742,14 +779,41 @@ onMounted(async () => {
   border: 1px solid #e5e8e0;
   font-size: 13px;
   color: var(--dl-text-secondary);
+  flex-wrap: wrap;
+  transition: background .15s, border-color .15s;
+}
+.calm-remind-bar.active {
+  background: var(--dl-black);
+  border-color: #262b22;
+  color: #e6ebe2;
 }
 .remind-left { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.remind-left strong { color: var(--dl-text); font-weight: 700; }
+.calm-remind-bar.active .remind-left strong { color: #fff; }
 .remind-dot { width: 8px; height: 8px; border-radius: 999px; background: #f5a623; flex: none; }
 .remind-dot.overdue { background: #d94b4b; }
 .remind-sep { color: var(--dl-muted); }
 .remind-detail { color: var(--dl-text); font-weight: 500; }
-.remind-link { padding: 4px 12px; border-radius: 999px; background: var(--dl-bg-alt); color: var(--dl-text); font-size: 12px; font-weight: 600; text-decoration: none; white-space: nowrap; }
-.remind-link:hover { background: #dfe2db; }
+.remind-item-link { text-decoration: none; padding: 2px 6px; border-radius: 6px; transition: background .15s; }
+.remind-item-link:hover { background: rgba(183, 255, 60, .28); }
+.calm-remind-bar.active .remind-detail { color: #dce3d6; }
+.remind-filter-btn {
+  border: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--dl-black);
+  color: var(--dl-lime);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity .15s;
+}
+.remind-filter-btn:hover { opacity: .88; }
+.calm-remind-bar.active .remind-filter-btn {
+  background: var(--dl-lime);
+  color: var(--dl-black);
+}
 
 /* 1. 曜石黑一体化筛选控制条（复刻物品中心） */
 .memberships-dark-bar {

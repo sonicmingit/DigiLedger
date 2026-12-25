@@ -28,9 +28,17 @@
           <el-form-item label="会员 / 软件名称" required>
             <el-input v-model.trim="form.name" maxlength="200" placeholder="如 GPT Plus、DeepSeek API、Quicker" />
           </el-form-item>
-          <el-form-item label="独立分类">
+          <el-form-item label="分类">
             <el-select v-model="form.categoryId" clearable placeholder="选择分类">
-              <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
+              <template v-if="selectedCategory" #prefix>
+                <i class="cat-dot" :style="{ background: selectedCategory.color || '#6B7280' }" />
+              </template>
+              <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id">
+                <span class="dl-cat-option">
+                  <i class="cat-dot" :style="{ background: c.color || '#6B7280' }" />
+                  <span>{{ c.name }}</span>
+                </span>
+              </el-option>
             </el-select>
           </el-form-item>
         </div>
@@ -374,11 +382,17 @@
                 type="date"
                 value-format="YYYY-MM-DD"
                 style="width: 100%"
-                @change="initialActivatedTouched = true"
+                @change="onInitialActivatedChange"
               />
             </el-form-item>
             <el-form-item label="权益开始日">
-              <el-date-picker v-model="rec.periodStart" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+              <el-date-picker
+                v-model="rec.periodStart"
+                type="date"
+                value-format="YYYY-MM-DD"
+                style="width: 100%"
+                @change="initialPeriodStartTouched = true"
+              />
             </el-form-item>
           </div>
           <div v-if="form.billingType === 'RECURRING'" class="form-grid">
@@ -671,6 +685,8 @@ const rec = reactive<{
 })
 
 const selectedPlatform = computed(() => props.platforms.find(p => p.id === rec.platformId))
+const selectedCategory = computed(() => props.categories.find(c => c.id === form.categoryId))
+const initialPeriodStartTouched = ref(false)
 const estimatedDurationDays = computed(() => {
   if (durationUnit.value === 'YEAR') return durationCount.value * 365
   if (durationUnit.value === 'MONTH') return durationCount.value * 30
@@ -710,10 +726,23 @@ async function loadFxRate(cur: string) {
   }
 }
 
+function onInitialActivatedChange(val: string | null) {
+  initialActivatedTouched.value = true
+  if (val) {
+    rec.periodStart = val
+    syncPeriodEnd()
+  }
+}
+
 watch(() => [rec.periodStart, rec.isEnabled, durationCount.value, durationUnit.value, form.billingType], syncPeriodEnd)
 watch(() => rec.purchaseDate, (pd) => {
-  if (!isEdit.value && rec.isEnabled && !initialActivatedTouched.value) {
-    rec.activatedDate = pd
+  if (!isEdit.value && rec.isEnabled) {
+    if (!initialActivatedTouched.value) {
+      rec.activatedDate = pd
+    }
+    if (!initialPeriodStartTouched.value) {
+      rec.periodStart = pd
+    }
   }
 })
 watch(() => rec.isEnabled, (enabled) => {
@@ -753,6 +782,7 @@ watch(
     if (!val) return
     clearLicense.value = false
     initialActivatedTouched.value = false
+    initialPeriodStartTouched.value = false
     fxHint.value = ''
     fetchMembershipLoginPresets().then(list => { loginPresets.value = list }).catch(() => { loginPresets.value = [] })
     fetchMembershipUsePlatforms().then(list => { usePlatformOptions.value = list }).catch(() => { usePlatformOptions.value = [] })
@@ -1005,6 +1035,8 @@ async function submit() {
 .fx-refresh-btn:disabled { opacity: .6; cursor: not-allowed; }
 .fx-hint { margin: 5px 0 0; font-size: 11px; color: var(--dl-muted); }
 .dl-icon-option { display: inline-flex; align-items: center; gap: 8px; }
+.dl-cat-option { display: inline-flex; align-items: center; gap: 8px; }
+.cat-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex: none; }
 .preset-manage-link { font-size: 11.5px; font-weight: 600; color: var(--dl-text-secondary); text-decoration: none; white-space: nowrap; }
 .preset-manage-link:hover { color: var(--dl-text); text-decoration: underline; }
 .login-mode-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }

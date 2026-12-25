@@ -1,7 +1,23 @@
 <template>
   <div class="page membership-detail-page">
     <div class="detail-top">
-      <RouterLink to="/memberships" class="secondary-button back-link">← 返回列表</RouterLink>
+      <div class="detail-crumb">
+        <RouterLink to="/memberships" class="back-pill">← 数字会员</RouterLink>
+        <template v-if="detail">
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <RouterLink
+            v-if="detail.categoryId"
+            class="crumb-cat crumb-link"
+            :to="{ path: '/memberships', query: { categoryId: String(detail.categoryId) } }"
+          >
+            <i v-if="detail.categoryColor" class="crumb-cat-dot" :style="{ background: detail.categoryColor }" />
+            <span>{{ detail.categoryName || '未分类' }}</span>
+          </RouterLink>
+          <span v-else class="crumb-cat">{{ detail.categoryName || '未分类' }}</span>
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <span class="crumb-name">{{ detail.name }}</span>
+        </template>
+      </div>
       <div v-if="detail" class="top-actions">
         <button type="button" class="secondary-button" @click="drawerOpen = true">编辑</button>
         <button
@@ -320,7 +336,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { dlConfirm } from '@/utils/confirm'
 import AsyncState from '@/components/AsyncState.vue'
 import DictIconBadge from '@/components/DictIconBadge.vue'
 import MembershipEditorDrawer from '@/components/MembershipEditorDrawer.vue'
@@ -682,7 +699,13 @@ async function undoExhaust(recordId: number) {
 async function removeRecord(recordId: number) {
   if (!detail.value) return
   try {
-    await ElMessageBox.confirm('确认删除这条消费记录？主档日期与状态将自动重算。', '删除确认', { type: 'warning' })
+    await dlConfirm({
+      title: '删除消费流水',
+      message: '确认删除这条消费记录？',
+      detail: '删除后主档首次购入日、到期日与累计支出将自动重算，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
+    })
     await deleteMembershipRecord(detail.value.id, recordId)
     ElMessage.success('记录已删除')
     await load()
@@ -694,7 +717,13 @@ async function removeRecord(recordId: number) {
 async function removeMembership() {
   if (!detail.value) return
   try {
-    await ElMessageBox.confirm(`确认删除「${detail.value.name}」及其全部流水？`, '删除确认', { type: 'warning' })
+    await dlConfirm({
+      title: '删除数字会员',
+      message: `确认删除「${detail.value.name}」及其全部流水？`,
+      detail: '删除后该会员及其关联购买、续费流水将被一并移除，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
+    })
     await deleteMembership(detail.value.id)
     ElMessage.success('档案已删除')
     router.push('/memberships')
@@ -715,7 +744,40 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .detail-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
-.back-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--dl-text); }
+.detail-crumb { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+.back-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #dfe3da;
+  color: var(--dl-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: border-color .15s, background .15s;
+}
+.back-pill:hover { border-color: var(--dl-black); background: #fafbf8; }
+.crumb-sep { color: #a6aca2; font-weight: 600; }
+.crumb-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--dl-bg-alt);
+  color: var(--dl-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background .15s, color .15s;
+}
+.crumb-cat.crumb-link:hover { background: #dfe3da; color: var(--dl-text); }
+.crumb-cat-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
+.crumb-name { font-weight: 800; color: var(--dl-text); font-size: 13px; }
 .top-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .danger-solid-btn { background: #dc2626; color: #fff; border: 0; }
 .danger-solid-btn:hover { background: #b91c1c; }

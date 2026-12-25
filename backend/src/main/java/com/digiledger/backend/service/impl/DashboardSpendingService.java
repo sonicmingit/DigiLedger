@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.temporal.WeekFields;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -27,6 +28,11 @@ public class DashboardSpendingService {
 
     public DashboardSpendingDTO getSpending(LocalDate dateFrom, LocalDate dateTo, Long categoryId,
                                              String type, Long platformId, String keyword, int page, int pageSize) {
+        return getSpending(dateFrom, dateTo, categoryId, type, platformId, keyword, "month", page, pageSize);
+    }
+
+    public DashboardSpendingDTO getSpending(LocalDate dateFrom, LocalDate dateTo, Long categoryId,
+                                             String type, Long platformId, String keyword, String granularity, int page, int pageSize) {
         if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "开始日期不能晚于结束日期");
         }
@@ -35,6 +41,10 @@ public class DashboardSpendingService {
         }
         if (type != null && !List.of("PRIMARY", "ACCESSORY", "SERVICE").contains(type)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "购买类型无效");
+        }
+        String gran = (granularity == null || granularity.isBlank()) ? "month" : granularity.trim().toLowerCase(Locale.ROOT);
+        if (!List.of("year", "month", "week").contains(gran)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "统计粒度仅支持 year / month / week");
         }
 
         Map<Long, DictCategory> categories = categoryMapper.findAll().stream()
@@ -46,7 +56,7 @@ public class DashboardSpendingService {
                 type, platformId, keyword == null ? null : keyword.trim());
         BigDecimal primary = BigDecimal.ZERO, accessory = BigDecimal.ZERO, service = BigDecimal.ZERO;
         Set<Long> assetIds = new HashSet<>();
-        Map<YearMonth, BigDecimal> months = new TreeMap<>();
+        Map<String, BigDecimal> trendBuckets = new TreeMap<>();
         Map<Long, CategoryAccumulator> grouped = new HashMap<>();
         for (SpendingPurchaseRow row : rows) {
             BigDecimal amount = amount(row);
@@ -57,13 +67,13 @@ public class DashboardSpendingService {
                 case "SERVICE" -> service = service.add(amount);
                 default -> throw new IllegalStateException("未知购买类型: " + row.getType());
             }
-            months.merge(YearMonth.from(row.getPurchaseDate()), amount, BigDecimal::add);
+            trendBuckets.merge(bucketKey(row.getPurchaseDate(), gran), amount, BigDecimal::add);
             Long groupId = groupCategory(row.getCategoryId(), categoryId, categories);
             grouped.computeIfAbsent(groupId, ignored -> new CategoryAccumulator()).add(amount);
         }
         BigDecimal total = primary.add(accessory).add(service);
-        List<DashboardSpendingDTO.MonthlySpend> monthlyTrend = months.entrySet().stream()
-                .map(e -> new DashboardSpendingDTO.MonthlySpend(e.getKey().toString(), e.getValue())).toList();
+        List<DashboardSpendingDTO.MonthlySpend> monthlyTrend = trendBuckets.entrySet().stream()
+                .map(e -> new DashboardSpendingDTO.MonthlySpend(e.getKey(), e.getValue())).toList();
         List<DashboardSpendingDTO.CategorySpend> categoryBreakdown = grouped.entrySet().stream()
                 .map(e -> new DashboardSpendingDTO.CategorySpend(e.getKey(), categoryName(e.getKey(), categoryId, categories),
                         e.getValue().amount, e.getValue().count))
@@ -79,6 +89,16 @@ public class DashboardSpendingService {
                         row.getPurchaseDate(), row.getPrice(), row.getShippingCost(), amount(row))).toList();
         return new DashboardSpendingDTO(total, primary, accessory, service, rows.size(), assetIds.size(),
                 monthlyTrend, categoryBreakdown, new DashboardSpendingDTO.Page(rows.size(), page, pageSize, items));
+    }
+
+    private String bucketKey(LocalDate date, String gran) {
+        return switch (gran) {
+            case "year" -> String.valueOf(date.getYear());
+            case "week" -> String.format("%04d-W%02d",
+                    date.get(WeekFields.ISO.weekBasedYear()),
+                    date.get(WeekFields.ISO.weekOfWeekBasedYear()));
+            default -> YearMonth.from(date).toString();
+        };
     }
 
     private BigDecimal amount(SpendingPurchaseRow row) {

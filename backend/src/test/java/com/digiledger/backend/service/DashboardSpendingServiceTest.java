@@ -76,6 +76,30 @@ class DashboardSpendingServiceTest {
         assertEquals("本分类直属", result.categoryBreakdown().get(1).categoryName());
     }
 
+    @Test void supportsYearMonthAndWeekGranularityAggregation() {
+        when(categories.findAll()).thenReturn(List.of(category(1, null, "数码")));
+        when(purchases.findPurchases(isNull(), isNull(), isNull(), isNull(), isNull(), isNull())).thenReturn(List.of(
+                row(1, 10, 1, "PRIMARY", "100.00", "0.00", "2025-12-20"),
+                row(2, 11, 1, "PRIMARY", "200.00", "0.00", "2026-01-05"),
+                row(3, 12, 1, "ACCESSORY", "50.00", "0.00", "2026-01-07")
+        ));
+
+        var byYear = service.getSpending(null, null, null, null, null, null, "year", 1, 20);
+        assertEquals(2, byYear.monthlyTrend().size());
+        assertEquals("2025", byYear.monthlyTrend().get(0).month());
+        assertEquals(new BigDecimal("100.00"), byYear.monthlyTrend().get(0).amount());
+        assertEquals("2026", byYear.monthlyTrend().get(1).month());
+        assertEquals(new BigDecimal("250.00"), byYear.monthlyTrend().get(1).amount());
+
+        var byWeek = service.getSpending(null, null, null, null, null, null, "week", 1, 20);
+        assertEquals(2, byWeek.monthlyTrend().size());
+        assertEquals("2025-W51", byWeek.monthlyTrend().get(0).month());
+        assertEquals("2026-W02", byWeek.monthlyTrend().get(1).month());
+        assertEquals(new BigDecimal("250.00"), byWeek.monthlyTrend().get(1).amount());
+
+        assertThrows(BizException.class, () -> service.getSpending(null, null, null, null, null, null, "day", 1, 20));
+    }
+
     private DictCategory category(long id, Long parent, String name) {
         DictCategory category = new DictCategory(); category.setId(id); category.setParentId(parent); category.setName(name); return category;
     }

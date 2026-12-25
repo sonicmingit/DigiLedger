@@ -88,7 +88,8 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { dlConfirm } from '@/utils/confirm'
 import { cleanupUnusedAttachments, fetchUnusedAttachments, uploadFile, type UnusedAttachment } from '@/api/files'
 import AttachmentDropzone from './AttachmentDropzone.vue'
 
@@ -138,10 +139,12 @@ async function scan() {
 
 async function removeSelected() {
   try {
-    await ElMessageBox.confirm(`将永久删除选中的 ${selectedKeys.value.length} 个文件，确认继续？`, '确认清理未使用文件', {
-      type: 'warning',
-      confirmButtonText: '确认删除',
-      cancelButtonText: '取消'
+    await dlConfirm({
+      title: '清理未使用文件',
+      message: `确认永久删除选中的 ${selectedKeys.value.length} 个未使用文件？`,
+      detail: '清理后对象存储中的对应文件将被永久移除，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
     })
     deleting.value = true
     await cleanupUnusedAttachments(selectedKeys.value)

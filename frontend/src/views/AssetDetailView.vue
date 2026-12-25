@@ -715,7 +715,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { dlConfirm } from '@/utils/confirm'
 import {
   createPurchase,
   deletePurchase,
@@ -1020,7 +1021,15 @@ const savePurchase = () => {
 }
 async function confirmDeletePurchase(record: PurchaseRecord) {
   if (!record.id) return
-  await ElMessageBox.confirm('确认删除该购买记录？删除后会重新计算物品投入与成本。', '删除购买记录', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' })
+  try {
+    await dlConfirm({
+      title: '删除购买记录',
+      message: '确认删除该购买记录？',
+      detail: '删除后会重新计算物品投入与日均成本，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
+    })
+  } catch { return }
   await execute(() => deletePurchase(record.id!), () => undefined, '购买记录已删除')
 }
 
@@ -1071,7 +1080,15 @@ const saveSale = () => {
 }
 async function confirmDeleteSale(record: SaleRecord) {
   if (!asset.value) return
-  await ElMessageBox.confirm('确认删除该出售记录？删除后会恢复相关状态并重新计算成本。', '删除出售记录', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' })
+  try {
+    await dlConfirm({
+      title: '删除出售记录',
+      message: '确认删除该出售记录？',
+      detail: '删除后会恢复物品相关状态并重新计算投入与成本，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
+    })
+  } catch { return }
   await execute(() => deleteSale(asset.value!.id, record.id), () => undefined, '出售记录已删除')
 }
 

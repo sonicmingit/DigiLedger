@@ -148,6 +148,7 @@ export const fetchMembershipSummary = (params?: {
   categoryId?: number | null
   billingType?: string
   granularity?: 'month' | 'year'
+  analysisYear?: number
 }) => http.get<MembershipSummary>('/memberships/summary', { params })
 
 export interface ExchangeRateResult {

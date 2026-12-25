@@ -295,7 +295,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { dlConfirm } from '@/utils/confirm'
 import { deleteAssetPriceHistory, fetchAssetPriceHistory } from '@/api/assets'
 import AssetPriceRecordDialog from '@/components/AssetPriceRecordDialog.vue'
 import PrimaryButton from '@/components/PrimaryButton.vue'
@@ -581,11 +582,13 @@ async function handleSaved() {
 
 async function confirmDelete(record: AssetPriceHistoryRecord) {
   try {
-    await ElMessageBox.confirm(
-      `确认删除 ${record.observedDate}（${money(record.price)}）这条价格记录？`,
-      '删除价格记录',
-      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
-    )
+    await dlConfirm({
+      title: '删除价格记录',
+      message: `确认删除 ${record.observedDate}（${money(record.price)}）这条价格记录？`,
+      detail: '删除后该条市场观察价将从价格走势中移除，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
+    })
     await deleteAssetPriceHistory(props.assetId, record.id)
     ElMessage.success('价格记录已删除')
     await load()

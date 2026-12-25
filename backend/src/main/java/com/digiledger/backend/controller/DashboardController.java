@@ -29,9 +29,10 @@ public class DashboardController {
             @RequestParam(name = "type", required = false) String type,
             @RequestParam(name = "platformId", required = false) Long platformId,
             @RequestParam(required = false, name = "q") String keyword,
+            @RequestParam(name = "granularity", defaultValue = "month") String granularity,
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
         return ApiResponse.success(spendingService.getSpending(dateFrom, dateTo, categoryId, type,
-                platformId, keyword, page, pageSize));
+                platformId, keyword, granularity, page, pageSize));
     }
 }

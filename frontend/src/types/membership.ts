@@ -208,6 +208,32 @@ export interface MembershipExpiringResponse {
   items: MembershipExpiringItem[]
 }
 
+export interface MembershipAnnualTopItem {
+  id: number
+  name: string
+  icon?: string | null
+  iconUrl?: string | null
+  billingType: MembershipBillingType
+  recordCount: number
+  spendCny: number
+}
+
+export interface MembershipAnnualAnalysis {
+  year: number
+  availableYears: number[]
+  totalSpendCny: number
+  prevYearSpendCny: number
+  yoyChangeRate?: number | null
+  recordCount: number
+  membershipCount: number
+  newMembershipCount: number
+  renewalSpendCny: number
+  initialSpendCny: number
+  renewalSharePercent: number
+  avgMonthlySpendCny: number
+  topMemberships: MembershipAnnualTopItem[]
+}
+
 export interface MembershipSummary {
   asOfDate: string
   totalSpendCny: number
@@ -238,6 +264,7 @@ export interface MembershipSummary {
     totalSpendCny: number
   }>
   trend: Array<{ bucket: string; amountCny: number; recordCount: number }>
+  annualAnalysis?: MembershipAnnualAnalysis | null
 }
 
 export interface MembershipPatchSnapshot {
@@ -263,6 +290,7 @@ export interface MembershipListQuery {
   platformId?: number | null
   expireBucket?: MembershipExpireBucket | ''
   withinDays?: number | null
+  noticeOnly?: boolean
   includeOverdue?: boolean
   includeMuted?: boolean
   sortBy?: 'expireDate' | 'totalSpend' | 'firstPurchaseDate' | 'updatedAt'

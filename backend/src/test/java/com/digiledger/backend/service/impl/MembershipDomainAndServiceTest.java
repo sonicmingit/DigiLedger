@@ -496,6 +496,60 @@ class MembershipDomainAndServiceTest {
         assertEquals(ErrorCode.MEMBERSHIP_IDEMPOTENCY_CONFLICT, idemEx2.getErrorCode());
     }
 
+    @Test
+    void testNoticeOnlyFilterAndAnnualAnalysisSummary() {
+        MembershipService service = new MembershipService(
+                membershipMapper, recordMapper, categoryMapper, platformMapper,
+                importSourceMapper, attachmentMapper, settingsService,
+                new DictIconHelper(storagePathHelper), storagePathHelper,
+                new MembershipCryptoHelper("", Map.of()), false
+        );
+
+        when(categoryMapper.findAll()).thenReturn(List.of(cat(1L, "ai", "AI 类", "#B7FF3C")));
+        when(settingsService.getDefaultRemindDays()).thenReturn(30);
+
+        LocalDate today = MembershipDomainSupport.todayShanghai();
+        int curYear = today.getYear();
+
+        DigitalMembership dueSoon = mem(601L, "ChatGPT Plus", 1L, "RECURRING", "MONTHLY", "AUTO_RENEW", null, true);
+        dueSoon.setCurrentExpireDate(today.plusDays(10));
+        DigitalMembership customDue = mem(602L, "Cursor Pro", 1L, "RECURRING", "YEARLY", "PLANNED", null, true);
+        customDue.setRemindDays(60);
+        customDue.setCurrentExpireDate(today.plusDays(45)); // 自定义 60 天阈值命中待关注
+        DigitalMembership farFuture = mem(603L, "88VIP", 1L, "RECURRING", "YEARLY", "AUTO_RENEW", null, true);
+        farFuture.setCurrentExpireDate(today.plusDays(200));
+
+        List<MembershipRecord> recs = List.of(
+                rec(701L, 601L, "RENEWAL", LocalDate.of(curYear, 6, 1), LocalDate.of(curYear, 6, 1), today.plusDays(10), "MONTHLY", null, "145.00", "CNY", "1.000000", "145.00"),
+                rec(702L, 601L, "RENEWAL", LocalDate.of(curYear - 1, 6, 1), LocalDate.of(curYear - 1, 6, 1), LocalDate.of(curYear - 1, 7, 1), "MONTHLY", null, "100.00", "CNY", "1.000000", "100.00"),
+                rec(703L, 602L, "INITIAL", LocalDate.of(curYear, 2, 1), LocalDate.of(curYear, 2, 1), today.plusDays(45), "YEARLY", null, "300.00", "CNY", "1.000000", "300.00")
+        );
+        when(membershipMapper.findAllActive()).thenReturn(List.of(dueSoon, customDue, farFuture));
+        when(recordMapper.findByMembershipIds(anyList())).thenReturn(recs);
+
+        // noticeOnly=true 精确命中 2 条（含自定义 60 天阈值）并按到期日升序
+        var noticePage = service.list(null, null, null, null, null, null, null, null, null, true, false, false, null, null, 1, 20);
+        assertEquals(2, noticePage.total());
+        assertEquals(601L, noticePage.items().get(0).id());
+        assertEquals(602L, noticePage.items().get(1).id());
+
+        // summary 年度分析校验
+        SummaryDTO sum = service.summary(null, null, null, null, "year", curYear);
+        assertNotNull(sum.annualAnalysis());
+        assertEquals(curYear, sum.annualAnalysis().year());
+        assertEquals(new BigDecimal("445.00"), sum.annualAnalysis().totalSpendCny());
+        assertEquals(new BigDecimal("100.00"), sum.annualAnalysis().prevYearSpendCny());
+        assertEquals(new BigDecimal("345.0"), sum.annualAnalysis().yoyChangeRate());
+        assertEquals(2, sum.annualAnalysis().recordCount());
+        assertEquals(2, sum.annualAnalysis().membershipCount());
+        assertEquals(1, sum.annualAnalysis().newMembershipCount());
+        assertEquals(new BigDecimal("145.00"), sum.annualAnalysis().renewalSpendCny());
+        assertEquals(new BigDecimal("300.00"), sum.annualAnalysis().initialSpendCny());
+        assertEquals(2, sum.annualAnalysis().topMemberships().size());
+        assertEquals(602L, sum.annualAnalysis().topMemberships().get(0).id());
+        assertEquals(new BigDecimal("300.00"), sum.annualAnalysis().topMemberships().get(0).spendCny());
+    }
+
     private DictMembershipCategory cat(Long id, String code, String name, String color) {
         DictMembershipCategory c = new DictMembershipCategory();
         c.setId(id); c.setCode(code); c.setName(name); c.setColor(color); c.setSort(id.intValue());

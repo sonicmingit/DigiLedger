@@ -284,7 +284,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { dlConfirm } from '@/utils/confirm'
 import PrimaryButton from './PrimaryButton.vue'
 import DictIconBadge from './DictIconBadge.vue'
 import DictIconPicker from './DictIconPicker.vue'
@@ -468,7 +469,13 @@ async function saveCat() {
 
 async function remove(cat: MembershipCategory) {
   try {
-    await ElMessageBox.confirm(`确认删除分类「${cat.name}」？`, '删除确认', { type: 'warning' })
+    await dlConfirm({
+      title: '删除会员分类',
+      message: `确认删除分类「${cat.name}」？`,
+      detail: '删除后该分类将从分类字典中移除，此操作无法撤销。',
+      badge: '不可撤销',
+      confirmText: '确认删除',
+    })
     await deleteMembershipCategory(cat.id)
     ElMessage.success('已删除')
     await load()
@@ -529,7 +536,13 @@ async function savePreset() {
 
 async function removePreset(p: MembershipLoginPreset) {
   try {
-    await ElMessageBox.confirm(`确认删除常用${LOGIN_PRESET_TYPE_LABEL[p.presetType]}「${p.value}」？`, '删除确认', { type: 'warning' })
+    await dlConfirm({
+      title: '删除常用登录信息',
+      message: `确认删除常用${LOGIN_PRESET_TYPE_LABEL[p.presetType]}「${p.value}」？`,
+      detail: '仅从快捷预设列表移除，不影响已保存会员档案中的登录信息。',
+      badge: '二次确认',
+      confirmText: '确认删除',
+    })
     await deleteMembershipLoginPreset(p.id)
     ElMessage.success('已删除')
     await load()
@@ -580,7 +593,13 @@ async function saveUsePlatform() {
 
 async function removeUsePlatform(up: MembershipUsePlatform) {
   try {
-    await ElMessageBox.confirm(`确认删除使用平台「${up.name}」？`, '删除确认', { type: 'warning' })
+    await dlConfirm({
+      title: '删除使用平台',
+      message: `确认删除使用平台「${up.name}」？`,
+      detail: '删除后该选项不再出现在新增/编辑使用平台字典中。',
+      badge: '二次确认',
+      confirmText: '确认删除',
+    })
     await deleteMembershipUsePlatform(up.id)
     ElMessage.success('已删除')
     await load()
@@ -632,7 +651,13 @@ async function saveQuickLogin() {
 
 async function removeQuickLogin(ql: MembershipQuickLogin) {
   try {
-    await ElMessageBox.confirm(`确认删除快捷登录渠道「${ql.name}」？`, '删除确认', { type: 'warning' })
+    await dlConfirm({
+      title: '删除快捷登录渠道',
+      message: `确认删除快捷登录渠道「${ql.name}」？`,
+      detail: '删除后该渠道将不再出现在新增/编辑快捷登录选项中。',
+      badge: '二次确认',
+      confirmText: '确认删除',
+    })
     await deleteMembershipQuickLogin(ql.id)
     ElMessage.success('已删除')
     await load()

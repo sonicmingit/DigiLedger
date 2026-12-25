@@ -20,13 +20,25 @@
         <article class="card spending-stat"><span>服务</span><strong>{{ money(data.serviceSpend) }}</strong></article>
       </div>
       <div class="spending-panels" :class="{ 'is-loading': loading }">
-        <article class="card spending-panel"><div class="spending-panel-title"><h3>每月支出</h3><span>购买日期所在月份</span></div>
-          <div v-if="data.monthlyTrend.length" class="spending-chart-scroll" role="region" aria-label="每月支出，横向滚动查看更多月份" tabindex="0"><div class="spending-bars" :style="{ minWidth: `${Math.max(480, data.monthlyTrend.length * 76)}px` }">
-            <div v-for="point in data.monthlyTrend" :key="point.month" class="spending-bar-column" :title="`${point.month} · ${money(point.amount)}`"><span>{{ compactMoney(point.amount) }}</span><div class="bar-track"><div class="bar-fill" :style="{ height: `${Math.max(3, Number(point.amount) / maxMonth * 100)}%` }" /></div><span>{{ point.month }}</span></div>
+        <article class="card spending-panel">
+          <div class="spending-panel-title">
+            <div>
+              <h3>{{ trendTitle }}</h3>
+              <span>{{ trendSubtitle }}</span>
+            </div>
+            <div class="gran-switch" role="tablist" aria-label="支出趋势统计粒度">
+              <button type="button" :class="{ active: granularity === 'year' }" @click="chooseGranularity('year')">按年</button>
+              <button type="button" :class="{ active: granularity === 'month' }" @click="chooseGranularity('month')">按月</button>
+              <button type="button" :class="{ active: granularity === 'week' }" @click="chooseGranularity('week')">按周</button>
+            </div>
+          </div>
+          <div v-if="data.monthlyTrend.length" class="spending-chart-scroll" role="region" aria-label="支出趋势，横向滚动查看更多周期" tabindex="0"><div class="spending-bars" :style="{ minWidth: `${Math.max(480, data.monthlyTrend.length * 76)}px` }">
+            <div v-for="(point, idx) in data.monthlyTrend" :key="point.month" class="spending-bar-column" :title="`${point.month} · ${money(point.amount)}`"><span>{{ compactMoney(point.amount) }}</span><div class="bar-track"><div class="bar-fill" :class="{ latest: idx === data.monthlyTrend.length - 1 }" :style="{ height: `${Math.max(3, Number(point.amount) / maxMonth * 100)}%` }" /></div><span>{{ formatBucketLabel(point.month) }}</span></div>
           </div></div><div v-else class="spending-empty">该范围内暂无购买记录</div>
         </article>
         <article class="card spending-panel category-panel"><CategorySpendChart :items="data.categoryBreakdown" :total="data.totalSpend" :selected-category-id="categoryId" @select="selectCategory" @clear="clearCategory" /></article>
       </div>
+      <slot name="before-records" />
       <article class="card spending-records" :class="{ 'is-loading': loading }"><div class="spending-panel-title"><div><h3>购买流水</h3><p>共 {{ data.records.total }} 笔，点击物品查看详情</p></div></div>
         <div v-if="data.records.items.length" class="spending-table-scroll"><table><thead><tr><th>购买日期</th><th>物品 / 记录</th><th>类型</th><th>平台</th><th>价格</th><th>运费</th><th>支出</th></tr></thead><tbody><tr v-for="item in data.records.items" :key="item.id"><td>{{ item.purchaseDate }}</td><td><RouterLink :to="`/assets/${item.assetId}`">{{ item.assetName }}</RouterLink><small v-if="item.name">{{ item.name }}</small></td><td>{{ typeLabel(item.type) }}</td><td>{{ item.platformName || '—' }}</td><td>{{ money(item.price) }}</td><td>{{ money(item.shippingCost) }}</td><td class="amount-cell">{{ money(item.amount) }}</td></tr></tbody></table></div>
         <div v-else class="spending-empty">当前筛选条件下没有购买流水</div>
@@ -42,10 +54,11 @@ import { fetchDashboardSpending } from '@/api/dashboard'
 import { fetchCategories, fetchPlatforms } from '@/api/settings'
 import CategorySpendChart from './CategorySpendChart.vue'
 import DictIconBadge from './DictIconBadge.vue'
-import type { CategoryNode, DashboardSpending, PlatformItem, PurchaseType } from '@/types'
+import type { CategoryNode, DashboardSpending, PlatformItem, PurchaseType, SpendingGranularity } from '@/types'
 type Period = 'all' | 'month' | 'year' | 'custom'
 const periodOptions: Array<{ value: Period; label: string }> = [{ value: 'all', label: '全部时间' }, { value: 'month', label: '本月' }, { value: 'year', label: '本年' }]
 const period = ref<Period>('all'), customRange = ref<[string, string] | null>(null)
+const granularity = ref<SpendingGranularity>('month')
 const categoryId = ref<number>(), type = ref<PurchaseType>(), platformId = ref<number>(), keyword = ref('')
 const categories = ref<CategoryNode[]>([]), platforms = ref<PlatformItem[]>([]), data = ref<DashboardSpending>()
 const selectedPlatform = computed(() => platforms.value.find((item) => item.id === platformId.value))
@@ -54,14 +67,18 @@ let requestId = 0
 const flatCategories = computed(() => { const result: Array<{ id: number; label: string }> = []; const visit = (nodes: CategoryNode[], prefix = '') => nodes.forEach(node => { const label = prefix ? `${prefix} / ${node.name}` : node.name; result.push({ id: node.id, label }); visit(node.children || [], label) }); visit(categories.value); return result })
 const maxMonth = computed(() => Math.max(1, ...(data.value?.monthlyTrend.map(point => Number(point.amount)) || [])))
 const periodLabel = computed(() => period.value === 'all' ? '全部时间' : period.value === 'month' ? '本月' : period.value === 'year' ? '本年' : customRange.value?.join(' 至 ') || '自定义日期')
+const trendTitle = computed(() => granularity.value === 'year' ? '支出趋势（按年）' : granularity.value === 'week' ? '支出趋势（按周）' : '支出趋势（按月）')
+const trendSubtitle = computed(() => granularity.value === 'year' ? '按购买日期所在自然年聚合' : granularity.value === 'week' ? '按 ISO 自然周（周一至周日）聚合' : '按购买日期所在月份聚合')
+const formatBucketLabel = (bucket: string) => granularity.value === 'week' ? bucket.replace(/^\d{4}-/, '') : bucket
 const localDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const money = (value: unknown) => `¥ ${Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const compactMoney = (value: unknown) => Number(value || 0) >= 10000 ? `${(Number(value) / 10000).toFixed(1)}万` : Number(value || 0).toLocaleString('zh-CN', { maximumFractionDigits: 0 })
 const typeLabel = (value: PurchaseType) => ({ PRIMARY: '主商品', ACCESSORY: '配件', SERVICE: '服务' })[value]
 function dates() { const now = new Date(); if (period.value === 'month') return { dateFrom: localDate(new Date(now.getFullYear(), now.getMonth(), 1)), dateTo: localDate(now) }; if (period.value === 'year') return { dateFrom: localDate(new Date(now.getFullYear(), 0, 1)), dateTo: localDate(now) }; if (period.value === 'custom' && customRange.value) return { dateFrom: customRange.value[0], dateTo: customRange.value[1] }; return {} }
-async function load() { const current = ++requestId; loading.value = true; error.value = ''; try { const result = await fetchDashboardSpending({ ...dates(), categoryId: categoryId.value, type: type.value, platformId: platformId.value, q: keyword.value.trim() || undefined, page: page.value, pageSize }); if (current === requestId) data.value = result } catch { if (current === requestId) error.value = '请稍后重试，或检查服务是否正常运行。' } finally { if (current === requestId) loading.value = false } }
+async function load() { const current = ++requestId; loading.value = true; error.value = ''; try { const result = await fetchDashboardSpending({ ...dates(), categoryId: categoryId.value, type: type.value, platformId: platformId.value, q: keyword.value.trim() || undefined, granularity: granularity.value, page: page.value, pageSize }); if (current === requestId) data.value = result } catch { if (current === requestId) error.value = '请稍后重试，或检查服务是否正常运行。' } finally { if (current === requestId) loading.value = false } }
 function applyFilters() { page.value = 1; load() }
 function choosePeriod(value: Period) { period.value = value; applyFilters() }
+function chooseGranularity(value: SpendingGranularity) { if (granularity.value === value) return; granularity.value = value; load() }
 function applyCustomRange() { period.value = customRange.value ? 'custom' : 'all'; applyFilters() }
 function selectCategory(value: number | null) { if (value) { categoryId.value = value; applyFilters() } }
 function clearCategory() { categoryId.value = undefined; applyFilters() }
@@ -115,5 +132,9 @@ onMounted(async () => { load(); const [categoryResult, platformResult] = await P
 .spending-chart-scroll::-webkit-scrollbar-thumb:hover{background:#82946f}
 .spending-chart-scroll:focus-visible{outline:2px solid #8bbd3f;outline-offset:3px;border-radius:8px}
 .spending-bar-column{flex:1 0 64px;min-width:64px}
+.gran-switch{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;background:#eef0eb;flex:none}
+.gran-switch button{border:0;background:transparent;padding:4px 11px;border-radius:999px;font-size:11.5px;font-weight:700;color:#5b6158;cursor:pointer;transition:all .15s}
+.gran-switch button.active{background:var(--dl-black,#0f100e);color:var(--dl-lime,#b7ff3c)}
+.bar-fill.latest{background:var(--dl-black,#0f100e)}
 @media(max-width:1300px){.spending-panels{grid-template-columns:minmax(0,1fr)}}
 </style>

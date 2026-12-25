@@ -38,6 +38,7 @@ public class MembershipController {
             @RequestParam(name = "platformId", required = false) Long platformId,
             @RequestParam(name = "expireBucket", required = false) String expireBucket,
             @RequestParam(name = "withinDays", required = false) Integer withinDays,
+            @RequestParam(name = "noticeOnly", defaultValue = "false") boolean noticeOnly,
             @RequestParam(name = "includeOverdue", defaultValue = "false") boolean includeOverdue,
             @RequestParam(name = "includeMuted", defaultValue = "false") boolean includeMuted,
             @RequestParam(name = "sortBy", required = false) String sortBy,
@@ -45,7 +46,7 @@ public class MembershipController {
             @RequestParam(name = "page", defaultValue = "1") int page,
             @RequestParam(name = "pageSize", defaultValue = "20") int pageSize) {
         return ApiResponse.success(service.list(q, categoryId, billingType, status, statusIn,
-                renewalIntent, platformId, expireBucket, withinDays, includeOverdue, includeMuted,
+                renewalIntent, platformId, expireBucket, withinDays, noticeOnly, includeOverdue, includeMuted,
                 sortBy, sortOrder, page, pageSize));
     }
 
@@ -64,8 +65,9 @@ public class MembershipController {
             @RequestParam(name = "dateTo", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(name = "categoryId", required = false) Long categoryId,
             @RequestParam(name = "billingType", required = false) String billingType,
-            @RequestParam(name = "granularity", defaultValue = "month") String granularity) {
-        return ApiResponse.success(service.summary(dateFrom, dateTo, categoryId, billingType, granularity));
+            @RequestParam(name = "granularity", defaultValue = "month") String granularity,
+            @RequestParam(name = "analysisYear", required = false) Integer analysisYear) {
+        return ApiResponse.success(service.summary(dateFrom, dateTo, categoryId, billingType, granularity, analysisYear));
     }
 
     @GetMapping("/exchange-rate")

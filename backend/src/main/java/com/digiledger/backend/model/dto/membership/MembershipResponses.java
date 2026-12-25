@@ -208,6 +208,32 @@ public final class MembershipResponses {
             int recordCount
     ) {}
 
+    public record AnnualTopMembershipDTO(
+            Long id,
+            String name,
+            String icon,
+            String iconUrl,
+            String billingType,
+            int recordCount,
+            BigDecimal spendCny
+    ) {}
+
+    public record AnnualAnalysisDTO(
+            int year,
+            List<Integer> availableYears,
+            BigDecimal totalSpendCny,
+            BigDecimal prevYearSpendCny,
+            BigDecimal yoyChangeRate,
+            int recordCount,
+            int membershipCount,
+            int newMembershipCount,
+            BigDecimal renewalSpendCny,
+            BigDecimal initialSpendCny,
+            BigDecimal renewalSharePercent,
+            BigDecimal avgMonthlySpendCny,
+            List<AnnualTopMembershipDTO> topMemberships
+    ) {}
+
     public record SummaryDTO(
             LocalDate asOfDate,
             BigDecimal totalSpendCny,
@@ -230,7 +256,8 @@ public final class MembershipResponses {
             int within90Count,
             List<BillingTypeSummaryDTO> byBillingType,
             List<CategorySummaryDTO> byCategory,
-            List<TrendBucketDTO> trend
+            List<TrendBucketDTO> trend,
+            AnnualAnalysisDTO annualAnalysis
     ) {}
 
     public record PatchSnapshotDTO(

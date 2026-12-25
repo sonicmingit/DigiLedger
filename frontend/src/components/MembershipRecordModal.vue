@@ -96,11 +96,17 @@
             type="date"
             value-format="YYYY-MM-DD"
             style="width: 100%"
-            @change="activatedDateTouched = true"
+            @change="onActivatedDateChange"
           />
         </el-form-item>
         <el-form-item label="开始日期" required>
-          <el-date-picker v-model="form.periodStart" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+          <el-date-picker
+            v-model="form.periodStart"
+            type="date"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+            @change="periodStartTouched = true"
+          />
         </el-form-item>
       </div>
 
@@ -183,6 +189,7 @@ const durationCount = ref(1)
 const durationUnit = ref<DurationUnit>('MONTH')
 const hydrating = ref(false)
 const activatedDateTouched = ref(false)
+const periodStartTouched = ref(false)
 const isEditRecord = computed(() => Boolean(props.record?.id))
 const wasUnactivated = computed(() => Boolean(isEditRecord.value && props.record?.isEnabled === false))
 const isAutoRenewOn = computed(() => props.membership.renewalIntent === 'AUTO_RENEW')
@@ -334,10 +341,22 @@ async function loadFxRate(cur: string) {
   }
 }
 
+function onActivatedDateChange(val: string | null) {
+  activatedDateTouched.value = true
+  if (hydrating.value || !val) return
+  form.periodStart = val
+  syncPeriodEnd()
+}
+
 watch(() => form.purchaseDate, (pd) => {
   if (hydrating.value) return
-  if (!isEditRecord.value && form.isEnabled && !activatedDateTouched.value) {
-    form.activatedDate = pd
+  if (!isEditRecord.value && form.isEnabled) {
+    if (!activatedDateTouched.value) {
+      form.activatedDate = pd
+    }
+    if (!periodStartTouched.value && pd) {
+      form.periodStart = pd
+    }
   }
 })
 watch(() => form.isEnabled, (enabled) => {
@@ -394,6 +413,7 @@ watch(
     if (!val) return
     hydrating.value = true
     activatedDateTouched.value = false
+    periodStartTouched.value = false
     fxHint.value = ''
     if (props.record) {
       const r = props.record
@@ -435,6 +455,7 @@ watch(
         resumeFromStopped: false,
       })
       activatedDateTouched.value = true
+      periodStartTouched.value = true
       await nextTick()
       hydrating.value = false
       return

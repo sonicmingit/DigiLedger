@@ -223,7 +223,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import axios from 'axios'
 import { apiClient } from '@/auth'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { dlConfirm } from '@/utils/confirm'
 import PrimaryButton from './PrimaryButton.vue'
 
 interface AccessSettings { enabled: boolean; allowWrite: boolean; tokenConfigured: boolean; tokenPrefix?: string }
@@ -321,10 +322,13 @@ async function save() {
 async function rotate() {
   if (settings.tokenConfigured) {
     try {
-      await ElMessageBox.confirm('重新生成后，旧 Token 会立即失效。请同步更新 Skill 和 MCP 客户端的连接配置。', '重新生成 Token', {
-        confirmButtonText: '重新生成',
-        cancelButtonText: '取消',
-        type: 'warning'
+      await dlConfirm({
+        title: '重新生成 API Token',
+        message: '确认重新生成开放 API 访问令牌？',
+        detail: '重新生成后，旧 Token 会立即失效，请同步更新 Skill 和 MCP 客户端的连接配置。',
+        badge: '高风险操作',
+        confirmText: '确认重新生成',
+        tone: 'warn',
       })
     } catch { return }
   }

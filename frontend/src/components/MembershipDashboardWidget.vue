@@ -3,7 +3,6 @@
     <div class="membership-overview-head">
       <div class="head-left">
         <h2>数字会员</h2>
-        <span>独立统计，不计入上方硬件资产总值</span>
       </div>
       <RouterLink to="/memberships" class="head-link">查看全部 →</RouterLink>
     </div>
@@ -27,7 +26,7 @@
         <strong>{{ summary ? money(summary.estimatedMonthlyRecurringCny) : '—' }}</strong>
         <small>{{ summary ? `年化 ${money(summary.estimatedYearlyRecurringCny)}` : '—' }}</small>
       </article>
-      <article class="card metric-card clickable" @click="go('/memberships?expireBucket=WITHIN_30')">
+      <article class="card metric-card clickable" @click="go('/memberships?noticeOnly=1')">
         <span>待关注提醒</span>
         <strong>{{ summary ? `${summary.noticeCount} 项` : '—' }}</strong>
         <small :class="{ warn: (summary?.noticeCount || 0) > 0 }">

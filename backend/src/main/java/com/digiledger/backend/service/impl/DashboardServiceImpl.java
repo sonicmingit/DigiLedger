@@ -60,12 +60,50 @@ public class DashboardServiceImpl implements DashboardService {
         List<DashboardSummaryDTO.ValueTrend> trend = snapshots.stream()
                 .sorted(Comparator.comparing(DashboardSnapshot::getSnapshotMonth))
                 .map(s -> new DashboardSummaryDTO.ValueTrend(s.getSnapshotMonth(), s.getTotalValue())).toList();
+
+        BigDecimal activeInvest = assets.stream()
+                .filter(a -> "使用中".equals(a.status()))
+                .map(AssetSummaryDTO::totalInvest).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        List<AssetSummaryDTO> soldAssets = assets.stream().filter(a -> "已出售".equals(a.status())).toList();
+        BigDecimal soldInvest = soldAssets.stream()
+                .map(AssetSummaryDTO::totalInvest).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal soldRecovery = soldAssets.stream()
+                .map(AssetSummaryDTO::lastNetIncome).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        List<AssetSummaryDTO> idlePendingAssets = assets.stream()
+                .filter(a -> "已闲置".equals(a.status()) || "待出售".equals(a.status())).toList();
+        BigDecimal idleInvest = idlePendingAssets.stream()
+                .map(AssetSummaryDTO::totalInvest).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+
+        Comparator<AssetSummaryDTO> byInvestDesc = Comparator.comparing(
+                (AssetSummaryDTO a) -> a.totalInvest() == null ? BigDecimal.ZERO : a.totalInvest(),
+                Comparator.reverseOrder()).thenComparingLong(AssetSummaryDTO::id);
+        Comparator<AssetSummaryDTO> byDailyDesc = Comparator.comparing(
+                (AssetSummaryDTO a) -> a.avgCostPerDay() == null ? BigDecimal.ZERO : a.avgCostPerDay(),
+                Comparator.reverseOrder()).thenComparingLong(AssetSummaryDTO::id);
+
+        List<AssetSummaryDTO> topActive = assets.stream()
+                .filter(a -> "使用中".equals(a.status()))
+                .sorted(byInvestDesc).limit(5).toList();
+        List<AssetSummaryDTO> topIdle = idlePendingAssets.stream()
+                .sorted(byInvestDesc).limit(5).toList();
+        List<AssetSummaryDTO> topDaily = assets.stream()
+                .filter(a -> "使用中".equals(a.status()))
+                .sorted(byDailyDesc).limit(5).toList();
+
+        DashboardSummaryDTO.AssetInsight insight = new DashboardSummaryDTO.AssetInsight(
+                activeInvest, soldInvest, soldRecovery, soldAssets.size(),
+                idleInvest, idlePendingAssets.size(), topActive, topIdle, topDaily);
+
         return new DashboardSummaryDTO(total, assets.size(), statuses.getOrDefault("使用中", 0L),
                 statuses.getOrDefault("已闲置", 0L), statuses.getOrDefault("待出售", 0L), avgDaily,
                 rate(total, previous == null ? null : previous.getTotalValue()),
                 rate(avgDaily, previous == null ? null : previous.getAvgDailyCost()),
                 statuses.entrySet().stream().map(e -> new DashboardSummaryDTO.StatusDistribution(e.getKey(), e.getValue())).toList(),
-                categories, trend, assets.stream().limit(10).toList());
+                categories, trend, assets.stream().limit(10).toList(), insight);
     }
 
     private BigDecimal rate(BigDecimal current, BigDecimal previous) {

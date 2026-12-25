@@ -403,10 +403,18 @@ public class MembershipService {
                         String renewalIntent, Long platformId, String expireBucket, Integer withinDays,
                         boolean includeOverdue, boolean includeMuted, String sortBy, String sortOrder,
                         int page, int pageSize) {
+        return list(q, categoryId, billingType, status, statusIn, renewalIntent, platformId,
+                expireBucket, withinDays, false, includeOverdue, includeMuted, sortBy, sortOrder, page, pageSize);
+    }
+
+    public PageDTO list(String q, Long categoryId, String billingType, String status, String statusIn,
+                        String renewalIntent, Long platformId, String expireBucket, Integer withinDays,
+                        boolean noticeOnly, boolean includeOverdue, boolean includeMuted, String sortBy, String sortOrder,
+                        int page, int pageSize) {
         if (page < 1) throw new BizException(ErrorCode.VALIDATION_ERROR, "page 必须 >= 1");
         if (pageSize < 1 || pageSize > 100) throw new BizException(ErrorCode.VALIDATION_ERROR, "pageSize 须在 1..100 之间");
         List<ListItemDTO> filtered = queryFilteredSorted(q, categoryId, billingType, status, statusIn,
-                renewalIntent, platformId, expireBucket, withinDays, includeOverdue, includeMuted, sortBy, sortOrder);
+                renewalIntent, platformId, expireBucket, withinDays, noticeOnly, includeOverdue, includeMuted, sortBy, sortOrder);
         LocalDate today = todayShanghai();
         int total = filtered.size();
         int from = Math.min((page - 1) * pageSize, total);
@@ -417,6 +425,13 @@ public class MembershipService {
     private List<ListItemDTO> queryFilteredSorted(String q, Long categoryId, String billingType, String status, String statusIn,
                                                   String renewalIntent, Long platformId, String expireBucket, Integer withinDays,
                                                   boolean includeOverdue, boolean includeMuted, String sortBy, String sortOrder) {
+        return queryFilteredSorted(q, categoryId, billingType, status, statusIn, renewalIntent, platformId,
+                expireBucket, withinDays, false, includeOverdue, includeMuted, sortBy, sortOrder);
+    }
+
+    private List<ListItemDTO> queryFilteredSorted(String q, Long categoryId, String billingType, String status, String statusIn,
+                                                  String renewalIntent, Long platformId, String expireBucket, Integer withinDays,
+                                                  boolean noticeOnly, boolean includeOverdue, boolean includeMuted, String sortBy, String sortOrder) {
         if (expireBucket != null && !expireBucket.isBlank() && withinDays != null) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "expireBucket 与 withinDays 不能同时传入");
         }
@@ -462,12 +477,15 @@ public class MembershipService {
             ListItemDTO dto = toListItem(m, recs, catMap.get(m.getCategoryId()), today, defaultRemindDays);
             if (status != null && !status.isBlank() && !status.equals(dto.status())) continue;
             if (!statusInSet.isEmpty() && !statusInSet.contains(dto.status())) continue;
+            if (noticeOnly && !(dto.isRemindEligible() && dto.daysRemaining() != null && dto.daysRemaining() <= dto.effectiveRemindDays())) {
+                continue;
+            }
             if (!matchesExpireFilter(dto, expireBucket, withinDays, includeOverdue, includeMuted)) continue;
             filtered.add(dto);
         }
 
         String effSortBy = (sortBy == null || sortBy.isBlank())
-                ? ((expireBucket != null && !expireBucket.isBlank()) || withinDays != null ? "expireDate" : "updatedAt")
+                ? (noticeOnly || (expireBucket != null && !expireBucket.isBlank()) || withinDays != null ? "expireDate" : "updatedAt")
                 : sortBy;
         if (!Set.of("expireDate", "totalSpend", "firstPurchaseDate", "updatedAt").contains(effSortBy)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的 sortBy");
@@ -1187,6 +1205,11 @@ public class MembershipService {
     // ───────────────────────── 独立汇总统计 ─────────────────────────
 
     public SummaryDTO summary(LocalDate dateFrom, LocalDate dateTo, Long categoryId, String billingType, String granularity) {
+        return summary(dateFrom, dateTo, categoryId, billingType, granularity, null);
+    }
+
+    public SummaryDTO summary(LocalDate dateFrom, LocalDate dateTo, Long categoryId, String billingType,
+                              String granularity, Integer analysisYear) {
         String gran = (granularity == null || granularity.isBlank()) ? "month" : granularity.trim().toLowerCase(Locale.ROOT);
         if (!Set.of("month", "year").contains(gran)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "granularity 仅支持 month 或 year");
@@ -1326,12 +1349,116 @@ public class MembershipService {
         List<TrendBucketDTO> trend = buildContinuousTrend(bucketSpend, bucketCount, gran, dateFrom, dateTo, today);
         BigDecimal estMonthlyRounded = scale2(estMonthly);
         BigDecimal estYearlyRounded = scale2(estMonthly.multiply(BigDecimal.valueOf(12)));
+        AnnualAnalysisDTO annualAnalysis = buildAnnualAnalysis(memberships, recordsMap, today, analysisYear);
 
         return new SummaryDTO(today, scale2(totalSpend), scale2(undatedSpend), undatedCount,
                 memberships.size(), activeCount, expiredCount, exhaustedCount, stoppedCount, lostCount,
                 missingAmountCount, pendingFxCount, noRecordCount,
                 estMonthlyRounded, estYearlyRounded, activePricedRecurring,
-                noticeCount, within30Count, within90Count, byType, byCat, trend);
+                noticeCount, within30Count, within90Count, byType, byCat, trend, annualAnalysis);
+    }
+
+    private AnnualAnalysisDTO buildAnnualAnalysis(List<DigitalMembership> memberships,
+                                                  Map<Long, List<MembershipRecord>> recordsMap,
+                                                  LocalDate today,
+                                                  Integer requestedYear) {
+        int targetYear = (requestedYear != null && requestedYear >= 2000 && requestedYear <= 2100)
+                ? requestedYear : today.getYear();
+        int prevYear = targetYear - 1;
+
+        TreeSet<Integer> years = new TreeSet<>(Comparator.reverseOrder());
+        years.add(today.getYear());
+        years.add(targetYear);
+
+        BigDecimal yearTotal = BigDecimal.ZERO;
+        BigDecimal prevTotal = BigDecimal.ZERO;
+        BigDecimal renewalSpend = BigDecimal.ZERO;
+        BigDecimal initialSpend = BigDecimal.ZERO;
+        int yearRecordCount = 0;
+        Set<Long> paidMembershipIds = new HashSet<>();
+        Set<Long> newMembershipIds = new HashSet<>();
+        Map<Long, BigDecimal> spendByMember = new HashMap<>();
+        Map<Long, Integer> countByMember = new HashMap<>();
+        Map<Long, DigitalMembership> memberById = new HashMap<>();
+
+        for (DigitalMembership m : memberships) {
+            memberById.put(m.getId(), m);
+            List<MembershipRecord> recs = recordsMap.getOrDefault(m.getId(), List.of());
+            LocalDate firstDate = effectiveFirstPurchaseDate(m, recs);
+            if (firstDate != null && firstDate.getYear() == targetYear) {
+                newMembershipIds.add(m.getId());
+            }
+            for (MembershipRecord r : recs) {
+                if (r.getPurchaseDate() == null) continue;
+                int y = r.getPurchaseDate().getYear();
+                years.add(y);
+                BigDecimal amt = r.getAmountCny();
+                if (amt == null) continue;
+                if (y == targetYear) {
+                    yearTotal = yearTotal.add(amt);
+                    yearRecordCount++;
+                    paidMembershipIds.add(m.getId());
+                    spendByMember.merge(m.getId(), amt, BigDecimal::add);
+                    countByMember.merge(m.getId(), 1, Integer::sum);
+                    if ("RENEWAL".equals(r.getRecordType()) || "TOPUP".equals(r.getRecordType())) {
+                        renewalSpend = renewalSpend.add(amt);
+                    } else {
+                        initialSpend = initialSpend.add(amt);
+                    }
+                } else if (y == prevYear) {
+                    prevTotal = prevTotal.add(amt);
+                }
+            }
+        }
+
+        BigDecimal yoyRate = null;
+        if (prevTotal.compareTo(BigDecimal.ZERO) > 0) {
+            yoyRate = yearTotal.subtract(prevTotal)
+                    .multiply(BigDecimal.valueOf(100))
+                    .divide(prevTotal, 1, RoundingMode.HALF_UP);
+        }
+        BigDecimal renewalShare = yearTotal.compareTo(BigDecimal.ZERO) > 0
+                ? renewalSpend.multiply(BigDecimal.valueOf(100)).divide(yearTotal, 1, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(1, RoundingMode.HALF_UP);
+        int monthsElapsed = targetYear == today.getYear()
+                ? Math.max(1, today.getMonthValue())
+                : (targetYear > today.getYear() ? 1 : 12);
+        BigDecimal avgMonthly = yearTotal.divide(BigDecimal.valueOf(monthsElapsed), 2, RoundingMode.HALF_UP);
+
+        List<AnnualTopMembershipDTO> topMemberships = spendByMember.entrySet().stream()
+                .filter(e -> e.getValue().compareTo(BigDecimal.ZERO) > 0)
+                .sorted(Map.Entry.<Long, BigDecimal>comparingByValue().reversed()
+                        .thenComparing(Map.Entry::getKey))
+                .limit(3)
+                .map(e -> {
+                    DigitalMembership m = memberById.get(e.getKey());
+                    return new AnnualTopMembershipDTO(
+                            m.getId(),
+                            m.getName(),
+                            m.getIcon(),
+                            DictIconHelper.toDisplayValue(m.getIcon(), storagePathHelper),
+                            m.getBillingType(),
+                            countByMember.getOrDefault(m.getId(), 0),
+                            scale2(e.getValue())
+                    );
+                })
+                .toList();
+
+        return new AnnualAnalysisDTO(
+                targetYear,
+                new ArrayList<>(years),
+                scale2(yearTotal),
+                scale2(prevTotal),
+                yoyRate,
+                yearRecordCount,
+                paidMembershipIds.size(),
+                newMembershipIds.size(),
+                scale2(renewalSpend),
+                scale2(initialSpend),
+                renewalShare,
+                avgMonthly,
+                topMemberships
+        );
     }
 
     // ───────────────────────── 脱敏导出 ─────────────────────────
