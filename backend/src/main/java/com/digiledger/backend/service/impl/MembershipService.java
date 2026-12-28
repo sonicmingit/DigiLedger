@@ -57,7 +57,7 @@ public class MembershipService {
             "name", "categoryId", "billingType", "billingCycle", "cycleDays", "usePlatform", "accountHint",
             "loginAccount", "loginEmail", "loginPhone", "quickLoginProviders", "quickLoginOther",
             "seatLimit", "icon", "licenseKey", "websiteUrl", "externalNoteUrl",
-            "description", "notes", "currentExpireDate", "longTermUntil", "remindEnabled", "remindDays"
+            "description", "notes", "currentExpireDate", "longTermUntil", "remainingBalance", "remindEnabled", "remindDays"
     );
     private static final Set<String> ALLOWED_RECORD_UPDATE_FIELDS = Set.of(
             "recordType", "planName", "platformId", "purchaseDate", "periodStart", "periodEnd",
@@ -576,7 +576,7 @@ public class MembershipService {
         ListItemDTO base = toListItem(m, recs, cat, today, defaultRemindDays);
 
         List<RecordDTO> recordDTOs = recs.stream().map(r -> toRecordDTO(m, r, today)).toList();
-        OneTimeStatsDTO otStats = MembershipBillingType.ONE_TIME.name().equals(m.getBillingType())
+        OneTimeStatsDTO otStats = MembershipBillingType.RECHARGE.name().equals(m.getBillingType())
                 ? computeOneTimeStats(recs, today) : null;
         boolean hasKey = m.getLicenseKeyEnc() != null && !m.getLicenseKeyEnc().isBlank();
         return new DetailDTO(
@@ -592,6 +592,7 @@ public class MembershipService {
                 m.getDescription(), m.getNotes(),
                 base.firstPurchaseDate(), m.getLegacyFirstPurchaseDate(),
                 base.currentExpireDate(), m.getLegacyExpireDate(), base.longTermUntil(),
+                base.remainingBalance(), base.balanceCurrency(), base.balanceExchangeRate(),
                 base.daysRemaining(), base.expireLevel(), base.isRemindEligible(),
                 base.remindEnabled(), m.getRemindDays(), base.effectiveRemindDays(),
                 base.totalSpendCny(), base.recordCount(), base.pendingFxRecordCount(),
@@ -679,6 +680,14 @@ public class MembershipService {
         entity.setLegacyFirstPurchaseDate(req.legacyFirstPurchaseDate());
         entity.setLegacyExpireDate("RECURRING".equals(bt) ? req.legacyExpireDate() : null);
         entity.setLongTermUntil("PERMANENT".equals(bt) ? req.longTermUntil() : null);
+        boolean explicitInitialBalance = "RECHARGE".equals(bt) && req.remainingBalance() != null;
+        if ("RECHARGE".equals(bt)) {
+            entity.setRemainingBalance(explicitInitialBalance
+                    ? normalizeBalance(req.remainingBalance())
+                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        } else {
+            entity.setRemainingBalance(null);
+        }
         entity.setRemindEnabled("RECURRING".equals(bt) && (req.remindEnabled() == null || req.remindEnabled()));
         entity.setRemindDays("RECURRING".equals(bt) ? req.remindDays() : null);
         entity.setClientRequestId(trimOrNull(req.clientRequestId()));
@@ -695,7 +704,7 @@ public class MembershipService {
         }
 
         if (req.initialRecord() != null) {
-            insertRecordInternal(entity, req.initialRecord(), false);
+            insertRecordInternal(entity, req.initialRecord(), false, !explicitInitialBalance);
         } else {
             recomputeDates(entity);
         }
@@ -732,7 +741,7 @@ public class MembershipService {
         String prevBillingType = m.getBillingType();
         if (body.has("billingType") && !body.get("billingType").isNull()) {
             String nextType = body.get("billingType").asText().trim().toUpperCase(Locale.ROOT);
-            if (!Set.of("PERMANENT", "RECURRING", "ONE_TIME").contains(nextType)) {
+            if (!Set.of("PERMANENT", "RECURRING", "ONE_TIME", "RECHARGE").contains(nextType)) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的计费类型：" + nextType);
             }
             m.setBillingType(nextType);
@@ -757,17 +766,21 @@ public class MembershipService {
                     m.setManualStatus(null);
                 }
                 m.setLongTermUntil(null);
+                m.setRemainingBalance(null);
             } else {
                 m.setBillingCycle("NONE");
                 m.setCycleDays(null);
                 m.setRenewalIntent("NONE");
                 m.setRemindEnabled(false);
                 m.setRemindDays(null);
-                if ("ONE_TIME".equals(m.getBillingType())) {
+                if ("ONE_TIME".equals(m.getBillingType()) || "RECHARGE".equals(m.getBillingType())) {
                     m.setLongTermUntil(null);
                     if ("LOST".equals(m.getManualStatus())) {
                         m.setManualStatus(null);
                     }
+                }
+                if (!"RECHARGE".equals(m.getBillingType())) {
+                    m.setRemainingBalance(null);
                 }
             }
         }
@@ -838,6 +851,17 @@ public class MembershipService {
                 m.setLongTermUntil(dateOrNull(body.get("longTermUntil")));
             }
         }
+        if (body.has("remainingBalance")) {
+            if ("RECHARGE".equals(m.getBillingType())) {
+                BigDecimal rawBal = decimalOrNull(body.get("remainingBalance"));
+                m.setRemainingBalance(rawBal == null ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : normalizeBalance(rawBal));
+            } else {
+                m.setRemainingBalance(null);
+            }
+        } else if (billingTypeChanged && "RECHARGE".equals(m.getBillingType()) && m.getRemainingBalance() == null) {
+            List<MembershipRecord> existingRecs = recordMapper.findByMembershipId(id);
+            m.setRemainingBalance(sumActiveQuotaCny(existingRecs));
+        }
         if (body.has("remindEnabled")) {
             m.setRemindEnabled("RECURRING".equals(m.getBillingType())
                     && !body.get("remindEnabled").isNull() && body.get("remindEnabled").asBoolean());
@@ -887,6 +911,30 @@ public class MembershipService {
         }
         membershipMapper.updateManualStatus(id, nextManual);
         m.setManualStatus(nextManual);
+        return snapshot(m);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public PatchSnapshotDTO updateBalance(Long id, BalanceRequest req) {
+        DigitalMembership m = membershipMapper.findByIdForUpdate(id);
+        if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
+        if (!MembershipBillingType.RECHARGE.name().equals(m.getBillingType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅充值会员支持修改余额");
+        }
+        BigDecimal nextBal = normalizeBalance(req.remainingBalance());
+        membershipMapper.updateRemainingBalance(id, nextBal);
+        m.setRemainingBalance(nextBal);
+
+        if (nextBal.compareTo(BigDecimal.ZERO) == 0 && Boolean.TRUE.equals(req.exhaustActiveRecords())) {
+            LocalDate today = todayShanghai();
+            List<MembershipRecord> recs = recordMapper.findByMembershipId(id);
+            for (MembershipRecord r : recs) {
+                if (isQuotaRecord(r) && r.getExhaustedDate() == null && r.getPurchaseDate() != null) {
+                    LocalDate exDate = today.isBefore(r.getPurchaseDate()) ? r.getPurchaseDate() : today;
+                    recordMapper.updateExhaustedDate(r.getId(), exDate);
+                }
+            }
+        }
         return snapshot(m);
     }
 
@@ -970,6 +1018,9 @@ public class MembershipService {
         else if (currencyChanged && !"CNY".equals(nextCurrency)) nextRate = null;
         if (body.has("amountCny")) nextCny = decimalOrNull(body.get("amountCny"));
         else if (currencyChanged && !"CNY".equals(nextCurrency)) nextCny = null;
+
+        boolean wasActiveQuota = "RECHARGE".equals(m.getBillingType()) && isQuotaRecord(r) && r.getExhaustedDate() == null;
+        BigDecimal oldAmountCny = r.getAmountCny();
 
         NormalizedMoney money = normalizeMoney(nextCurrency, nextOrig, nextRate, nextCny);
         r.setCurrency(money.currency());
@@ -1057,6 +1108,22 @@ public class MembershipService {
         }
         recordMapper.update(r);
 
+        if ("RECHARGE".equals(m.getBillingType())) {
+            boolean nowActiveQuota = isQuotaRecord(r) && r.getExhaustedDate() == null;
+            BigDecimal oldContrib = (wasActiveQuota && oldAmountCny != null) ? oldAmountCny : BigDecimal.ZERO;
+            BigDecimal newContrib = (nowActiveQuota && r.getAmountCny() != null) ? r.getAmountCny() : BigDecimal.ZERO;
+            BigDecimal delta = newContrib.subtract(oldContrib);
+            if (delta.compareTo(BigDecimal.ZERO) != 0) {
+                List<MembershipRecord> afterList = recordMapper.findByMembershipId(membershipId);
+                BigDecimal curBal = m.getRemainingBalance() != null ? m.getRemainingBalance() : BigDecimal.ZERO;
+                BigDecimal nextBal = hasAnyActiveQuota(afterList)
+                        ? clampBalanceNonNegative(curBal.add(delta))
+                        : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                m.setRemainingBalance(nextBal);
+                membershipMapper.updateRemainingBalance(membershipId, nextBal);
+            }
+        }
+
         if ("RECURRING".equals(m.getBillingType())) {
             List<MembershipRecord> afterList = recordMapper.findByMembershipId(membershipId);
             LocalDate maxAdvancingAfter = maxAdvancingPeriodEnd(afterList);
@@ -1124,19 +1191,43 @@ public class MembershipService {
         }
         DigitalMembership m = membershipMapper.findByIdForUpdate(membershipId);
         if (m == null) throw new BizException(ErrorCode.MEMBERSHIP_NOT_FOUND);
-        if (!MembershipBillingType.ONE_TIME.name().equals(m.getBillingType())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅一次性购入会员支持标记用完日期");
+        if (!MembershipBillingType.RECHARGE.name().equals(m.getBillingType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅充值会员支持标记用完日期");
         }
         MembershipRecord r = recordMapper.findByIdAndMembership(recordId, membershipId);
         if (r == null) throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND);
         if (!isQuotaRecord(r)) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅首次购买或充值额度记录可标记用完");
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅首次充值或充值额度记录可标记用完");
         }
+        boolean wasExhausted = r.getExhaustedDate() != null;
         LocalDate exDate = dateOrNull(body.get("exhaustedDate"));
         if (exDate != null) {
             validateExhaustDate(r.getPurchaseDate(), exDate);
         }
         recordMapper.updateExhaustedDate(recordId, exDate);
+
+        BigDecimal explicitBalance = (body.has("remainingBalance") && !body.get("remainingBalance").isNull())
+                ? normalizeBalance(decimalOrNull(body.get("remainingBalance")))
+                : null;
+        if (explicitBalance != null) {
+            m.setRemainingBalance(explicitBalance);
+            membershipMapper.updateRemainingBalance(membershipId, explicitBalance);
+        } else {
+            BigDecimal curBal = m.getRemainingBalance() != null ? m.getRemainingBalance() : BigDecimal.ZERO;
+            BigDecimal amt = r.getAmountCny() != null ? r.getAmountCny() : BigDecimal.ZERO;
+            if (exDate != null && !wasExhausted) {
+                List<MembershipRecord> afterList = recordMapper.findByMembershipId(membershipId);
+                BigDecimal nextBal = !hasAnyActiveQuota(afterList)
+                        ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                        : clampBalanceNonNegative(curBal.subtract(amt));
+                m.setRemainingBalance(nextBal);
+                membershipMapper.updateRemainingBalance(membershipId, nextBal);
+            } else if (exDate == null && wasExhausted) {
+                BigDecimal nextBal = clampBalanceNonNegative(curBal.add(amt));
+                m.setRemainingBalance(nextBal);
+                membershipMapper.updateRemainingBalance(membershipId, nextBal);
+            }
+        }
         return snapshot(m);
     }
 
@@ -1147,6 +1238,7 @@ public class MembershipService {
         MembershipRecord r = recordMapper.findByIdAndMembership(recordId, membershipId);
         if (r == null) throw new BizException(ErrorCode.MEMBERSHIP_RECORD_NOT_FOUND);
         boolean wasAdvancing = "RECURRING".equals(m.getBillingType()) && isPeriodAdvancingRecord(r);
+        boolean wasActiveRechargeQuota = "RECHARGE".equals(m.getBillingType()) && isQuotaRecord(r) && r.getExhaustedDate() == null;
         List<MembershipRecord> beforeList = recordMapper.findByMembershipId(membershipId);
         LocalDate curExpBefore = effectiveExpireDate(m, beforeList);
         LocalDate maxAdvancingBefore = maxAdvancingPeriodEnd(beforeList);
@@ -1156,6 +1248,16 @@ public class MembershipService {
             List<MembershipRecord> afterList = recordMapper.findByMembershipId(membershipId);
             LocalDate maxAdvancingAfter = maxAdvancingPeriodEnd(afterList);
             syncCurrentExpireDateAfterMutation(m, curExpBefore, maxAdvancingBefore, maxAdvancingAfter);
+        }
+        if (wasActiveRechargeQuota) {
+            List<MembershipRecord> afterList = recordMapper.findByMembershipId(membershipId);
+            BigDecimal curBal = m.getRemainingBalance() != null ? m.getRemainingBalance() : BigDecimal.ZERO;
+            BigDecimal amt = r.getAmountCny() != null ? r.getAmountCny() : BigDecimal.ZERO;
+            BigDecimal nextBal = !hasAnyActiveQuota(afterList)
+                    ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                    : clampBalanceNonNegative(curBal.subtract(amt));
+            m.setRemainingBalance(nextBal);
+            membershipMapper.updateRemainingBalance(membershipId, nextBal);
         }
         recomputeFirstPurchaseDateOnly(m);
     }
@@ -1235,7 +1337,7 @@ public class MembershipService {
 
         Map<String, BigDecimal> typeSpend = new LinkedHashMap<>();
         Map<String, Integer> typeCount = new LinkedHashMap<>();
-        for (String bt : List.of("PERMANENT", "RECURRING", "ONE_TIME")) {
+        for (String bt : List.of("PERMANENT", "RECURRING", "ONE_TIME", "RECHARGE")) {
             typeSpend.put(bt, BigDecimal.ZERO);
             typeCount.put(bt, 0);
         }
@@ -1325,7 +1427,7 @@ public class MembershipService {
             }
         }
 
-        List<BillingTypeSummaryDTO> byType = List.of("PERMANENT", "RECURRING", "ONE_TIME").stream()
+        List<BillingTypeSummaryDTO> byType = List.of("PERMANENT", "RECURRING", "ONE_TIME", "RECHARGE").stream()
                 .map(bt -> new BillingTypeSummaryDTO(bt, typeCount.getOrDefault(bt, 0), scale2(typeSpend.getOrDefault(bt, BigDecimal.ZERO))))
                 .toList();
 
@@ -1481,7 +1583,7 @@ public class MembershipService {
                 List<Map<String, Object>> rows = items.stream().map(this::exportMembershipRow).toList();
                 return new DataExportDTO("json", filename, "application/json", rows);
             }
-            StringBuilder csv = new StringBuilder("\uFEFFid,name,categoryName,billingType,billingCycle,status,renewalIntent,usePlatform,seatLimit,firstPurchaseDate,currentExpireDate,longTermUntil,totalSpendCny,recordCount,updatedAt\r\n");
+            StringBuilder csv = new StringBuilder("\uFEFFid,name,categoryName,billingType,billingCycle,status,renewalIntent,usePlatform,seatLimit,firstPurchaseDate,currentExpireDate,longTermUntil,remainingBalance,totalSpendCny,recordCount,updatedAt\r\n");
             for (ListItemDTO m : items) {
                 csv.append(m.id()).append(',')
                         .append(csvSafeText(m.name())).append(',')
@@ -1495,6 +1597,7 @@ public class MembershipService {
                         .append(csvVal(m.firstPurchaseDate())).append(',')
                         .append(csvVal(m.currentExpireDate())).append(',')
                         .append(csvVal(m.longTermUntil())).append(',')
+                        .append(csvVal(m.remainingBalance())).append(',')
                         .append(csvVal(m.totalSpendCny())).append(',')
                         .append(m.recordCount()).append(',')
                         .append(csvVal(m.updatedAt())).append("\r\n");
@@ -1592,7 +1695,7 @@ public class MembershipService {
                 mReq.accountHint(), mReq.loginAccount(), mReq.loginEmail(), mReq.loginPhone(),
                 mReq.quickLoginProviders(), mReq.quickLoginOther(), mReq.seatLimit(), mReq.icon(), mReq.licenseKey(),
                 mReq.websiteUrl(), mReq.externalNoteUrl(), mReq.description(), mReq.notes(),
-                mReq.legacyFirstPurchaseDate(), mReq.legacyExpireDate(), mReq.longTermUntil(),
+                mReq.legacyFirstPurchaseDate(), mReq.legacyExpireDate(), mReq.longTermUntil(), mReq.remainingBalance(),
                 mReq.remindEnabled(), mReq.remindDays(), null
         ));
         Long recId = null;
@@ -1660,6 +1763,11 @@ public class MembershipService {
     // ───────────────────────── 内部辅助 ─────────────────────────
 
     private Long insertRecordInternal(DigitalMembership m, RecordCreateRequest req, boolean allowMissingPeriodDates) {
+        return insertRecordInternal(m, req, allowMissingPeriodDates, true);
+    }
+
+    private Long insertRecordInternal(DigitalMembership m, RecordCreateRequest req,
+                                      boolean allowMissingPeriodDates, boolean applyBalanceDelta) {
         String rt = req.recordType().trim().toUpperCase(Locale.ROOT);
         String reqHash = (req.clientRequestId() == null || req.clientRequestId().isBlank())
                 ? null
@@ -1683,8 +1791,8 @@ public class MembershipService {
         if ("RENEWAL".equals(rt) && !"RECURRING".equals(m.getBillingType())) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "仅周期会员支持 RENEWAL 续费记录");
         }
-        if ("TOPUP".equals(rt) && !"ONE_TIME".equals(m.getBillingType())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅一次性购入会员支持 TOPUP 充值记录");
+        if ("TOPUP".equals(rt) && !"RECHARGE".equals(m.getBillingType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅充值会员支持 TOPUP 充值记录");
         }
         if ("RENEWAL".equals(rt) && req.expectedCurrentExpireDate() != null
                 && !Objects.equals(req.expectedCurrentExpireDate(), m.getCurrentExpireDate())) {
@@ -1762,6 +1870,14 @@ public class MembershipService {
 
         recordMapper.insert(r);
 
+        if ("RECHARGE".equals(m.getBillingType()) && applyBalanceDelta && isQuotaRecord(r)
+                && r.getExhaustedDate() == null && r.getAmountCny() != null) {
+            BigDecimal curBal = m.getRemainingBalance() != null ? m.getRemainingBalance() : BigDecimal.ZERO;
+            BigDecimal nextBal = clampBalanceNonNegative(curBal.add(r.getAmountCny()));
+            m.setRemainingBalance(nextBal);
+            membershipMapper.updateRemainingBalance(m.getId(), nextBal);
+        }
+
         boolean applyToExpire = !Boolean.FALSE.equals(req.applyToExpireDate());
         if (isPeriodType && enabled && applyToExpire && r.getPeriodEnd() != null) {
             // 若当前已有持久化的最新有效期且未明确传 periodEnd < curExp（补录历史），则按最新值持久化顺延
@@ -1833,17 +1949,59 @@ public class MembershipService {
             else if (!"CNY".equals(r.getCurrency()) && r.getAmountCny() == null) pendingFx++;
         }
 
+        BigDecimal remainingBalance = null;
+        String balanceCurrency = null;
+        BigDecimal balanceExchangeRate = null;
+        if (MembershipBillingType.RECHARGE.name().equals(m.getBillingType())) {
+            remainingBalance = m.getRemainingBalance() != null
+                    ? clampBalanceNonNegative(m.getRemainingBalance())
+                    : sumActiveQuotaCny(recs);
+            for (MembershipRecord r : recs) {
+                if (r.getCurrency() != null && !"CNY".equalsIgnoreCase(r.getCurrency())) {
+                    balanceCurrency = r.getCurrency().trim().toUpperCase(Locale.ROOT);
+                    if (r.getExchangeRate() != null && r.getExchangeRate().compareTo(BigDecimal.ZERO) > 0) {
+                        balanceExchangeRate = r.getExchangeRate();
+                    } else if (r.getAmountCny() != null && r.getOriginalAmount() != null
+                            && r.getOriginalAmount().compareTo(BigDecimal.ZERO) > 0) {
+                        balanceExchangeRate = r.getAmountCny().divide(r.getOriginalAmount(), 6, RoundingMode.HALF_UP);
+                    }
+                    break;
+                }
+            }
+        }
+
         return new ListItemDTO(
                 m.getId(), m.getName(), m.getCategoryId(),
                 cat == null ? null : cat.getName(), cat == null ? null : cat.getColor(),
                 m.getBillingType(), m.getBillingCycle(), status, m.getManualStatus(), m.getRenewalIntent(),
                 m.getUsePlatform(), m.getSeatLimit(),
                 m.getIcon(), DictIconHelper.toDisplayValue(m.getIcon(), storagePathHelper),
-                first, expire, m.getLongTermUntil(), daysRemaining, lvl.name(),
+                first, expire, m.getLongTermUntil(), remainingBalance, balanceCurrency, balanceExchangeRate,
+                daysRemaining, lvl.name(),
                 eligible, Boolean.TRUE.equals(m.getRemindEnabled()), effDays,
                 scale2(total), recs.size(), pendingFx, missingAmt,
                 computeUseMonths(m, first, today), m.getUpdatedAt()
         );
+    }
+
+    private boolean hasAnyActiveQuota(List<MembershipRecord> recs) {
+        if (recs == null) return false;
+        for (MembershipRecord r : recs) {
+            if (isQuotaRecord(r) && r.getExhaustedDate() == null) return true;
+        }
+        return false;
+    }
+
+    private BigDecimal sumActiveQuotaCny(List<MembershipRecord> recs) {
+        BigDecimal sum = BigDecimal.ZERO;
+        if (recs != null) {
+            for (MembershipRecord r : recs) {
+                if (isQuotaRecord(r) && r.getExhaustedDate() == null && r.getAmountCny() != null) {
+                    sum = sum.add(r.getAmountCny());
+                }
+            }
+        }
+        return clampBalanceNonNegative(sum);
     }
 
     private RecordDTO toRecordDTO(DigitalMembership m, MembershipRecord r, LocalDate today) {
@@ -1851,7 +2009,7 @@ public class MembershipService {
         Long durationDays = null;
         BigDecimal avgDaily = null;
         BigDecimal avgMonthly = null;
-        if (MembershipBillingType.ONE_TIME.name().equals(m.getBillingType()) && isQuotaRecord(r) && r.getPurchaseDate() != null) {
+        if (MembershipBillingType.RECHARGE.name().equals(m.getBillingType()) && isQuotaRecord(r) && r.getPurchaseDate() != null) {
             isOngoing = r.getExhaustedDate() == null;
             LocalDate end = r.getExhaustedDate() != null ? r.getExhaustedDate() : today;
             durationDays = Math.max(0L, ChronoUnit.DAYS.between(r.getPurchaseDate(), end));
@@ -1909,8 +2067,11 @@ public class MembershipService {
     private PatchSnapshotDTO snapshot(DigitalMembership m) {
         List<MembershipRecord> recs = recordMapper.findByMembershipId(m.getId());
         LocalDate today = todayShanghai();
+        BigDecimal bal = MembershipBillingType.RECHARGE.name().equals(m.getBillingType())
+                ? (m.getRemainingBalance() != null ? clampBalanceNonNegative(m.getRemainingBalance()) : sumActiveQuotaCny(recs))
+                : null;
         return new PatchSnapshotDTO(m.getId(), deriveStatus(m, recs, today), m.getManualStatus(),
-                m.getRenewalIntent(), effectiveExpireDate(m, recs), m.getUpdatedAt());
+                m.getRenewalIntent(), effectiveExpireDate(m, recs), bal, m.getUpdatedAt());
     }
 
     private boolean matchesKeyword(DigitalMembership m, String kw) {
@@ -2005,7 +2166,8 @@ public class MembershipService {
         row.put("status", m.status()); row.put("renewalIntent", m.renewalIntent());
         row.put("usePlatform", m.usePlatform()); row.put("seatLimit", m.seatLimit());
         row.put("firstPurchaseDate", m.firstPurchaseDate()); row.put("currentExpireDate", m.currentExpireDate());
-        row.put("longTermUntil", m.longTermUntil()); row.put("totalSpendCny", m.totalSpendCny());
+        row.put("longTermUntil", m.longTermUntil()); row.put("remainingBalance", m.remainingBalance());
+        row.put("totalSpendCny", m.totalSpendCny());
         row.put("recordCount", m.recordCount()); row.put("updatedAt", m.updatedAt());
         return row;
     }

@@ -92,14 +92,19 @@ class MembershipDomainAndServiceTest {
         perm.setBillingType("PERMANENT");
         assertEquals(MembershipExpireLevel.NORMAL, MembershipDomainSupport.expireLevel(perm, null, today));
 
-        // 一次性全部用完 -> EXHAUSTED；撤销一笔 -> ACTIVE
-        DigitalMembership ot = new DigitalMembership();
-        ot.setBillingType("ONE_TIME");
+        // 充值全部用完 -> EXHAUSTED；撤销一笔 -> ACTIVE；单次购买不进入 EXHAUSTED
+        DigitalMembership rc = new DigitalMembership();
+        rc.setBillingType("RECHARGE");
         MembershipRecord r1 = new MembershipRecord();
         r1.setRecordType("TOPUP");
         r1.setExhaustedDate(LocalDate.of(2026, 10, 23));
-        assertEquals("EXHAUSTED", MembershipDomainSupport.deriveStatus(ot, List.of(r1), today));
+        assertEquals("EXHAUSTED", MembershipDomainSupport.deriveStatus(rc, List.of(r1), today));
         r1.setExhaustedDate(null);
+        assertEquals("ACTIVE", MembershipDomainSupport.deriveStatus(rc, List.of(r1), today));
+
+        DigitalMembership ot = new DigitalMembership();
+        ot.setBillingType("ONE_TIME");
+        r1.setExhaustedDate(LocalDate.of(2026, 10, 23));
         assertEquals("ACTIVE", MembershipDomainSupport.deriveStatus(ot, List.of(r1), today));
     }
 
@@ -161,7 +166,7 @@ class MembershipDomainAndServiceTest {
 
         LocalDate today = MembershipDomainSupport.todayShanghai();
         DigitalMembership m1 = mem(101L, "GPT Plus", 1L, "RECURRING", "MONTHLY", "AUTO_RENEW", null, true);
-        DigitalMembership m2 = mem(102L, "DeepSeek API", 1L, "ONE_TIME", "NONE", "NONE", null, false);
+        DigitalMembership m2 = mem(102L, "DeepSeek API", 1L, "RECHARGE", "NONE", "NONE", null, false);
         DigitalMembership m3 = mem(103L, "Quicker", 2L, "PERMANENT", "NONE", "NONE", null, false);
         m3.setLicenseKeyEnc("enc:v1:k1:dummy");
         m3.setLicenseKeyLast4("FE86");
@@ -548,6 +553,97 @@ class MembershipDomainAndServiceTest {
         assertEquals(2, sum.annualAnalysis().topMemberships().size());
         assertEquals(602L, sum.annualAnalysis().topMemberships().get(0).id());
         assertEquals(new BigDecimal("300.00"), sum.annualAnalysis().topMemberships().get(0).spendCny());
+    }
+
+    @Test
+    void testRechargeBalanceAutoDeductManualEditAndOneTimeBehavior() {
+        MembershipService service = new MembershipService(
+                membershipMapper, recordMapper, categoryMapper, platformMapper,
+                importSourceMapper, attachmentMapper, settingsService,
+                new DictIconHelper(storagePathHelper), storagePathHelper,
+                new MembershipCryptoHelper("", Map.of()), false
+        );
+
+        DigitalMembership ds = mem(801L, "DeepSeek API", 1L, "RECHARGE", "NONE", "NONE", null, false);
+        ds.setRemainingBalance(new BigDecimal("50.00"));
+        MembershipRecord r1 = rec(901L, 801L, "INITIAL", LocalDate.of(2026, 10, 1), null, null, null, null,
+                "50.00", "CNY", "1.000000", "50.00");
+        List<MembershipRecord> store = new ArrayList<>(List.of(r1));
+        when(membershipMapper.findByIdForUpdate(801L)).thenReturn(ds);
+        when(recordMapper.findByMembershipId(801L)).thenAnswer(inv -> new ArrayList<>(store));
+        when(recordMapper.findByIdAndMembership(anyLong(), eq(801L))).thenAnswer(inv -> {
+            Long rid = inv.getArgument(0);
+            return store.stream().filter(x -> Objects.equals(x.getId(), rid)).findFirst().orElse(null);
+        });
+        doAnswer(inv -> {
+            MembershipRecord inserted = inv.getArgument(0);
+            inserted.setId(902L);
+            store.add(inserted);
+            return 1;
+        }).when(recordMapper).insert(any(MembershipRecord.class));
+        doAnswer(inv -> {
+            Long rid = inv.getArgument(0);
+            LocalDate d = inv.getArgument(1);
+            store.stream().filter(x -> Objects.equals(x.getId(), rid)).forEach(x -> x.setExhaustedDate(d));
+            return 1;
+        }).when(recordMapper).updateExhaustedDate(anyLong(), any());
+
+        // 1. 新增充值自动累加余额（50 + 50 = 100）
+        var topupReq = new com.digiledger.backend.model.dto.membership.MembershipRequests.RecordCreateRequest(
+                null, "TOPUP", "API 充值", null,
+                LocalDate.of(2026, 11, 1), null, null, null, null,
+                false, true, null, true, null,
+                new BigDecimal("50.00"), "CNY", null, null, null, null, null,
+                null, false, null, false, null
+        );
+        service.createRecord(801L, topupReq);
+        assertEquals(new BigDecimal("100.00"), ds.getRemainingBalance());
+
+        // 2. 手动修改余额不能小于 0
+        assertThrows(BizException.class, () -> service.updateBalance(801L,
+                new com.digiledger.backend.model.dto.membership.MembershipRequests.BalanceRequest(new BigDecimal("-1.00"), false)));
+
+        // 手动改为 62.50
+        var snap1 = service.updateBalance(801L,
+                new com.digiledger.backend.model.dto.membership.MembershipRequests.BalanceRequest(new BigDecimal("62.50"), false));
+        assertEquals(new BigDecimal("62.50"), snap1.remainingBalance());
+        assertEquals("ACTIVE", snap1.status());
+
+        // 3. 标记第 1 笔用完（未显式传余额）：自动扣减 50 -> 12.50
+        ObjectMapper om = new ObjectMapper();
+        var snap2 = service.exhaustRecord(801L, 901L, om.createObjectNode().put("exhaustedDate", "2026-11-10"));
+        assertEquals(new BigDecimal("12.50"), snap2.remainingBalance());
+        assertEquals("ACTIVE", snap2.status());
+
+        // 4. 标记最后 1 笔用完：全部用完自动归零为 0.00 且状态切为 EXHAUSTED
+        var snap3 = service.exhaustRecord(801L, 902L, om.createObjectNode().put("exhaustedDate", "2026-12-01"));
+        assertEquals(new BigDecimal("0.00"), snap3.remainingBalance());
+        assertEquals("EXHAUSTED", snap3.status());
+
+        // 5. 撤销第 2 笔用完：自动加回 50.00 且恢复 ACTIVE
+        var snap4 = service.exhaustRecord(801L, 902L, om.createObjectNode().putNull("exhaustedDate"));
+        assertEquals(new BigDecimal("50.00"), snap4.remainingBalance());
+        assertEquals("ACTIVE", snap4.status());
+
+        // 6. 手动归零并勾选同步标记进行中记录用完
+        var snap5 = service.updateBalance(801L,
+                new com.digiledger.backend.model.dto.membership.MembershipRequests.BalanceRequest(BigDecimal.ZERO, true));
+        assertEquals(new BigDecimal("0.00"), snap5.remainingBalance());
+        assertEquals("EXHAUSTED", snap5.status());
+
+        // 7. 单次购买(ONE_TIME)不支持标记用完，也不返回 oneTimeStats
+        DigitalMembership oneTime = mem(802L, "极客时间课程", 2L, "ONE_TIME", "NONE", "NONE", null, false);
+        when(membershipMapper.findByIdForUpdate(802L)).thenReturn(oneTime);
+        when(membershipMapper.findById(802L)).thenReturn(oneTime);
+        when(recordMapper.findByMembershipId(802L)).thenReturn(List.of(
+                rec(910L, 802L, "INITIAL", LocalDate.of(2026, 11, 11), null, null, null, null, "129.00", "CNY", "1.000000", "129.00")
+        ));
+        when(settingsService.getDefaultRemindDays()).thenReturn(30);
+        assertThrows(BizException.class, () -> service.exhaustRecord(802L, 910L, om.createObjectNode().put("exhaustedDate", "2026-12-01")));
+        var otDetail = service.detail(802L);
+        assertNull(otDetail.oneTimeStats());
+        assertNull(otDetail.remainingBalance());
+        assertEquals(new BigDecimal("129.00"), otDetail.totalSpendCny());
     }
 
     private DictMembershipCategory cat(Long id, String code, String name, String color) {

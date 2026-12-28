@@ -244,9 +244,15 @@ const allowedRecordTypes = computed(() => {
       { value: 'UPGRADE', label: '升级/补差' },
       { value: 'GIFT', label: '赠送/兑换' },
     ]
-  } else if (props.membership.billingType === 'ONE_TIME') {
+  } else if (props.membership.billingType === 'RECHARGE') {
     opts = [
       { value: 'TOPUP', label: '充值/额度' },
+      { value: 'GIFT', label: '赠送/兑换' },
+    ]
+  } else if (props.membership.billingType === 'ONE_TIME') {
+    opts = [
+      { value: 'INITIAL', label: '单次购买' },
+      { value: 'UPGRADE', label: '补充/升级' },
       { value: 'GIFT', label: '赠送/兑换' },
     ]
   } else {
@@ -255,7 +261,7 @@ const allowedRecordTypes = computed(() => {
       { value: 'GIFT', label: '赠送/兑换' },
     ]
   }
-  if (isEditRecord.value && props.record?.recordType === 'INITIAL') {
+  if (isEditRecord.value && props.record?.recordType === 'INITIAL' && !opts.some(o => o.value === 'INITIAL')) {
     return [{ value: 'INITIAL' as const, label: '首次购买' }, ...opts]
   }
   return opts
@@ -264,7 +270,8 @@ const allowedRecordTypes = computed(() => {
 const modalTitle = computed(() => {
   if (isEditRecord.value) return `编辑流水 · ${props.membership.name}`
   if (props.membership.billingType === 'RECURRING') return `续费 · ${props.membership.name}`
-  if (props.membership.billingType === 'ONE_TIME') return `充值额度 · ${props.membership.name}`
+  if (props.membership.billingType === 'RECHARGE') return `充值 · ${props.membership.name}`
+  if (props.membership.billingType === 'ONE_TIME') return `记一笔 · ${props.membership.name}`
   return `追加记录 · ${props.membership.name}`
 })
 
@@ -465,9 +472,11 @@ watch(
     const defType: MembershipRecordType =
       props.membership.billingType === 'RECURRING'
         ? 'RENEWAL'
-        : props.membership.billingType === 'ONE_TIME'
+        : props.membership.billingType === 'RECHARGE'
           ? 'TOPUP'
-          : 'UPGRADE'
+          : props.membership.billingType === 'ONE_TIME'
+            ? 'INITIAL'
+            : 'UPGRADE'
     const baseStart =
       props.membership.currentExpireDate && props.membership.currentExpireDate >= today
         ? addDaysLocal(props.membership.currentExpireDate, 1)

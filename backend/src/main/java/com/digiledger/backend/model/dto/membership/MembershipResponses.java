@@ -89,6 +89,9 @@ public final class MembershipResponses {
             LocalDate firstPurchaseDate,
             LocalDate currentExpireDate,
             LocalDate longTermUntil,
+            BigDecimal remainingBalance,
+            String balanceCurrency,
+            BigDecimal balanceExchangeRate,
             Long daysRemaining,
             String expireLevel,
             boolean isRemindEligible,
@@ -143,6 +146,9 @@ public final class MembershipResponses {
             LocalDate currentExpireDate,
             LocalDate legacyExpireDate,
             LocalDate longTermUntil,
+            BigDecimal remainingBalance,
+            String balanceCurrency,
+            BigDecimal balanceExchangeRate,
             Long daysRemaining,
             String expireLevel,
             boolean isRemindEligible,
@@ -266,6 +272,7 @@ public final class MembershipResponses {
             String manualStatus,
             String renewalIntent,
             LocalDate currentExpireDate,
+            BigDecimal remainingBalance,
             LocalDateTime updatedAt
     ) {}
 

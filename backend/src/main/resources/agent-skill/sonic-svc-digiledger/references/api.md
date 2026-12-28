@@ -244,15 +244,15 @@ Agent 使用 Token 不能变更 Token 设置或启用权限；这些由 PC 系�
 | `GET /memberships`、`GET /memberships/{id}`、`GET /memberships/categories` | `membership-list`、`membership-get <id>`、`membership-categories` |
 | `GET /memberships/expiring`、`GET /memberships/summary` | `membership-expiring`、`membership-summary` |
 | `POST /memberships`、`PUT /memberships/{id}`、`DELETE /memberships/{id}` | `membership-create`、`membership-update <id>`、`membership-delete <id>` |
-| `PATCH /memberships/{id}/intent`、`PATCH /memberships/{id}/status` | `membership-intent <id>`、`membership-status <id>` |
+| `PATCH /memberships/{id}/intent`、`PATCH /memberships/{id}/status`、`PATCH /memberships/{id}/balance` | `membership-intent <id>`、`membership-status <id>`、`membership-balance <id>` |
 | `POST /memberships/{id}/records` | `membership-record-create <id>` |
 | `PUT /memberships/{id}/records/{record_id}`、`DELETE /memberships/{id}/records/{record_id}` | `membership-record-update <id> <record_id>`、`membership-record-delete <id> <record_id>` |
 | `PATCH /memberships/{id}/records/{record_id}/activate`、`PATCH /memberships/{id}/records/{record_id}/exhaust` | `membership-record-activate <id> <record_id>`、`membership-record-exhaust <id> <record_id>` |
 
 有请求体的命令使用 `--json-file <文件>`。查询分类使用会员分类 ID，流水的购买平台使用 `list_platforms` / `dict platforms`。字段类型详见 [OpenAPI](openapi.json)。
 
-- 建档区分永久制 `PERMANENT`、周期制 `RECURRING`、单购 `ONE_TIME`。周期会员核对 `billingCycle`，自定义周期同时核对 `cycleDays`。已知首笔交易时可连同 `initialRecord` 一次提交。流水类型为 `INITIAL`、`RENEWAL`、`UPGRADE`、`TOPUP`、`GIFT`。创建会员或流水时填稳定的 `clientRequestId`，超时先回读，必要时用相同 ID 重试。
+- 建档区分买断 `PERMANENT`、周期 `RECURRING`、单次 `ONE_TIME`、充值 `RECHARGE`。周期会员核对 `billingCycle`，自定义周期同时核对 `cycleDays`。已知首笔交易时可连同 `initialRecord` 一次提交。流水类型为 `INITIAL`、`RENEWAL`、`UPGRADE`、`TOPUP`、`GIFT`（`TOPUP` 仅限充值会员）。创建会员或流水时填稳定的 `clientRequestId`，超时先回读，必要时用相同 ID 重试。
 - 流水记录真实 `purchaseDate`、`originalAmount` 与 `currency`。汇率未知时保留待换算，用汇总中的缺金额、待换算计数说明统计范围。`granularity` 支持 `month` 或 `year`。
 - 对周期会员，续费前读取 `currentExpireDate`，已知时用 `expectedCurrentExpireDate` 校验。已启用的续费必须填 `periodStart` 和最后有效日 `periodEnd`。只补历史账时核对是否需要 `applyToExpireDate: false`。启用待生效流水时读取当前到期日和原流水，确认 `activatedDate`、周期和生效后的到期日。省略启用日期采用服务端当天。已启用流水无法切回待生效。开启 `AUTO_RENEW` 会允许 DigiLedger 到期自动生成续费流水，存在待生效周期流水时服务会拒绝。单独改到期日用会员主档的 `currentExpireDate`，修正或删除旧流水后回读到期日。
-- 单购的首购或充值可用 `exhaustedDate` 标记用完，显式传 `null` 撤销。手动状态只用 `STOPPED`、`LOST` 或 `ACTIVE`，后者交回系统推导。删除会员会一并删除其流水，调用前查详情并确认用户明确要求。
+- 充值会员（`RECHARGE`）的首次充值或 `TOPUP` 流水会自动累加人民币余额，可用 `exhaustedDate` 标记用完并自动扣减余额（可同时传 `remainingBalance` 微调，最低为 `0`），显式传 `null` 撤销。手动调整余额走 `PATCH /memberships/{id}/balance`（归零时可传 `exhaustActiveRecords: true` 同步标记进行中充值用完）。单次购买（`ONE_TIME`）仅统计总支出，不支持标记用完。手动状态只用 `STOPPED`、`LOST` 或 `ACTIVE`，后者交回系统推导。删除会员会一并删除其流水，调用前查详情并确认用户明确要求。
 - 会员批量导入导出、分类和登录选项维护、明文授权码查看使用 PC 数字会员界面。

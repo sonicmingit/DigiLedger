@@ -99,6 +99,7 @@ def build_parser():
     command("membership-update", "PUT", membership_id, "局部编辑数字会员", ids=("id",), body=True)
     command("membership-intent", "PATCH", membership_id + "/intent", "修改续费意向", ids=("id",), body=True)
     command("membership-status", "PATCH", membership_id + "/status", "修改会员手动状态", ids=("id",), body=True)
+    command("membership-balance", "PATCH", membership_id + "/balance", "修改充值会员剩余余额(CNY，最低0)", ids=("id",), body=True)
     command("membership-delete", "DELETE", membership_id, "删除会员及其流水", ids=("id",))
     command("membership-record-create", "POST", membership_records, "新增会员消费流水", ids=("id",), body=True)
     record_ids = ("id", "record_id")

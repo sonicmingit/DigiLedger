@@ -102,6 +102,16 @@ export const updateMembershipIntent = (id: number, renewalIntent: MembershipRene
 export const updateMembershipStatus = (id: number, status: 'ACTIVE' | 'STOPPED' | 'LOST') =>
   http.patch<MembershipPatchSnapshot>(`/memberships/${id}/status`, { status })
 
+export const updateMembershipBalance = (
+  id: number,
+  remainingBalance: number,
+  exhaustActiveRecords = false,
+) =>
+  http.patch<MembershipPatchSnapshot>(`/memberships/${id}/balance`, {
+    remainingBalance,
+    exhaustActiveRecords,
+  })
+
 export const deleteMembership = (id: number) =>
   http.delete<void>(`/memberships/${id}`)
 
@@ -133,11 +143,17 @@ export const exhaustMembershipRecord = (
   membershipId: number,
   recordId: number,
   exhaustedDate: string | null,
-) =>
-  http.patch<MembershipPatchSnapshot>(
+  remainingBalance?: number | null,
+) => {
+  const payload: Record<string, unknown> = { exhaustedDate }
+  if (remainingBalance !== undefined) {
+    payload.remainingBalance = remainingBalance
+  }
+  return http.patch<MembershipPatchSnapshot>(
     `/memberships/${membershipId}/records/${recordId}/exhaust`,
-    { exhaustedDate },
+    payload,
   )
+}
 
 export const deleteMembershipRecord = (membershipId: number, recordId: number) =>
   http.delete<void>(`/memberships/${membershipId}/records/${recordId}`)

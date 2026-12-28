@@ -96,6 +96,11 @@ public class OpenMembershipController {
         return ApiResponse.success(memberships.updateStatus(id, request(body, "MembershipStatusChange", StatusRequest.class)));
     }
 
+    @PatchMapping("/{id}/balance")
+    public ApiResponse<PatchSnapshotDTO> balance(@PathVariable("id") @Min(1) long id, @RequestBody ObjectNode body) {
+        return ApiResponse.success(memberships.updateBalance(id, request(body, "MembershipBalanceChange", BalanceRequest.class)));
+    }
+
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable("id") @Min(1) long id) {
         memberships.delete(id);

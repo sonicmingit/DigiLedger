@@ -148,6 +148,10 @@ class SkillClientTest(unittest.TestCase):
             self.call('membership-intent', '4', '--json-file', str(payload))
             self.assertEqual(Fixture.calls[-1][:2], ('PATCH', '/api/open/v1/memberships/4/intent'))
             self.assertEqual(Fixture.calls[-1][3], {'renewalIntent': 'PLANNED'})
+            payload.write_text('{"remainingBalance":32.5,"exhaustActiveRecords":false}', encoding='utf-8')
+            self.call('membership-balance', '5', '--json-file', str(payload))
+            self.assertEqual(Fixture.calls[-1][:2], ('PATCH', '/api/open/v1/memberships/5/balance'))
+            self.assertEqual(Fixture.calls[-1][3], {'remainingBalance': 32.5, 'exhaustActiveRecords': False})
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow 为可选依赖")
     def test_offline_cover_preserves_source_and_centers_subject(self):

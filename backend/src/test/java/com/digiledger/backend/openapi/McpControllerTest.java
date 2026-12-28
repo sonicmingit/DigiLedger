@@ -161,7 +161,7 @@ class McpControllerTest {
 
     @Test void writeToolsReuseServicesAndPatchPreservesSubmittedFields() throws Exception {
         settings.setAllowWrite(true);
-        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(62));
+        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}").andExpect(jsonPath("$.result.tools.length()").value(63));
         when(assets.createAsset(any())).thenReturn(42L);
         call("create_asset", "{\"name\":\"camera\",\"categoryId\":3,\"status\":\"使用中\",\"purchases\":[{\"type\":\"PRIMARY\",\"price\":100,\"purchaseDate\":\"2026-10-09\"}]}")
                 .andExpect(jsonPath("$.result.isError").value(false));

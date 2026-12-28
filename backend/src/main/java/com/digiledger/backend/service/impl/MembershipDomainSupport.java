@@ -38,7 +38,7 @@ public final class MembershipDomainSupport {
         return LocalDate.now(SHANGHAI);
     }
 
-    /** 统一状态派生真值表（手动终态覆盖 > RECURRING 到期 > ONE_TIME 额度耗尽 > ACTIVE）。 */
+    /** 统一状态派生真值表（手动终态覆盖 > RECURRING 到期 > RECHARGE 额度耗尽 > ACTIVE）。 */
     public static String deriveStatus(DigitalMembership m, List<MembershipRecord> records, LocalDate today) {
         if (m.getManualStatus() != null && !m.getManualStatus().isBlank()) {
             return m.getManualStatus();
@@ -51,7 +51,7 @@ public final class MembershipDomainSupport {
             }
             return MembershipStatus.ACTIVE.name();
         }
-        if (MembershipBillingType.ONE_TIME.name().equals(bt)) {
+        if (MembershipBillingType.RECHARGE.name().equals(bt)) {
             long totalQuota = 0;
             long activeQuota = 0;
             if (records != null) {
@@ -70,6 +70,28 @@ public final class MembershipDomainSupport {
             return MembershipStatus.ACTIVE.name();
         }
         return MembershipStatus.ACTIVE.name();
+    }
+
+    /** 校验用户显式提交的剩余余额（必须 >= 0 且不超过金额上限）。 */
+    public static BigDecimal normalizeBalance(BigDecimal raw) {
+        if (raw == null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "剩余余额不能为空");
+        }
+        if (raw.compareTo(BigDecimal.ZERO) < 0 || raw.compareTo(MAX_AMOUNT) > 0) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "剩余余额不能小于 0 且须在合法范围内");
+        }
+        return raw.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** 自动扣减/重算余额时兜底截断至最低 0.00。 */
+    public static BigDecimal clampBalanceNonNegative(BigDecimal raw) {
+        if (raw == null || raw.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (raw.compareTo(MAX_AMOUNT) > 0) {
+            return MAX_AMOUNT.setScale(2, RoundingMode.HALF_UP);
+        }
+        return raw.setScale(2, RoundingMode.HALF_UP);
     }
 
     public static boolean isQuotaRecord(MembershipRecord r) {
@@ -354,10 +376,16 @@ public final class MembershipDomainSupport {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "永久买断手动状态仅支持 STOPPED 或 LOST");
             }
         } else if ("ONE_TIME".equals(billingType)) {
-            if (!"NONE".equals(billingCycle)) throw new BizException(ErrorCode.VALIDATION_ERROR, "一次性购入的计费周期必须为 NONE");
-            if (!"NONE".equals(renewalIntent)) throw new BizException(ErrorCode.VALIDATION_ERROR, "一次性购入不支持续费意向");
+            if (!"NONE".equals(billingCycle)) throw new BizException(ErrorCode.VALIDATION_ERROR, "单次购买的计费周期必须为 NONE");
+            if (!"NONE".equals(renewalIntent)) throw new BizException(ErrorCode.VALIDATION_ERROR, "单次购买不支持续费意向");
             if (manualStatus != null && !"STOPPED".equals(manualStatus)) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "一次性购入手动状态仅支持 STOPPED");
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "单次购买手动状态仅支持 STOPPED");
+            }
+        } else if ("RECHARGE".equals(billingType)) {
+            if (!"NONE".equals(billingCycle)) throw new BizException(ErrorCode.VALIDATION_ERROR, "充值会员的计费周期必须为 NONE");
+            if (!"NONE".equals(renewalIntent)) throw new BizException(ErrorCode.VALIDATION_ERROR, "充值会员不支持续费意向");
+            if (manualStatus != null && !"STOPPED".equals(manualStatus)) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "充值会员手动状态仅支持 STOPPED");
             }
         } else if ("RECURRING".equals(billingType)) {
             if (!Set.of("MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM").contains(billingCycle)) {

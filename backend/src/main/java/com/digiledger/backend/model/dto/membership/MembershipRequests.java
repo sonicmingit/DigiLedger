@@ -83,6 +83,7 @@ public final class MembershipRequests {
             LocalDate legacyFirstPurchaseDate,
             LocalDate legacyExpireDate,
             LocalDate longTermUntil,
+            BigDecimal remainingBalance,
             Boolean remindEnabled,
             @Min(1) @Max(365) Integer remindDays,
             RecordCreateRequest initialRecord
@@ -98,6 +99,11 @@ public final class MembershipRequests {
     public record IntentRequest(@NotBlank(message = "续费意向不能为空") String renewalIntent) {}
 
     public record StatusRequest(@NotBlank(message = "状态不能为空") String status) {}
+
+    public record BalanceRequest(
+            BigDecimal remainingBalance,
+            Boolean exhaustActiveRecords
+    ) {}
 
     public record SettingRequest(@Min(1) @Max(365) int defaultRemindDays) {}
 

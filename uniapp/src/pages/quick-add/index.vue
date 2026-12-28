@@ -56,7 +56,7 @@ import PageBackButton from "@/components/PageBackButton.vue";
 const actions = [
   {
     title: "新建数字会员",
-    sub: "买断 / 周期 / 单购",
+    sub: "买断 / 周期 / 单次 / 充值",
     icon: "/static/icons/nav-memberships.svg",
     path: "/pages/memberships/editor",
   },

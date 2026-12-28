@@ -221,6 +221,16 @@
           </view>
         </template>
 
+        <template v-if="form.billingType === 'RECHARGE'">
+          <text class="label">当前剩余余额（CNY，最低 0）</text>
+          <input
+            v-model="form.remainingBalance"
+            type="digit"
+            class="input-box"
+            :placeholder="mode === 'edit' ? '0.00' : '留空自动按首笔充值金额'"
+          />
+        </template>
+
         <text class="label">使用平台（可多选）</text>
         <view class="chip-row">
           <view
@@ -524,7 +534,8 @@ const currencies = ["CNY", "USD", "HKD", "EUR", "JPY", "GBP", "SGD", "TWD"];
 const billingTypes: Array<{ value: MembershipBillingType; label: string }> = [
   { value: "PERMANENT", label: "买断" },
   { value: "RECURRING", label: "周期" },
-  { value: "ONE_TIME", label: "单购" },
+  { value: "ONE_TIME", label: "单次" },
+  { value: "RECHARGE", label: "充值" },
 ];
 const cycleValues: MembershipBillingCycle[] = ["MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM"];
 const cycleLabels = cycleValues.map((k) => CYCLE_TEXT[k]);
@@ -541,6 +552,7 @@ const form = reactive({
   statusChoice: "ACTIVE" as "ACTIVE" | "STOPPED" | "LOST",
   currentExpireDate: "",
   longTermUntil: "",
+  remainingBalance: "",
   legacyFirstPurchaseDate: "",
   legacyExpireDate: "",
   remindEnabled: true,
@@ -651,10 +663,11 @@ const currencyIdx = computed(() => Math.max(0, currencies.indexOf(recForm.curren
 const recordTypeValues = computed<MembershipRecordType[]>(() => {
   const bt = targetDetail.value?.billingType;
   let opts: MembershipRecordType[];
-  if (bt === "ONE_TIME") opts = ["TOPUP", "GIFT"];
+  if (bt === "RECHARGE") opts = ["TOPUP", "GIFT"];
+  else if (bt === "ONE_TIME") opts = ["INITIAL", "UPGRADE", "GIFT"];
   else if (bt === "PERMANENT") opts = ["UPGRADE", "GIFT"];
   else opts = ["RENEWAL", "UPGRADE", "GIFT"];
-  if (isEditRecord.value && editingRecord.value?.recordType === "INITIAL") {
+  if (isEditRecord.value && editingRecord.value?.recordType === "INITIAL" && !opts.includes("INITIAL")) {
     return ["INITIAL", ...opts];
   }
   return opts;
@@ -709,10 +722,13 @@ function switchBillingType(next: MembershipBillingType) {
     initDurationFromCycle(form.billingCycle, Number(form.cycleDays) || null);
     syncMobilePeriodEnd();
   } else {
-    if (next === "ONE_TIME" && form.statusChoice === "LOST") form.statusChoice = "ACTIVE";
+    if ((next === "ONE_TIME" || next === "RECHARGE") && form.statusChoice === "LOST") form.statusChoice = "ACTIVE";
   }
   if (next !== "PERMANENT") {
     form.longTermUntil = "";
+  }
+  if (next !== "RECHARGE") {
+    form.remainingBalance = "";
   }
 }
 
@@ -1069,6 +1085,9 @@ async function submit() {
         notes: form.notes || null,
         currentExpireDate: form.billingType === "RECURRING" ? (form.currentExpireDate || null) : null,
         longTermUntil: form.billingType === "PERMANENT" ? (form.longTermUntil || null) : null,
+        ...(form.billingType === "RECHARGE" && form.remainingBalance.trim() !== ""
+          ? { remainingBalance: Math.max(0, Number(form.remainingBalance)) }
+          : {}),
         remindEnabled: form.billingType === "RECURRING" ? form.remindEnabled : false,
         remindDays: form.billingType === "RECURRING" ? parsedRemindDays : null,
       };
@@ -1147,6 +1166,9 @@ async function submit() {
         legacyFirstPurchaseDate: !includeInitial.value ? (form.legacyFirstPurchaseDate || null) : null,
         legacyExpireDate: !includeInitial.value && form.billingType === "RECURRING" ? (form.legacyExpireDate || null) : null,
         longTermUntil: form.billingType === "PERMANENT" ? (form.longTermUntil || null) : null,
+        remainingBalance: form.billingType === "RECHARGE" && form.remainingBalance.trim() !== ""
+          ? Math.max(0, Number(form.remainingBalance))
+          : null,
         remindEnabled: form.billingType === "RECURRING" ? form.remindEnabled : false,
         remindDays: form.billingType === "RECURRING" ? parsedRemindDays : null,
         initialRecord,
@@ -1196,6 +1218,7 @@ onLoad(async (q) => {
       form.statusChoice = d.manualStatus === "STOPPED" ? "STOPPED" : d.manualStatus === "LOST" ? "LOST" : "ACTIVE";
       form.currentExpireDate = d.currentExpireDate || "";
       form.longTermUntil = d.longTermUntil || "";
+      form.remainingBalance = d.billingType === "RECHARGE" && d.remainingBalance != null ? String(d.remainingBalance) : "";
       form.remindEnabled = d.remindEnabled;
       form.remindDays = d.remindDays != null ? String(d.remindDays) : "";
       form.seatLimit = d.seatLimit || "";
@@ -1258,7 +1281,7 @@ onLoad(async (q) => {
             durationUnitIdx.value = inf.unitIdx;
           }
         } else {
-          recForm.recordType = d.billingType === "ONE_TIME" ? "TOPUP" : d.billingType === "PERMANENT" ? "UPGRADE" : "RENEWAL";
+          recForm.recordType = d.billingType === "RECHARGE" ? "TOPUP" : d.billingType === "ONE_TIME" ? "INITIAL" : d.billingType === "PERMANENT" ? "UPGRADE" : "RENEWAL";
           const today = todayLocalIso();
           const start = d.currentExpireDate && d.currentExpireDate >= today ? addDaysLocal(d.currentExpireDate, 1) : today;
           initDurationFromCycle(d.billingCycle, d.cycleDays);

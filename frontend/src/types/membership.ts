@@ -1,4 +1,4 @@
-export type MembershipBillingType = 'PERMANENT' | 'RECURRING' | 'ONE_TIME'
+export type MembershipBillingType = 'PERMANENT' | 'RECURRING' | 'ONE_TIME' | 'RECHARGE'
 export type MembershipBillingCycle = 'NONE' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY' | 'CUSTOM'
 export type MembershipStatus = 'ACTIVE' | 'EXPIRED' | 'EXHAUSTED' | 'STOPPED' | 'LOST'
 export type MembershipManualStatus = 'STOPPED' | 'LOST'
@@ -93,6 +93,9 @@ export interface MembershipListItem {
   firstPurchaseDate?: string | null
   currentExpireDate?: string | null
   longTermUntil?: string | null
+  remainingBalance?: number | null
+  balanceCurrency?: string | null
+  balanceExchangeRate?: number | null
   daysRemaining?: number | null
   expireLevel: MembershipExpireLevel
   isRemindEligible: boolean
@@ -273,6 +276,7 @@ export interface MembershipPatchSnapshot {
   manualStatus?: MembershipManualStatus | null
   renewalIntent: MembershipRenewalIntent
   currentExpireDate?: string | null
+  remainingBalance?: number | null
   updatedAt?: string | null
 }
 
@@ -352,6 +356,7 @@ export interface MembershipCreatePayload {
   legacyFirstPurchaseDate?: string | null
   legacyExpireDate?: string | null
   longTermUntil?: string | null
+  remainingBalance?: number | null
   remindEnabled?: boolean
   remindDays?: number | null
   initialRecord?: MembershipRecordPayload
@@ -360,7 +365,8 @@ export interface MembershipCreatePayload {
 export const BILLING_TYPE_LABEL: Record<MembershipBillingType, string> = {
   PERMANENT: '买断',
   RECURRING: '周期',
-  ONE_TIME: '单购',
+  ONE_TIME: '单次',
+  RECHARGE: '充值',
 }
 
 export const BILLING_CYCLE_LABEL: Record<MembershipBillingCycle, string> = {

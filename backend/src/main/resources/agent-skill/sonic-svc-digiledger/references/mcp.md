@@ -116,8 +116,9 @@ Agent API 1.5 支持以下调用。示例 ID、金额及日期需替换为核实
 | `update_membership` | `{"id":4,"patch":{"currentExpireDate":"2027-01-23"}}` |
 | `set_membership_renewal_intent` | `{"id":4,"intent":{"renewalIntent":"PLANNED"}}` |
 | `set_membership_status` | `{"id":4,"status":{"status":"STOPPED"}}` |
+| `set_membership_balance` | `{"id":5,"balance":{"remainingBalance":32.5,"exhaustActiveRecords":false}}` |
 | `create_membership_record` | `{"id":4,"record":{"recordType":"RENEWAL","purchaseDate":"2026-12-23","originalAmount":25,"currency":"CNY","isEnabled":false,"clientRequestId":"本次续费唯一标识"}}` |
 | `update_membership_record` | `{"id":4,"record_id":11,"patch":{"notes":"已核对订单"}}` |
 | `activate_membership_record` | `{"id":4,"record_id":11,"activation":{"activatedDate":"2026-12-23"}}` |
-| `exhaust_membership_record` | `{"id":5,"record_id":12,"patch":{"exhaustedDate":"2026-12-23"}}` |
+| `exhaust_membership_record` | `{"id":5,"record_id":12,"patch":{"exhaustedDate":"2026-12-23","remainingBalance":0}}` |
 | `delete_membership`、`delete_membership_record` | 按用户明确要求删除，分别传 `{"id":4}` 或 `{"id":4,"record_id":11}` |

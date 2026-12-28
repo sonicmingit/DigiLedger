@@ -147,6 +147,20 @@
           <div />
         </div>
 
+        <div v-if="form.billingType === 'RECHARGE'" class="form-grid">
+          <el-form-item label="当前剩余余额（CNY，最低 0）">
+            <el-input-number
+              v-model="form.remainingBalance"
+              :min="0"
+              :precision="2"
+              controls-position="right"
+              :placeholder="isEdit ? '0.00' : '留空自动按首笔充值金额'"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <div />
+        </div>
+
         <div v-if="form.billingType === 'RECURRING'" class="form-grid">
           <el-form-item label="到期提醒开关">
             <el-switch v-model="form.remindEnabled" active-text="开启提醒" inactive-text="静音" />
@@ -335,7 +349,7 @@
             </el-form-item>
           </div>
           <div class="form-grid">
-            <el-form-item label="购买日期" :required="form.billingType === 'ONE_TIME'">
+            <el-form-item label="购买日期" :required="form.billingType === 'RECHARGE'">
               <el-date-picker v-model="rec.purchaseDate" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
             </el-form-item>
             <el-form-item label="实付金额 / 币种">
@@ -491,7 +505,8 @@ const emit = defineEmits<{
 const billingTypeOptions: Array<{ value: MembershipBillingType; label: string }> = [
   { value: 'PERMANENT', label: '买断' },
   { value: 'RECURRING', label: '周期' },
-  { value: 'ONE_TIME', label: '单购' },
+  { value: 'ONE_TIME', label: '单次' },
+  { value: 'RECHARGE', label: '充值' },
 ]
 const currencies = ['CNY', 'USD', 'HKD', 'EUR', 'JPY', 'GBP', 'SGD', 'TWD']
 
@@ -560,10 +575,13 @@ function switchBillingType(next: MembershipBillingType) {
     if (form.renewalIntent === 'NONE') form.renewalIntent = 'PLANNED'
     if (statusChoice.value === 'LOST') statusChoice.value = 'ACTIVE'
   } else {
-    if (next === 'ONE_TIME' && statusChoice.value === 'LOST') statusChoice.value = 'ACTIVE'
+    if ((next === 'ONE_TIME' || next === 'RECHARGE') && statusChoice.value === 'LOST') statusChoice.value = 'ACTIVE'
   }
   if (next !== 'PERMANENT') {
     form.longTermUntil = null
+  }
+  if (next !== 'RECHARGE') {
+    form.remainingBalance = null
   }
 }
 
@@ -592,6 +610,7 @@ const form = reactive<{
   legacyExpireDate: string | null
   currentExpireDate: string | null
   longTermUntil: string | null
+  remainingBalance: number | null
   remindEnabled: boolean
   remindDays?: number | null
 }>({
@@ -619,6 +638,7 @@ const form = reactive<{
   legacyExpireDate: null,
   currentExpireDate: null,
   longTermUntil: null,
+  remainingBalance: null,
   remindEnabled: true,
   remindDays: null,
 })
@@ -821,6 +841,7 @@ watch(
         legacyExpireDate: d.legacyExpireDate ?? null,
         currentExpireDate: d.currentExpireDate ?? null,
         longTermUntil: d.longTermUntil ?? null,
+        remainingBalance: d.billingType === 'RECHARGE' ? (d.remainingBalance ?? 0) : null,
         remindEnabled: d.remindEnabled,
         remindDays: d.remindDays ?? null,
       })
@@ -856,6 +877,7 @@ watch(
         legacyExpireDate: null,
         currentExpireDate: null,
         longTermUntil: null,
+        remainingBalance: null,
         remindEnabled: true,
         remindDays: null,
       })
@@ -924,6 +946,9 @@ async function submit() {
         payload.longTermUntil = form.longTermUntil || null
       } else {
         payload.longTermUntil = null
+      }
+      if (form.billingType === 'RECHARGE' && form.remainingBalance != null) {
+        payload.remainingBalance = Math.max(0, Number(form.remainingBalance))
       }
       if (clearLicense.value) {
         payload.licenseKey = null
@@ -1001,6 +1026,7 @@ async function submit() {
         legacyFirstPurchaseDate: !includeInitial.value ? (form.legacyFirstPurchaseDate || null) : null,
         legacyExpireDate: !includeInitial.value && form.billingType === 'RECURRING' ? (form.legacyExpireDate || null) : null,
         longTermUntil: form.billingType === 'PERMANENT' ? (form.longTermUntil || null) : null,
+        remainingBalance: form.billingType === 'RECHARGE' && form.remainingBalance != null ? Math.max(0, Number(form.remainingBalance)) : null,
         remindEnabled: form.billingType === 'RECURRING' ? form.remindEnabled : false,
         remindDays: form.billingType === 'RECURRING' ? (form.remindDays ?? null) : null,
         initialRecord,
@@ -1018,7 +1044,7 @@ async function submit() {
 </script>
 
 <style scoped>
-.type-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: var(--dl-bg-alt); padding: 4px; border-radius: 14px; }
+.type-switch { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--dl-bg-alt); padding: 4px; border-radius: 14px; }
 .type-switch button { height: 36px; border: 0; border-radius: 10px; background: transparent; font-size: 13px; font-weight: 600; color: var(--dl-text-secondary); cursor: pointer; }
 .type-switch button.active { background: var(--dl-black); color: var(--dl-lime); }
 .type-switch button:disabled { cursor: not-allowed; opacity: .72; }

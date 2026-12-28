@@ -130,6 +130,12 @@ public class MembershipController {
         return ApiResponse.success(service.updateStatus(id, request));
     }
 
+    @PatchMapping("/{id}/balance")
+    public ApiResponse<PatchSnapshotDTO> updateBalance(@PathVariable("id") @Min(1) Long id,
+                                                       @RequestBody @Valid BalanceRequest request) {
+        return ApiResponse.success(service.updateBalance(id, request));
+    }
+
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable("id") @Min(1) Long id) {
         service.delete(id);

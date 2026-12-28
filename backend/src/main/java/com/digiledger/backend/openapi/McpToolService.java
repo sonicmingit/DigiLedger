@@ -240,6 +240,9 @@ public class McpToolService {
         write("set_membership_status", "标记停止或丢失，ACTIVE 恢复由系统推导状态。",
                 withBody(item + "/status", "patch", "status", "MembershipStatusChange"),
                 args -> memberships.updateStatus(number(args, "id"), json.convertValue(body(args, "status"), StatusRequest.class)));
+        write("set_membership_balance", "手动修改充值会员剩余余额（CNY，最低 0）；归零时可选同时将进行中充值标记为今日用完。",
+                withBody(item + "/balance", "patch", "balance", "MembershipBalanceChange"),
+                args -> memberships.updateBalance(number(args, "id"), json.convertValue(body(args, "balance"), BalanceRequest.class)));
         write("delete_membership", "仅在用户明确要求时删除数字会员及其流水。调用前查详情。",
                 input.parameters(item, "delete"), args -> done(() -> memberships.delete(number(args, "id"))));
         write("create_membership_record", "新增会员购买、续费、升级、充值或赠送流水。先核对到期日；重试沿用 clientRequestId。",
@@ -253,7 +256,7 @@ public class McpToolService {
                 withBody(entry + "/activate", "patch", "activation", "MembershipActivation"),
                 args -> memberships.activateRecord(number(args, "id"), number(args, "record_id"),
                         json.convertValue(body(args, "activation"), ActivateRecordRequest.class)));
-        write("exhaust_membership_record", "标记单购首购或充值额度已用完，exhaustedDate 显式为 null 时撤销标记。",
+        write("exhaust_membership_record", "标记充值会员的首购或充值额度已用完并自动扣减余额（可同时传入 remainingBalance 微调）；exhaustedDate 显式为 null 时撤销标记。",
                 withBody(entry + "/exhaust", "patch", "patch", "MembershipExhaust"),
                 args -> memberships.exhaustRecord(number(args, "id"), number(args, "record_id"), body(args, "patch")));
         write("delete_membership_record", "仅在用户明确要求时删除指定会员流水。删除后回读到期日。",

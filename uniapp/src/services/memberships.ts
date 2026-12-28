@@ -1,6 +1,6 @@
 import { apiRequest } from "./http";
 
-export type MembershipBillingType = "PERMANENT" | "RECURRING" | "ONE_TIME";
+export type MembershipBillingType = "PERMANENT" | "RECURRING" | "ONE_TIME" | "RECHARGE";
 export type MembershipBillingCycle = "NONE" | "MONTHLY" | "QUARTERLY" | "YEARLY" | "CUSTOM";
 export type MembershipStatus = "ACTIVE" | "EXPIRED" | "EXHAUSTED" | "STOPPED" | "LOST";
 export type MembershipRenewalIntent = "NONE" | "AUTO_RENEW" | "PLANNED" | "DO_NOT_RENEW" | "STOPPED";
@@ -56,6 +56,9 @@ export type MembershipListItem = {
   firstPurchaseDate?: string | null;
   currentExpireDate?: string | null;
   longTermUntil?: string | null;
+  remainingBalance?: number | null;
+  balanceCurrency?: string | null;
+  balanceExchangeRate?: number | null;
   daysRemaining?: number | null;
   expireLevel: "OVERDUE" | "URGENT" | "SOON_30" | "SOON_90" | "NORMAL" | "MUTED";
   remindEnabled: boolean;
@@ -258,6 +261,11 @@ export const membershipApi = {
     apiRequest<unknown>(`/memberships/${id}/intent`, { method: "PATCH", data: { renewalIntent } }),
   updateStatus: (id: number, status: "ACTIVE" | "STOPPED" | "LOST") =>
     apiRequest<unknown>(`/memberships/${id}/status`, { method: "PATCH", data: { status } }),
+  updateBalance: (id: number, remainingBalance: number, exhaustActiveRecords = false) =>
+    apiRequest<unknown>(`/memberships/${id}/balance`, {
+      method: "PATCH",
+      data: { remainingBalance, exhaustActiveRecords },
+    }),
   createRecord: (id: number, data: Record<string, unknown>) =>
     apiRequest<number>(`/memberships/${id}/records`, { method: "POST", data }),
   updateRecord: (id: number, recordId: number, data: Record<string, unknown>) =>
@@ -276,11 +284,19 @@ export const membershipApi = {
       method: "PATCH",
       data,
     }),
-  exhaustRecord: (id: number, recordId: number, exhaustedDate: string | null) =>
-    apiRequest<unknown>(`/memberships/${id}/records/${recordId}/exhaust`, {
+  exhaustRecord: (
+    id: number,
+    recordId: number,
+    exhaustedDate: string | null,
+    remainingBalance?: number | null,
+  ) => {
+    const data: Record<string, unknown> = { exhaustedDate };
+    if (remainingBalance !== undefined) data.remainingBalance = remainingBalance;
+    return apiRequest<unknown>(`/memberships/${id}/records/${recordId}/exhaust`, {
       method: "PATCH",
-      data: { exhaustedDate },
-    }),
+      data,
+    });
+  },
   deleteRecord: (id: number, recordId: number) =>
     apiRequest<void>(`/memberships/${id}/records/${recordId}`, { method: "DELETE" }),
   summary: (
@@ -310,7 +326,8 @@ export const membershipApi = {
 export const TYPE_TEXT: Record<MembershipBillingType, string> = {
   PERMANENT: "买断",
   RECURRING: "周期",
-  ONE_TIME: "单购",
+  ONE_TIME: "单次",
+  RECHARGE: "充值",
 };
 
 export const CYCLE_TEXT: Record<MembershipBillingCycle, string> = {

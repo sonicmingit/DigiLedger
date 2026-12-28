@@ -29,7 +29,7 @@
           {{ detail.renewalIntent === 'DO_NOT_RENEW' ? '恢复计划续费' : '设为到期不续' }}
         </button>
         <button
-          v-if="detail.billingType === 'ONE_TIME' && (detail.oneTimeStats?.activeQuotaCount || 0) > 0"
+          v-if="detail.billingType === 'RECHARGE' && (detail.oneTimeStats?.activeQuotaCount || 0) > 0"
           type="button"
           class="pill-button dark-button"
           @click="openExhaust(null)"
@@ -37,7 +37,7 @@
           标记用完
         </button>
         <button type="button" class="pill-button primary-button" @click="openNewRecord">
-          {{ detail.billingType === 'RECURRING' ? '+ 续费' : (detail.billingType === 'ONE_TIME' ? '+ 充值额度' : '+ 升级/赠送') }}
+          {{ detail.billingType === 'RECURRING' ? '+ 续费' : (detail.billingType === 'RECHARGE' ? '+ 充值' : (detail.billingType === 'ONE_TIME' ? '+ 记一笔' : '+ 升级/赠送')) }}
         </button>
         <button type="button" class="pill-button danger-solid-btn" @click="removeMembership">
           删除
@@ -65,9 +65,29 @@
           <div class="detail-left">
             <!-- 暗色核心状态卡片 -->
             <section class="dark-card hero-status">
-              <span class="status-chip">{{ heroChipText }}</span>
-              <span v-if="detail.billingType === 'ONE_TIME'" class="hero-inline-label hero-main-label">累计支出</span>
-              <strong class="hero-main">{{ heroMainValue }}</strong>
+              <div class="hero-chip-row">
+                <span class="status-chip" :class="{ exhausted: detail.billingType === 'RECHARGE' && detail.status === 'EXHAUSTED' }">{{ heroChipText }}</span>
+                <button
+                  v-if="detail.billingType === 'RECHARGE'"
+                  type="button"
+                  class="edit-balance-chip"
+                  @click="openBalanceModal"
+                >
+                  ✎ 修改余额
+                </button>
+              </div>
+              <span v-if="detail.billingType === 'ONE_TIME'" class="hero-inline-label hero-main-label">总支出</span>
+              <span v-else-if="detail.billingType === 'RECHARGE'" class="hero-inline-label hero-main-label">当前余额</span>
+              <strong
+                class="hero-main"
+                :class="{ zero: detail.billingType === 'RECHARGE' && rechargeBalance <= 0 }"
+              >{{ heroMainValue }}</strong>
+              <span v-if="detail.billingType === 'RECHARGE' && rechargeBalanceFxHint" class="hero-fx-sub">
+                {{ rechargeBalanceFxHint }}
+              </span>
+              <span v-else-if="detail.billingType === 'ONE_TIME' && oneTimeForeignHint" class="hero-fx-sub">
+                {{ oneTimeForeignHint }}
+              </span>
               <template v-if="detail.billingType === 'RECURRING'">
                 <div class="hero-metrics-grid">
                   <div>
@@ -94,15 +114,36 @@
                   <strong>{{ detail.firstPurchaseDate || '未记录' }}</strong>
                 </div>
               </template>
-              <template v-else>
-                <div class="hero-spend-inline">
-                  <span class="hero-inline-label">当前月均</span>
-                  <span class="hero-inline-val">{{ oneTimeMonthlyText }}</span>
+              <template v-else-if="detail.billingType === 'RECHARGE'">
+                <div class="hero-metrics-grid">
+                  <div>
+                    <span class="hero-metric-label">累计充值</span>
+                    <span class="hero-metric-spend">{{ money(detail.totalSpendCny) }}</span>
+                    <span class="hero-metric-sub">{{ rechargeTotalSubText }}</span>
+                  </div>
+                  <div class="hero-metric-divider">
+                    <span class="hero-metric-label">参考月均</span>
+                    <span class="hero-metric-months">{{ oneTimeMonthlyText }}</span>
+                    <span class="hero-metric-sub">
+                      {{ detail.oneTimeStats?.avgExhaustDays != null ? `平均 ${detail.oneTimeStats.avgExhaustDays} 天/笔` : '待用完回溯' }}
+                    </span>
+                  </div>
                 </div>
                 <div class="hero-sep" />
                 <div class="hero-kv-line">
-                  <span>统计口径</span>
-                  <strong>{{ detail.oneTimeStats?.avgExhaustDays != null ? `已用完平均 ${detail.oneTimeStats.avgExhaustDays} 天` : '按额度回溯' }}</strong>
+                  <span>消耗进度</span>
+                  <strong>已用完 {{ detail.oneTimeStats?.exhaustedCount || 0 }} / {{ detail.oneTimeStats?.quotaCount || 0 }} 笔</strong>
+                </div>
+              </template>
+              <template v-else>
+                <div class="hero-sep" />
+                <div class="hero-kv-line">
+                  <span>购入日期</span>
+                  <strong>{{ detail.firstPurchaseDate || '未记录' }}</strong>
+                </div>
+                <div v-if="detail.recordCount > 1" class="hero-kv-line" style="margin-top: 6px">
+                  <span>购买记录</span>
+                  <strong>{{ detail.recordCount }} 笔</strong>
                 </div>
               </template>
               <p v-if="heroHint" class="hero-hint">{{ heroHint }}</p>
@@ -187,9 +228,12 @@
           <div class="detail-right">
             <section class="card records-card">
               <div class="card-head record-card-head">
-                <h2>购买流水（{{ detail.recordCount }} 笔）</h2>
+                <h2>{{ detail.billingType === 'RECHARGE' ? '充值流水' : '购买流水' }}（{{ detail.recordCount }} 笔）</h2>
                 <span v-if="unactivatedCount > 0" class="pending-pill">
                   {{ unactivatedCount }} 笔待启用，暂未顺延到期日
+                </span>
+                <span v-else-if="detail.billingType === 'RECHARGE'" class="summary-pill">
+                  {{ detail.oneTimeStats?.activeQuotaCount || 0 }} 笔进行中 · {{ detail.oneTimeStats?.exhaustedCount || 0 }} 笔已用完
                 </span>
               </div>
 
@@ -202,12 +246,12 @@
                       <span v-if="detail.billingType === 'RECURRING' && r.isEnabled === false" class="quota-tag pending">
                         待启用
                       </span>
-                      <span v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP')" class="quota-tag" :class="{ done: Boolean(r.exhaustedDate) }">
+                      <span v-if="detail.billingType === 'RECHARGE' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP')" class="quota-tag" :class="{ done: Boolean(r.exhaustedDate) }">
                         {{ r.exhaustedDate ? '已用完' : '进行中' }}
                       </span>
                     </div>
                     <div class="rec-meta">
-                      <span>购入 {{ r.purchaseDate || '无日期' }}</span>
+                      <span>{{ detail.billingType === 'RECHARGE' ? '充值' : '购入' }} {{ r.purchaseDate || '无日期' }}</span>
                       <span v-if="r.isEnabled !== false && r.activatedDate && r.activatedDate !== r.purchaseDate">
                         启用 {{ r.activatedDate }}
                       </span>
@@ -222,10 +266,10 @@
                     <div v-else-if="r.periodStart || r.periodEnd" class="rec-period">
                       周期 {{ r.periodStart || '—' }} ~ {{ r.periodEnd || '—' }}
                     </div>
-                    <div v-if="r.exhaustedDate" class="rec-period">
+                    <div v-if="detail.billingType === 'RECHARGE' && r.exhaustedDate" class="rec-period">
                       用完 {{ r.exhaustedDate }}
                     </div>
-                    <div v-if="detail.billingType === 'ONE_TIME' && r.durationDays != null" class="rec-calc">
+                    <div v-if="detail.billingType === 'RECHARGE' && r.durationDays != null" class="rec-calc">
                       {{ r.isOngoing ? '进行中' : '持续' }} {{ r.durationDays }} 天
                       <template v-if="r.avgDailySpendCny != null"> · ¥{{ r.avgDailySpendCny.toFixed(2) }}/天 · ¥{{ r.avgMonthlySpendCny?.toFixed(2) }}/月{{ r.isOngoing ? '（估算）' : '' }}</template>
                     </div>
@@ -249,9 +293,12 @@
                   </div>
                   <div class="rec-side">
                     <strong>{{ r.amountCny != null ? money(r.amountCny) : (r.originalAmount != null ? `${r.originalAmount} ${r.currency}` : '缺价') }}</strong>
+                    <span v-if="r.currency !== 'CNY' && r.originalAmount != null && r.amountCny != null" class="rec-side-fx">
+                      {{ r.originalAmount }} {{ r.currency }}
+                    </span>
                     <div class="rec-actions">
                       <button
-                        v-if="detail.billingType === 'ONE_TIME' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP') && !r.exhaustedDate"
+                        v-if="detail.billingType === 'RECHARGE' && (r.recordType === 'INITIAL' || r.recordType === 'TOPUP') && !r.exhaustedDate"
                         type="button"
                         class="text-button"
                         @click="openExhaust(r.id)"
@@ -259,7 +306,7 @@
                         标记用完
                       </button>
                       <button
-                        v-if="detail.billingType === 'ONE_TIME' && r.exhaustedDate"
+                        v-if="detail.billingType === 'RECHARGE' && r.exhaustedDate"
                         type="button"
                         class="text-button"
                         @click="undoExhaust(r.id)"
@@ -328,6 +375,40 @@
             </button>
           </template>
         </el-dialog>
+
+        <!-- 修改充值余额弹窗 -->
+        <el-dialog v-model="balanceModalOpen" :title="`修改余额 · ${detail.name}`" width="440px" class="dl-dialog">
+          <el-form label-position="top" class="dialog-form">
+            <el-form-item label="当前剩余余额（人民币 CNY，最低 0）" required>
+              <el-input-number
+                v-model="balanceDraft"
+                :min="0"
+                :precision="2"
+                :step="1"
+                controls-position="right"
+                style="width: 100%"
+              />
+              <p v-if="balanceDraftFxHint" class="fx-draft-hint">{{ balanceDraftFxHint }}</p>
+            </el-form-item>
+            <div class="balance-quick-row">
+              <button type="button" class="balance-quick-chip" @click="balanceDraft = 0">清零 ¥0.00</button>
+              <button type="button" class="balance-quick-chip" @click="balanceDraft = Math.max(0, Number((balanceDraft - 10).toFixed(2)))">- ¥10</button>
+              <button type="button" class="balance-quick-chip" @click="balanceDraft = Math.max(0, Number((balanceDraft - 20).toFixed(2)))">- ¥20</button>
+              <button type="button" class="balance-quick-chip" @click="balanceDraft = Math.max(0, Number(detail.totalSpendCny || 0))">重置为累计充值</button>
+            </div>
+            <div v-if="balanceDraft === 0 && (detail.oneTimeStats?.activeQuotaCount || 0) > 0" class="zero-exhaust-box">
+              <el-checkbox v-model="exhaustOnZero">
+                余额归零，顺便将当前 {{ detail.oneTimeStats?.activeQuotaCount }} 笔进行中充值标记为今日用完
+              </el-checkbox>
+            </div>
+          </el-form>
+          <template #footer>
+            <button type="button" class="dl-btn-cancel" @click="balanceModalOpen = false">取消</button>
+            <button type="button" class="dl-btn-save" :disabled="savingBalance" @click="confirmBalance">
+              {{ savingBalance ? '保存中…' : '保存余额' }}
+            </button>
+          </template>
+        </el-dialog>
       </template>
     </AsyncState>
   </div>
@@ -353,6 +434,7 @@ import {
   fetchMembershipQuickLogins,
   fetchMembershipUsePlatforms,
   revealMembershipLicenseKey,
+  updateMembershipBalance,
   updateMembershipIntent,
 } from '@/api/memberships'
 import { fetchPlatforms } from '@/api/settings'
@@ -406,6 +488,10 @@ const activating = ref(false)
 const activatingRecord = ref<MembershipRecordItem | null>(null)
 const activateDate = ref(todayLocalIso())
 const handledRenewQuery = ref(false)
+const balanceModalOpen = ref(false)
+const balanceDraft = ref(0)
+const exhaustOnZero = ref(false)
+const savingBalance = ref(false)
 
 const unactivatedCount = computed(() =>
   (detail.value?.records || []).filter(r => r.isEnabled === false).length,
@@ -522,11 +608,81 @@ async function copyText(val: string, label: string) {
   }
 }
 
+const rechargeBalance = computed(() => Math.max(0, Number(detail.value?.remainingBalance ?? 0)))
+
+const rechargeBalanceFxHint = computed(() => {
+  const d = detail.value
+  if (!d || d.billingType !== 'RECHARGE' || !d.balanceCurrency || d.balanceCurrency === 'CNY') return ''
+  if (!d.balanceExchangeRate || d.balanceExchangeRate <= 0) return `原币种 ${d.balanceCurrency}`
+  const orig = (rechargeBalance.value / d.balanceExchangeRate).toFixed(2)
+  return `约 ${orig} ${d.balanceCurrency}（参考汇率 ${formatFxRate(d.balanceExchangeRate)}）`
+})
+
+const balanceDraftFxHint = computed(() => {
+  const d = detail.value
+  if (!d || !d.balanceCurrency || d.balanceCurrency === 'CNY' || !d.balanceExchangeRate || d.balanceExchangeRate <= 0) return ''
+  const orig = (Math.max(0, Number(balanceDraft.value || 0)) / d.balanceExchangeRate).toFixed(2)
+  return `约合 ${orig} ${d.balanceCurrency}（参考汇率 ${formatFxRate(d.balanceExchangeRate)}）`
+})
+
+const rechargeTotalSubText = computed(() => {
+  const d = detail.value
+  if (!d) return ''
+  const base = `共 ${d.recordCount} 笔`
+  if (d.balanceCurrency && d.balanceCurrency !== 'CNY') {
+    const foreignSum = (d.records || [])
+      .filter(r => r.currency === d.balanceCurrency && r.originalAmount != null)
+      .reduce((acc, r) => acc + Number(r.originalAmount || 0), 0)
+    if (foreignSum > 0) return `${base} · 原币 ${foreignSum.toFixed(2)} ${d.balanceCurrency}`
+  }
+  return base
+})
+
+const oneTimeForeignHint = computed(() => {
+  const d = detail.value
+  if (!d || d.billingType !== 'ONE_TIME') return ''
+  const foreignRecs = (d.records || []).filter(r => r.currency && r.currency !== 'CNY' && r.originalAmount != null)
+  if (!foreignRecs.length) return ''
+  const grouped = new Map<string, number>()
+  for (const r of foreignRecs) {
+    grouped.set(r.currency, (grouped.get(r.currency) || 0) + Number(r.originalAmount || 0))
+  }
+  const parts = Array.from(grouped.entries()).map(([cur, amt]) => `${amt.toFixed(2)} ${cur}`)
+  return `含外币原价 ${parts.join(' + ')}`
+})
+
+function openBalanceModal() {
+  balanceDraft.value = rechargeBalance.value
+  exhaustOnZero.value = false
+  balanceModalOpen.value = true
+}
+
+async function confirmBalance() {
+  if (!detail.value) return
+  savingBalance.value = true
+  try {
+    const nextVal = Math.max(0, Number(balanceDraft.value || 0))
+    await updateMembershipBalance(detail.value.id, nextVal, nextVal === 0 && exhaustOnZero.value)
+    balanceModalOpen.value = false
+    ElMessage.success('余额已更新')
+    await load()
+  } catch (e) {
+    ElMessage.error((e as Error).message)
+  } finally {
+    savingBalance.value = false
+  }
+}
+
 const heroChipText = computed(() => {
   const d = detail.value
   if (!d) return ''
   if (d.billingType === 'PERMANENT') return '买断 · 不参与周期提醒'
-  if (d.billingType === 'ONE_TIME') return `单购 · ${d.oneTimeStats?.activeQuotaCount || 0} 笔进行中`
+  if (d.billingType === 'ONE_TIME') return `单次 · ${STATUS_LABEL[d.status]}`
+  if (d.billingType === 'RECHARGE') {
+    return d.status === 'EXHAUSTED'
+      ? '充值 · 已用完'
+      : `充值 · ${d.oneTimeStats?.activeQuotaCount || 0} 笔进行中`
+  }
   if (d.renewalIntent === 'AUTO_RENEW') return '周期会员 · 自动续费'
   return `周期会员 · ${STATUS_LABEL[d.status]}`
 })
@@ -536,13 +692,14 @@ const heroMainValue = computed(() => {
   if (!d) return ''
   if (d.billingType === 'PERMANENT') return d.useMonths != null ? `已用 ${d.useMonths} 个月` : '永久有效'
   if (d.billingType === 'ONE_TIME') return money(d.totalSpendCny)
+  if (d.billingType === 'RECHARGE') return money(rechargeBalance.value)
   if (!d.currentExpireDate || d.daysRemaining == null) return '未设到期日'
   return d.daysRemaining < 0 ? `逾期 ${Math.abs(d.daysRemaining)} 天` : `剩余 ${d.daysRemaining} 天`
 })
 
 const oneTimeMonthlyText = computed(() => {
   const w = detail.value?.oneTimeStats?.weightedMonthlySpendCny
-  return w != null ? `¥ ${w.toFixed(2)} / 月` : '—'
+  return w != null ? `¥ ${w.toFixed(2)}/月` : '—'
 })
 
 const subscribedMonths = computed(() => {
@@ -575,7 +732,7 @@ const heroSubLine = computed(() => {
   const d = detail.value
   if (!d) return ''
   if (d.billingType === 'PERMANENT') return `首次购入：${d.firstPurchaseDate || '未记录'}`
-  if (d.billingType === 'ONE_TIME') {
+  if (d.billingType === 'RECHARGE') {
     const avg = d.oneTimeStats?.avgExhaustDays
     return avg != null ? `已用完平均 ${avg} 天` : '按额度回溯统计'
   }
@@ -586,7 +743,8 @@ const heroHint = computed(() => {
   const d = detail.value
   if (!d) return ''
   if (d.billingType === 'PERMANENT' && d.longTermUntil) return `长效有效期备注至 ${d.longTermUntil}`
-  if (d.billingType === 'ONE_TIME') return '全部充值标记用完后主档自动切为「已用完」'
+  if (d.billingType === 'RECHARGE') return '充值自动累加余额；标记用完自动扣减（最低 ¥0.00），全部用完自动切为「已用完」'
+  if (d.billingType === 'ONE_TIME') return '单次消费仅统计总支出，不参与周期提醒与余额扣减'
   return ''
 })
 
@@ -789,8 +947,22 @@ onBeforeUnmount(() => {
 .detail-grid { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: start; }
 .detail-left { display: flex; flex-direction: column; gap: 16px; }
 .hero-status { padding: 22px 24px; }
+.hero-chip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .status-chip { display: inline-flex; padding: 4px 12px; border-radius: 999px; background: var(--dl-lime); color: var(--dl-black); font-size: 11px; font-weight: 700; }
+.status-chip.exhausted { background: rgba(255,255,255,.15); color: rgba(255,255,255,.86); }
+.edit-balance-chip { border: 1px solid rgba(183,255,60,.45); background: rgba(183,255,60,.12); color: var(--dl-lime); border-radius: 999px; padding: 4px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer; transition: background .15s; }
+.edit-balance-chip:hover { background: rgba(183,255,60,.24); }
 .hero-status .hero-main { display: block; margin-top: 12px; font-size: 32px; line-height: 1.15; font-weight: 800; color: var(--dl-lime); font-variant-numeric: tabular-nums; }
+.hero-status .hero-main.zero { color: rgba(255,255,255,.45); }
+.hero-fx-sub { display: block; margin-top: 4px; font-size: 12px; color: rgba(255,255,255,.62); font-variant-numeric: tabular-nums; }
+.hero-metric-sub { display: block; margin-top: 2px; font-size: 10.5px; color: rgba(255,255,255,.52); font-variant-numeric: tabular-nums; }
+.summary-pill { padding: 3px 10px; border-radius: 999px; background: var(--dl-bg); border: 1px solid #e4e7e0; color: var(--dl-text-secondary); font-size: 11.5px; font-weight: 600; }
+.rec-side-fx { display: block; margin-top: 2px; font-size: 11px; color: var(--dl-muted); font-variant-numeric: tabular-nums; }
+.fx-draft-hint { margin: 5px 0 0; font-size: 11.5px; color: var(--dl-muted); }
+.balance-quick-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.balance-quick-chip { border: 1px solid #d5dacd; background: #fff; color: var(--dl-text-secondary); border-radius: 999px; padding: 4px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.balance-quick-chip:hover { border-color: var(--dl-black); color: var(--dl-text); }
+.zero-exhaust-box { padding: 9px 12px; border-radius: 12px; background: #fff7e6; border: 1px solid #f2d59b; }
 .hero-metrics-grid { margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(183,255,60,.22); display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .9fr); gap: 12px; align-items: center; }
 .hero-metrics-grid.single { grid-template-columns: 1fr; }
 .hero-metric-label { display: block; font-size: 11px; color: rgba(255,255,255,.62); margin-bottom: 3px; }

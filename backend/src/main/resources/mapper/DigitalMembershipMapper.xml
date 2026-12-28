@@ -31,6 +31,7 @@
         <result column="current_expire_date" property="currentExpireDate"/>
         <result column="legacy_expire_date" property="legacyExpireDate"/>
         <result column="long_term_until" property="longTermUntil"/>
+        <result column="remaining_balance" property="remainingBalance"/>
         <result column="remind_enabled" property="remindEnabled"/>
         <result column="remind_days" property="remindDays"/>
         <result column="client_request_id" property="clientRequestId"/>
@@ -45,7 +46,7 @@
         renewal_intent, use_platform, account_hint, login_account, login_email, login_phone,
         quick_login_providers, quick_login_other, seat_limit, license_key_enc, license_key_last4,
         website_url, external_note_url, icon, description, notes,
-        first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until,
+        first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until, remaining_balance,
         remind_enabled, remind_days, client_request_id, client_request_hash, is_deleted, created_at, updated_at
     </sql>
 
@@ -86,14 +87,14 @@
             renewal_intent, use_platform, account_hint, login_account, login_email, login_phone,
             quick_login_providers, quick_login_other, seat_limit, license_key_enc, license_key_last4,
             website_url, external_note_url, icon, description, notes,
-            first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until,
+            first_purchase_date, legacy_first_purchase_date, current_expire_date, legacy_expire_date, long_term_until, remaining_balance,
             remind_enabled, remind_days, client_request_id, client_request_hash, is_deleted
         ) VALUES (
             #{name}, #{categoryId}, #{billingType}, #{billingCycle}, #{cycleDays}, #{manualStatus},
             #{renewalIntent}, #{usePlatform}, #{accountHint}, #{loginAccount}, #{loginEmail}, #{loginPhone},
             #{quickLoginProviders}, #{quickLoginOther}, #{seatLimit}, #{licenseKeyEnc}, #{licenseKeyLast4},
             #{websiteUrl}, #{externalNoteUrl}, #{icon}, #{description}, #{notes},
-            #{firstPurchaseDate}, #{legacyFirstPurchaseDate}, #{currentExpireDate}, #{legacyExpireDate}, #{longTermUntil},
+            #{firstPurchaseDate}, #{legacyFirstPurchaseDate}, #{currentExpireDate}, #{legacyExpireDate}, #{longTermUntil}, #{remainingBalance},
             #{remindEnabled}, #{remindDays}, #{clientRequestId}, #{clientRequestHash}, 0
         )
     </insert>
@@ -125,6 +126,7 @@
             current_expire_date = #{currentExpireDate},
             legacy_expire_date = #{legacyExpireDate},
             long_term_until = #{longTermUntil},
+            remaining_balance = #{remainingBalance},
             remind_enabled = #{remindEnabled},
             remind_days = #{remindDays},
             updated_at = CURRENT_TIMESTAMP
@@ -146,6 +148,11 @@
 
     <update id="updateManualStatus">
         UPDATE digital_membership SET manual_status = #{manualStatus}, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="updateRemainingBalance">
+        UPDATE digital_membership SET remaining_balance = #{remainingBalance}, updated_at = CURRENT_TIMESTAMP
         WHERE id = #{id} AND is_deleted = 0
     </update>
 

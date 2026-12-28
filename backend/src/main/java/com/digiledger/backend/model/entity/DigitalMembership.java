@@ -1,6 +1,7 @@
 package com.digiledger.backend.model.entity;
 
 import lombok.Data;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -35,6 +36,7 @@ public class DigitalMembership {
     private LocalDate currentExpireDate;
     private LocalDate legacyExpireDate;
     private LocalDate longTermUntil;
+    private BigDecimal remainingBalance;
     private Boolean remindEnabled;
     private Integer remindDays;
     private String clientRequestId;

@@ -1,6 +1,6 @@
 <template>
   <div class="page memberships-page">
-    <PageHeader title="数字会员" subtitle="独立于硬件资产，统一管理买断、周期与单购服务。">
+    <PageHeader title="数字会员" subtitle="独立于硬件资产，统一管理买断、周期、单次与充值服务。">
       <button
         type="button"
         class="secondary-button"
@@ -165,7 +165,7 @@
       <div v-else-if="!pageData?.items.length" class="assets-dark-state">
         <div class="empty-badge" aria-hidden="true">◇</div>
         <strong>{{ activeFilterCount > 0 ? '没有符合筛选条件的会员' : '还没有数字会员' }}</strong>
-        <p>{{ activeFilterCount > 0 ? '试试切换类型 Tab 或清空筛选条件。' : '点击右上角新增第一项买断、周期或单购服务。' }}</p>
+        <p>{{ activeFilterCount > 0 ? '试试切换类型 Tab 或清空筛选条件。' : '点击右上角新增第一项买断、周期、单次或充值服务。' }}</p>
         <div class="empty-actions">
           <button v-if="activeFilterCount > 0" type="button" class="bar-btn-ghost" @click="resetFilters">清空筛选</button>
           <PrimaryButton label="新增会员" :icon="plusIcon" @click="openCreate" />
@@ -199,8 +199,8 @@
               </p>
 
               <p class="card-investment">
-                <span>累计支出</span>
-                <strong class="mono">{{ spendDisplay(item) }}</strong>
+                <span>{{ item.billingType === 'RECHARGE' ? '当前余额' : (item.billingType === 'ONE_TIME' ? '总支出' : '累计支出') }}</span>
+                <strong class="mono">{{ item.billingType === 'RECHARGE' ? balanceDisplay(item) : spendDisplay(item) }}</strong>
               </p>
 
               <dl class="m-facts">
@@ -209,8 +209,8 @@
                   <dd class="mono">{{ dateFactValue(item) }}</dd>
                 </div>
                 <div>
-                  <dt>流水</dt>
-                  <dd class="mono">{{ item.recordCount }} 笔</dd>
+                  <dt>{{ item.billingType === 'RECHARGE' ? '累计充值' : '流水' }}</dt>
+                  <dd class="mono">{{ item.billingType === 'RECHARGE' ? spendDisplay(item) : `${item.recordCount} 笔` }}</dd>
                 </div>
                 <div>
                   <dt>{{ item.billingType === 'RECURRING' ? '周期状态' : '使用情况' }}</dt>
@@ -429,7 +429,8 @@ const typeTabs: ReadonlyArray<{ value: MembershipBillingType | ''; label: string
   { value: '', label: '全部' },
   { value: 'PERMANENT', label: '买断' },
   { value: 'RECURRING', label: '周期' },
-  { value: 'ONE_TIME', label: '单购' },
+  { value: 'ONE_TIME', label: '单次' },
+  { value: 'RECHARGE', label: '充值' },
 ]
 
 const query = reactive<MembershipListQuery>({
@@ -481,9 +482,13 @@ function spendDisplay(item: MembershipListItem) {
   return money(item.totalSpendCny)
 }
 
+function balanceDisplay(item: MembershipListItem) {
+  const bal = Math.max(0, Number(item.remainingBalance ?? 0))
+  return `¥${bal.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
 function primaryActionLabel(item: MembershipListItem) {
   if (item.billingType === 'RECURRING' && (item.expireLevel === 'URGENT' || item.expireLevel === 'OVERDUE')) return '续费'
-  if (item.billingType === 'ONE_TIME') return '详情'
   return '详情'
 }
 
@@ -602,12 +607,15 @@ function dateCellText(item: MembershipListItem) {
     }
     return item.currentExpireDate
   }
-  return item.status === 'EXHAUSTED' ? '已全部用完' : '按量使用中'
+  if (item.billingType === 'RECHARGE') {
+    return item.status === 'EXHAUSTED' ? '已用完 · 余额 ¥0.00' : `余额 ${balanceDisplay(item)}`
+  }
+  return '单次购买'
 }
 
 function dateFactLabel(item: MembershipListItem) {
   if (item.billingType === 'RECURRING') return '到期日'
-  return '首次购入'
+  return item.billingType === 'ONE_TIME' ? '购入日期' : '首次购入'
 }
 
 function dateFactValue(item: MembershipListItem) {
@@ -624,7 +632,10 @@ function extraFactValue(item: MembershipListItem) {
     if (item.daysRemaining == null) return '未设到期'
     return item.daysRemaining < 0 ? `逾期 ${Math.abs(item.daysRemaining)} 天` : `剩 ${item.daysRemaining} 天`
   }
-  return item.status === 'EXHAUSTED' ? '已用完' : '使用中'
+  if (item.billingType === 'RECHARGE') {
+    return item.status === 'EXHAUSTED' ? '已用完' : `${item.recordCount} 笔充值`
+  }
+  return item.status === 'STOPPED' ? '已停用' : '单次消费'
 }
 
 async function loadMeta() {
